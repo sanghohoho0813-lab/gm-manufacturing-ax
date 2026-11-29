@@ -201,3 +201,9 @@ body {
 [data-dual='true'] .md\:grid-cols-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-dual='true'] .dual-1col { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
 [data-dual='true'] .xl\:col-span-2 { grid-column: span 2 / span 2; }
+
+/* Grid items default to min-width:auto, which lets wide content (tables, long numbers) push the
+   page wider than a phone. Children of grids may shrink; wide content scrolls inside its card. */
+.grid > * {
+  min-width: 0;
+}

@@ -58,7 +58,10 @@ export interface RoiLever {
 
 export interface RoiResult {
   levers: RoiLever[];
+  /** Cash-like effects (cost / margin). Time savings are reported separately — they are capacity, not cash. */
   total: number;
+  timeValue: number;
+  hoursSaved: number;
   low: number;
   high: number;
   warnings: string[];
@@ -128,10 +131,13 @@ export function simulateRoi(rawIn: RoiInputs, rawA: RoiAssumptions): RoiResult {
       basis: `${Math.round(i.monthlyQuotes * 12 * i.quoteHours * (a.quoteTimeReductionPct / 100)).toLocaleString('ko-KR')}시간/년`,
     },
   ];
-  const total = levers.reduce((s, l) => s + l.annualEffect, 0);
+  const timeLever = levers.find((l) => l.key === 'quotetime')!;
+  const total = levers.filter((l) => l.key !== 'quotetime').reduce((s, l) => s + l.annualEffect, 0);
+  const hoursSaved = Math.round(i.monthlyQuotes * 12 * i.quoteHours * (a.quoteTimeReductionPct / 100));
   const warnings: string[] = [];
   if (a.materialSavingPct > 3) warnings.push('원재료비 절감률 3% 초과는 실증 근거 없이 사용하지 마세요.');
   if (a.defectReductionPct > 40) warnings.push('불량 감소율 40% 초과는 공격적인 가정입니다.');
   if (a.winRateGainPctPoint > 5) warnings.push('수주율 +5%p 초과는 공격적인 가정입니다.');
-  return { levers, total, low: Math.round(total * 0.5), high: total, warnings };
+  if (a.quoteTimeReductionPct > 50) warnings.push('견적 시간 50% 초과 단축은 공격적인 가정입니다.');
+  return { levers, total, timeValue: timeLever.annualEffect, hoursSaved, low: Math.round(total * 0.5), high: total, warnings };
 }

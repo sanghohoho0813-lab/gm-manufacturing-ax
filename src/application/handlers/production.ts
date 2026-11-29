@@ -5,6 +5,7 @@ import { batchRequirements, costBreakdown } from '@/domain/engines/costing';
 import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domain/engines/inventory';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
+import { CONDITION_META } from '@/domain/conditions';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
@@ -157,7 +158,12 @@ export const productionHandlers: Record<string, Handler> = {
     if (goodQty + defectQty !== inputQty) throw new DomainError('QTY_MISMATCH', `양품(${goodQty}) + 불량(${defectQty})이 투입 수량(${inputQty})과 같아야 합니다.`, { inputQty });
     const conditions: Record<string, number> = {};
     const rawCond = p.conditions ? obj(p.conditions, '공정 조건') : {};
-    for (const k of step.conditionKeys) if (rawCond[k] !== undefined && rawCond[k] !== '') conditions[k] = num(rawCond[k], k, { min: -1000, max: 10000 });
+    for (const k of step.conditionKeys) {
+      if (rawCond[k] === undefined || rawCond[k] === '') continue;
+      const meta = CONDITION_META[k];
+      // plausible physical range so typos (999°C) never feed the quality analysis
+      conditions[k] = num(rawCond[k], meta ? `${meta.label}(${meta.unit})` : k, { min: meta?.min ?? -1000, max: meta?.max ?? 10000 });
+    }
     const isRework = wo.reworkCount > 0 && prevRecords.some((r) => r.stepId === step.id);
     const ds = tx.view();
     if (step.kind === 'material_issue' && !isRework) {

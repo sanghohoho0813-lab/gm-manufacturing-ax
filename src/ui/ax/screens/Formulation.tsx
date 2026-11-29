@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Atom, FlaskConical, ShieldAlert } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
-import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, Notice, PageHeader, Section, Select, cx } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, DecimalInput, ErrorBox, Field, Input, Notice, PageHeader, Section, Select, cx } from '../../components/ui';
 import { useToast } from '../../components/overlay';
 import { HBar } from '../../charts/charts';
 import { AiReady, AxLink, Explain, Status, useAxHref, useNames } from '../common';
@@ -94,8 +94,8 @@ export function FormulationScreen() {
               {PROPERTY_KEYS.map((k) => (
                 <div key={k} className="grid grid-cols-[1fr_80px_80px] items-center gap-2 text-[0.8rem]">
                   <span>{PROPERTY_META[k].label}<span className="text-muted"> {PROPERTY_META[k].unit}</span></span>
-                  <Input aria-label={`${PROPERTY_META[k].label} 최소`} className="h-9 text-[0.8rem]" placeholder="최소" value={custom.targets[k]?.min ?? ''} onChange={(e) => setCustom((s) => ({ ...s, targets: { ...s.targets, [k]: { ...s.targets[k], min: e.target.value === '' ? undefined : Number(e.target.value) } } }))} />
-                  <Input aria-label={`${PROPERTY_META[k].label} 최대`} className="h-9 text-[0.8rem]" placeholder="최대" value={custom.targets[k]?.max ?? ''} onChange={(e) => setCustom((s) => ({ ...s, targets: { ...s.targets, [k]: { ...s.targets[k], max: e.target.value === '' ? undefined : Number(e.target.value) } } }))} />
+                  <DecimalInput aria-label={`${PROPERTY_META[k].label} 최소`} className="h-9 text-[0.8rem]" placeholder="최소" value={custom.targets[k]?.min} onValue={(n) => setCustom((s) => ({ ...s, targets: { ...s.targets, [k]: { ...s.targets[k], min: n } } }))} />
+                  <DecimalInput aria-label={`${PROPERTY_META[k].label} 최대`} className="h-9 text-[0.8rem]" placeholder="최대" value={custom.targets[k]?.max} onValue={(n) => setCustom((s) => ({ ...s, targets: { ...s.targets, [k]: { ...s.targets[k], max: n } } }))} />
                 </div>
               ))}
               <Field label="목표 원가(원/kg)"><Input inputMode="numeric" value={custom.targetCost} onChange={(e) => setCustom({ ...custom, targetCost: e.target.value.replace(/[^0-9]/g, '') })} /></Field>

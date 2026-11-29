@@ -67,7 +67,7 @@ export function Explain({ title = '계산 근거', method, inputs, reasons, chil
       {open && (
         <div className="animate-fade-up border-t border-line px-3.5 py-3 text-[0.8rem] text-ink-2">
           {inputs && (
-            <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-3">
+            <dl className="mb-2 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-1">
               {Object.entries(inputs).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-2 border-b border-line/70 py-1">
                   <dt className="text-muted">{k}</dt>
@@ -94,7 +94,7 @@ export function AiReady({ feature, reads, does, why }: { feature: string; reads:
   return (
     <>
       <button onClick={() => setOpen(true)} className="press inline-flex items-center gap-1 rounded-full border border-g-ax/40 bg-g-ax/10 px-2.5 py-0.5 text-[0.72rem] font-bold text-g-ax hover:bg-g-ax/15" data-testid="ai-ready">
-        <Bot className="h-3.5 w-3.5" /> AI Ready
+        <Bot className="h-3.5 w-3.5" /> 규칙 기반 · AI 연동 예정
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="이 기능에는 AI API가 연결될 예정입니다" size="sm" footer={<Button onClick={() => setOpen(false)}>확인</Button>}>
         <div className="space-y-3 text-[0.86rem] text-ink-2">
@@ -122,6 +122,8 @@ export function AiReady({ feature, reads, does, why }: { feature: string; reads:
 }
 
 export function DemoNote({ children }: { children: ReactNode }) {
+  const { mode } = useTenant();
+  if (mode === 'LIVE') return null;
   return (
     <p className="flex items-start gap-1.5 text-[0.74rem] text-muted">
       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> <span>{children}</span>

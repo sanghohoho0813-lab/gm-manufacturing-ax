@@ -270,7 +270,7 @@ export const TENANT_PROFILES: Record<string, TenantProfile> = {
         { label: '제품 검색', path: 'products', icon: 'Search', desc: '용도·용량별' },
         { label: '견적 요청', path: 'request/quote', icon: 'FileText', desc: '수량·납기 입력' },
         { label: '샘플 요청', path: 'request/sample', icon: 'TestTube', desc: '현장 테스트용' },
-        { label: '재주문', path: 'my', icon: 'RefreshCw', desc: '지난 주문 그대로' },
+        { label: '재주문', path: 'my', icon: 'RefreshCw', desc: '지난 주문 품목으로' },
         { label: '생산·배송 현황', path: 'my', icon: 'Truck', desc: '실시간 확인' },
         { label: '문의하기', path: 'request/inquiry', icon: 'MessageSquare', desc: '담당자 회신' },
       ],

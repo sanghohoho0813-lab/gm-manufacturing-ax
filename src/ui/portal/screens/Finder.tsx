@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, FlaskConical, HelpCircle, XCircle } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
-import { Badge, Button, Card, Field, Input, Notice, Select, cx } from '../../components/ui';
+import { Badge, Button, Card, DecimalInput, Field, Notice, Select, cx } from '../../components/ui';
 import { usePortalHref } from '../PortalShell';
 import { PROPERTY_KEYS, PROPERTY_META, inRange } from '@/domain/engines/formulation';
 import type { Product, PropertyKey, PropertyRange } from '@/domain/types';
@@ -36,8 +36,10 @@ export function Finder() {
   const [targets, setTargets] = useState<Partial<Record<PropertyKey, PropertyRange>>>({});
   const [done, setDone] = useState(false);
   const results = useMemo(() => Object.values(ds.products).filter((p) => p.status === 'active').map((p) => ({ p, ...matchProduct(p, application, targets) })).filter((r) => r.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? 0 : a.verdict === 'match' ? -1 : 1)), [ds.products, application, targets]);
-  const setT = (k: PropertyKey, side: 'min' | 'max', v: string) => setTargets((s) => {
-    const next = { ...s, [k]: { ...s[k], [side]: v === '' ? undefined : Number(v) } };
+  const hasTargets = Object.keys(targets).length > 0;
+  const inverted = (Object.entries(targets) as [PropertyKey, PropertyRange][]).filter(([, r]) => r.min !== undefined && r.max !== undefined && r.min > r.max).map(([k]) => k);
+  const setT = (k: PropertyKey, side: 'min' | 'max', v: number | undefined) => setTargets((s) => {
+    const next = { ...s, [k]: { ...s[k], [side]: v } };
     if (next[k]?.min === undefined && next[k]?.max === undefined) delete next[k];
     return next;
   });
@@ -61,15 +63,17 @@ export function Finder() {
             {PROPERTY_KEYS.map((k) => (
               <div key={k} className="grid grid-cols-[1fr_80px_80px] items-center gap-2 text-[0.82rem]">
                 <span>{PROPERTY_META[k].label} <span className="text-muted">{PROPERTY_META[k].unit}</span></span>
-                <Input aria-label={`${PROPERTY_META[k].label} 최소`} className="h-10 text-[0.84rem]" inputMode="decimal" placeholder="이상" value={targets[k]?.min ?? ''} onChange={(e) => setT(k, 'min', e.target.value)} data-testid={`finder-${k}-min`} />
-                <Input aria-label={`${PROPERTY_META[k].label} 최대`} className="h-10 text-[0.84rem]" inputMode="decimal" placeholder="이하" value={targets[k]?.max ?? ''} onChange={(e) => setT(k, 'max', e.target.value)} data-testid={`finder-${k}-max`} />
+                <DecimalInput aria-label={`${PROPERTY_META[k].label} 최소`} className="h-10 text-[0.84rem]" placeholder="이상" value={targets[k]?.min} onValue={(v) => setT(k, 'min', v)} data-testid={`finder-${k}-min`} />
+                <DecimalInput aria-label={`${PROPERTY_META[k].label} 최대`} className="h-10 text-[0.84rem]" placeholder="이하" value={targets[k]?.max} onValue={(v) => setT(k, 'max', v)} data-testid={`finder-${k}-max`} />
               </div>
             ))}
           </div>
-          <Button className="mt-5 w-full" size="lg" onClick={() => setDone(true)} data-testid="finder-run">추천 보기</Button>
+          {inverted.length > 0 && <p className="mt-3 text-[0.8rem] text-danger">최소값이 최대값보다 큰 항목이 있습니다: {inverted.map((k) => PROPERTY_META[k].label).join(', ')}</p>}
+          <Button className="mt-5 w-full" size="lg" disabled={!hasTargets || inverted.length > 0} onClick={() => setDone(true)} data-testid="finder-run">추천 보기</Button>
+          {!hasTargets && <p className="mt-2 text-center text-[0.78rem] text-muted">필요 물성을 하나 이상 입력하면 비교할 수 있습니다.</p>}
         </Card>
         <div>
-          {!done ? (
+          {!done || !hasTargets ? (
             <Notice tone="info" title="왼쪽에 조건을 입력하고 ‘추천 보기’를 누르세요">예: 전자부품 · 열전도율 2.0 이상 · 점도 220 이하</Notice>
           ) : (
             <div className="space-y-3" data-testid="finder-results">
@@ -82,7 +86,8 @@ export function Finder() {
                 <Card key={p.id} className="flex flex-col gap-4 p-4 sm:flex-row">
                   <ProductVisual code={p.code} packageLabel={p.packageLabel} color={p.color} className="h-28 w-full shrink-0 sm:w-28" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2"><Link href={href(`products/${p.id}`)} className="text-[1rem] font-bold hover:underline">{p.name}</Link><Badge tone={verdict === 'match' ? 'success' : 'warning'}>{verdict === 'match' ? '요구조건 충족(승인 시험 기준)' : '일부 항목 확인 필요'}</Badge></div>
+                    <div className="flex flex-wrap items-center gap-2"><Link href={href(`products/${p.id}`)} className="text-[1rem] font-bold hover:underline">{p.name}</Link><Badge tone={verdict === 'match' ? 'success' : 'warning'}>{verdict === 'match' ? '입력 조건 충족(공개 대표값 기준)' : '일부 항목 확인 필요'}</Badge></div>
+                    <p className="mt-1 text-[0.74rem] text-muted">공개 규격의 대표값(승인 시험 결과) 기준 비교입니다. 실제 적용 조건에서의 성능은 샘플 평가로 확인해 주세요.</p>
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {checks.map((c) => (
                         <li key={c.key} className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[0.76rem]', c.status === 'pass' ? 'border-success/30 bg-success/10 text-success' : c.status === 'fail' ? 'border-danger/30 bg-danger/10 text-danger' : 'border-line text-muted')}>

@@ -4,17 +4,18 @@ import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, Circle, Play, Presentation, RotateCcw } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
-import { Badge, Button, Card, CardHeader, Field, Input, Notice, PageHeader, Section, Tabs } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, DecimalInput, Field, Notice, PageHeader, Section, Tabs } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { COURSES } from '@/config/demoCourse';
 import { BEFORE_AFTER, METHOD_MATRIX, STAKEHOLDER } from '@/config/salesContent';
 import { DEFAULT_ROI_ASSUMPTIONS, DEFAULT_ROI_INPUTS, simulateRoi, type RoiAssumptions, type RoiInputs } from '@/domain/roi';
-import { formatKRW, formatKRWCompact } from '@/domain/money';
+import { formatKRWCompact } from '@/domain/money';
 import { startCourse } from '../../guide/CourseRunner';
 import { startTour } from '../../guide/Tour';
 import { useAxHref } from '../common';
 
-type TabKey = 'course' | 'loop' | 'beforeafter' | 'principles' | 'roi' | 'value' | 'reset';
+const TAB_KEYS = ['course', 'loop', 'beforeafter', 'principles', 'roi', 'value', 'reset'] as const;
+type TabKey = (typeof TAB_KEYS)[number];
 
 const INPUT_LABEL: Record<keyof RoiInputs, [string, string]> = {
   annualRevenue: ['연매출', '원'],
@@ -38,12 +39,12 @@ const ASSUME_LABEL: Record<keyof RoiAssumptions, string> = {
 };
 
 export function GuideScreen() {
-  const { ds, profile, reset, base } = useTenant();
+  const { ds, profile, reset, base, mode } = useTenant();
   const sp = useSearchParams();
   const router = useRouter();
   const href = useAxHref();
   const toast = useToast();
-  const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || 'course');
+  const [tab, setTab] = useState<TabKey>(() => { const t = sp.get('tab'); return t && (TAB_KEYS as readonly string[]).includes(t) ? (t as TabKey) : 'course'; });
   const [inputs, setInputs] = useState<RoiInputs>(profile.type === 'materials_rnd' ? { ...DEFAULT_ROI_INPUTS, annualRevenue: 25_000_000_000, inventoryValue: 6_000_000_000, monthlyQuotes: 60, avgQuoteValue: 30_000_000, materialCostRatioPct: 60 } : DEFAULT_ROI_INPUTS);
   const [assume, setAssume] = useState<RoiAssumptions>(DEFAULT_ROI_ASSUMPTIONS);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -154,7 +155,7 @@ export function GuideScreen() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-[0.78rem] text-muted">외부 AI API는 연결되어 있지 않습니다. ‘AI Ready’ 표시가 있는 곳은 향후 서버에서만 LLM을 연결해 설명 문장을 만드는 위치입니다.</p>
+          <p className="mt-3 text-[0.78rem] text-muted">외부 AI API는 연결되어 있지 않습니다. ‘규칙 기반 · AI 연동 예정’ 표시가 있는 곳은 향후 서버에서만 LLM을 연결해 설명 문장을 만드는 위치입니다.</p>
         </Section>
       )}
       {tab === 'roi' && (
@@ -165,18 +166,18 @@ export function GuideScreen() {
             <div className="space-y-2.5">
               {(Object.keys(INPUT_LABEL) as (keyof RoiInputs)[]).map((k) => (
                 <Field key={k} label={`${INPUT_LABEL[k][0]} (${INPUT_LABEL[k][1]})`} htmlFor={`roi-${k}`}>
-                  <Input id={`roi-${k}`} inputMode="decimal" className="h-10 num text-[0.88rem]" value={inputs[k]} onChange={(e) => setInputs((s) => ({ ...s, [k]: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 }))} data-testid={`roi-${k}`} />
+                  <DecimalInput id={`roi-${k}`} className="h-10 num text-[0.88rem]" value={inputs[k]} onValue={(n) => setInputs((s) => ({ ...s, [k]: n ?? 0 }))} data-testid={`roi-${k}`} />
                 </Field>
               ))}
             </div>
           </Card>
           <Card className="p-5">
-            <div className="font-bold">개선 가정(보수적 기본값)</div>
+            <div className="font-bold">개선 가정(예시값 — 회사와 함께 조정)</div>
             <p className="mb-3 text-[0.76rem] text-muted">도입 효과가 아니라 ‘가정’입니다. 실증 후 실제 값으로 바꿉니다.</p>
             <div className="space-y-2.5">
               {(Object.keys(ASSUME_LABEL) as (keyof RoiAssumptions)[]).map((k) => (
                 <Field key={k} label={ASSUME_LABEL[k]} htmlFor={`as-${k}`}>
-                  <Input id={`as-${k}`} inputMode="decimal" className="h-10 num text-[0.88rem]" value={assume[k]} onChange={(e) => setAssume((s) => ({ ...s, [k]: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 }))} />
+                  <DecimalInput id={`as-${k}`} className="h-10 num text-[0.88rem]" value={assume[k]} onValue={(n) => setAssume((s) => ({ ...s, [k]: n ?? 0 }))} />
                 </Field>
               ))}
             </div>
@@ -184,12 +185,13 @@ export function GuideScreen() {
           </Card>
           <Card className="p-5">
             <Badge tone="warning">가정 기반 추정 · 실적 아님</Badge>
-            <div className="mt-2 text-[0.84rem] text-muted">연간 예상 효과 범위</div>
+            <div className="mt-2 text-[0.84rem] text-muted">연간 예상 효과 범위(원가·이익 효과)</div>
             <div className="num text-[1.8rem] font-bold" data-testid="roi-total">{formatKRWCompact(roi.low)} ~ {formatKRWCompact(roi.high)}</div>
+            <div className="mt-1 text-[0.8rem] text-ink-2">별도: 견적 작성 시간 약 {roi.hoursSaved.toLocaleString('ko-KR')}시간/년 절감(인건비 환산 {formatKRWCompact(roi.timeValue)} — 현금 절감이 아니라 다른 업무에 쓸 수 있는 시간)</div>
             <ul className="mt-4 space-y-3">
               {roi.levers.map((l) => (
                 <li key={l.key} className="rounded-xl bg-canvas p-3">
-                  <div className="flex items-baseline justify-between gap-2"><span className="text-[0.86rem] font-bold">{l.label}</span><span className="num text-[0.9rem] font-bold">{formatKRW(l.annualEffect)}</span></div>
+                  <div className="flex items-baseline justify-between gap-2"><span className="text-[0.86rem] font-bold">{l.label}</span><span className="num text-[0.9rem] font-bold">{l.key === 'quotetime' ? `${formatKRWCompact(l.annualEffect)} (시간 환산)` : formatKRWCompact(l.annualEffect)}</span></div>
                   <div className="text-[0.74rem] text-muted">{l.formula}</div>
                   <div className="text-[0.74rem] text-ink-2">{l.basis}</div>
                 </li>
@@ -217,7 +219,7 @@ export function GuideScreen() {
           </Card>
           <Card className="p-5">
             <CardHeader title="시연 데이터 초기화" sub={`${profile.companyName} 시연 데이터만 처음 상태로 되돌립니다. 다른 기업 유형 데이터는 바뀌지 않습니다.`} />
-            <Button className="mt-4" variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={() => setConfirmReset(true)} data-testid="demo-reset">시연 데이터 초기화</Button>
+            {mode === 'DEMO' && <Button className="mt-4" variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={() => setConfirmReset(true)} data-testid="demo-reset">시연 데이터 초기화</Button>}
           </Card>
         </div>
       )}

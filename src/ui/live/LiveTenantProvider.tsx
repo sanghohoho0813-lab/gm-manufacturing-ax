@@ -1,0 +1,133 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import type { Actor, DataSet, TenantType } from '@/domain/types';
+import { getProfile } from '@/config/tenants';
+import { can, canRun } from '@/domain/permissions';
+import type { CommandFailure, CommandResult } from '@/application/execute';
+import { newId } from '@/application/tx';
+import { TenantContext, type Surface, type TenantCtx } from '../data/TenantProvider';
+import { api } from './session';
+import { Button, Notice, Skeleton } from '../components/ui';
+
+interface Snapshot {
+  ds: DataSet;
+  actor: Actor;
+  type: TenantType;
+}
+
+/**
+ * LIVE tenant context. Data comes ONLY from the server API (already role-projected on the server).
+ * There is no demo fallback: when the server is unreachable or not configured, the screen says so.
+ * Type switching, role switching and demo reset do not exist here.
+ */
+export function LiveTenantProvider({ surface, tenant, children }: { surface: Surface; tenant?: string; children: ReactNode }) {
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [error, setError] = useState<{ status: number; code: string; message: string } | null>(null);
+  const [now, setNow] = useState(() => new Date().toISOString());
+  const loading = useRef(false);
+
+  const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const r = await api<Snapshot>('GET', 'snapshot', undefined, { surface, ...(tenant ? { tenant } : {}) });
+      if (r.status === 200 && r.body.ok) {
+        setSnap({ ds: r.body.ds, actor: r.body.actor, type: r.body.type });
+        setError(null);
+      } else {
+        setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '데이터를 불러오지 못했습니다.' });
+      }
+    } finally {
+      loading.current = false;
+      setNow(new Date().toISOString());
+    }
+  }, [surface, tenant]);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 30_000);
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [load]);
+
+  const dispatch = useCallback<TenantCtx['dispatch']>(
+    async (type, payload, opts = {}) => {
+      const r = await api<CommandResult<never> | CommandFailure>('POST', 'command', { tenant, commandId: opts.commandId ?? newId('cmd'), type, payload, expectedVersions: opts.expectedVersions });
+      await load();
+      const b = r.body as unknown as CommandResult<never> | CommandFailure;
+      if (r.status === 200 && b.ok) return b as never;
+      return { ok: false, error: (b as CommandFailure).error ?? { code: 'ERROR', message: '처리하지 못했습니다.', details: {} } } as CommandFailure;
+    },
+    [load, tenant],
+  );
+
+  const value = useMemo<TenantCtx | null>(() => {
+    if (!snap) return null;
+    const base = getProfile(snap.type === 'materials_rnd' ? 'gm' : 'sme')!;
+    const profile = { ...base, companyName: snap.ds.meta.companyName, shortName: snap.ds.meta.companyName, isFictional: false, disclosure: '운영 데이터입니다. 권한에 따라 보이는 항목이 다릅니다.' };
+    const member = snap.ds.members[snap.actor.userId];
+    const staff = Object.values(snap.ds.members).filter((m) => m.role !== 'customer' && m.status === 'active');
+    const customers = Object.values(snap.ds.members).filter((m) => m.role === 'customer' && m.status === 'active');
+    return {
+      profile,
+      mode: 'LIVE',
+      surface,
+      ds: snap.ds,
+      engineDs: snap.ds,
+      actor: snap.actor,
+      member,
+      staff,
+      customers,
+      now,
+      base: '/live',
+      dispatch,
+      setMember: () => undefined,
+      reset: () => undefined,
+      can: (cap) => can(snap.actor.role, cap),
+      canRun: (type) => canRun(snap.actor.role, type),
+      storageWarning: null,
+      replaceAll: () => undefined,
+      rawForExport: () => snap.ds,
+    };
+  }, [snap, surface, now, dispatch]);
+
+  if (error && !snap) return <LiveError error={error} onRetry={load} />;
+  if (!value) {
+    return (
+      <div className="mx-auto max-w-5xl p-8">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="mt-6 h-64" />
+      </div>
+    );
+  }
+  return (
+    <TenantContext.Provider value={value}>
+      {error && <div className="fixed inset-x-0 top-0 z-[90] p-2"><Notice tone="warning" title="최신 데이터를 불러오지 못했습니다" action={<Button size="sm" variant="secondary" onClick={load}>다시 시도</Button>}>{error.message} — 마지막으로 불러온 내용을 보여 주고 있습니다.</Notice></div>}
+      {children}
+    </TenantContext.Provider>
+  );
+}
+
+function LiveError({ error, onRetry }: { error: { status: number; code: string; message: string }; onRetry: () => void }) {
+  const login = error.status === 401;
+  const config = error.status === 503;
+  return (
+    <main id="main" className="flex min-h-[100dvh] items-center justify-center p-6">
+      <div className="max-w-md text-center">
+        <h1 className="text-[1.4rem] font-bold">{login ? '로그인이 필요합니다' : config ? '운영 설정이 완료되지 않았습니다' : error.status === 403 ? '접근 권한이 없습니다' : '데이터를 불러오지 못했습니다'}</h1>
+        <p className="mt-2 text-ink-2">{error.message}</p>
+        {config && <p className="mt-2 text-[0.84rem] text-muted">관리자: docs/SETUP.md의 환경변수와 마이그레이션 단계를 확인해 주세요. 시연 데이터로 대체하지 않습니다.</p>}
+        <div className="mt-5 flex justify-center gap-2">
+          {login ? <Link href="/live/login" className="rounded-xl bg-primary px-4 py-2.5 text-on-primary">로그인</Link> : <Button onClick={onRetry}>다시 시도</Button>}
+          {!login && <Link href="/live/login" className="rounded-xl border border-line px-4 py-2.5">다른 계정으로 로그인</Link>}
+        </div>
+      </div>
+    </main>
+  );
+}

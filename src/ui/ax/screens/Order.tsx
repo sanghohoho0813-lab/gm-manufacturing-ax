@@ -56,7 +56,24 @@ export function OrderDetail({ id }: { id: string }) {
         }
       />
       <ErrorBox error={error} onDismiss={clearError} />
-      {shortfallTask && <div className="mb-4"><Notice tone="warning" title={shortfallTask.title}>부족분 재생산(생산계획에서 작업지시 추가) 또는 다른 LOT 완제품 재고로 출하를 결정하세요.</Notice></div>}
+      {shortfallTask && (
+        <div className="mb-4">
+          <Notice
+            tone="warning"
+            title={shortfallTask.title}
+            action={
+              <div className="flex flex-wrap gap-2">
+                {canRun('workOrder.create') && o.lines.map((l) => (
+                  <Button key={l.productId} size="sm" loading={pending} onClick={async () => { const r = await run<{ workOrderId: string }>('workOrder.create', { productId: l.productId, orderIds: [o.id] }); if (r.ok) { toast('부족분 작업지시를 만들었습니다.'); router.push(href(`work-orders/${r.result.workOrderId}`)); } }} data-testid="shortfall-replan">부족분 재생산{o.lines.length > 1 ? ` · ${names.product(l.productId)}` : ''}</Button>
+                ))}
+                {canRun('order.readyFromStock') && <Button size="sm" variant="secondary" disabled={!fgAvailable} loading={pending} onClick={() => exec('order.readyFromStock', { orderId: o.id }, '완제품 재고로 출하 준비 상태가 되었습니다.')}>재고로 출하{!fgAvailable && ' (재고 부족)'}</Button>}
+              </div>
+            }
+          >
+            부족분을 다시 생산하거나, 다른 LOT 완제품 재고로 채워 출하하세요. 고객 화면에는 ‘부족분 처리 중’으로 안내됩니다. {!canRun('workOrder.create') && !canRun('order.readyFromStock') && '이 결정은 생산·관리 담당 권한입니다.'}
+          </Notice>
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader title="주문 품목" />

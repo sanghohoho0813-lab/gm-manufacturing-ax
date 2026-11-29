@@ -14,6 +14,7 @@ import type { AuditEntry, DataSet, ProcessStepConfig, Role } from '@/domain/type
 import { formatDateTime } from '@/domain/calendar';
 import { startTour } from '../../guide/Tour';
 import { useAxHref } from '../common';
+import { LiveAdmin } from '../../live/LiveAdmin';
 
 type TabKey = 'display' | 'roles' | 'data' | 'process' | 'rules' | 'ai' | 'assets' | 'audit';
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -155,10 +156,11 @@ export function SettingsScreen() {
       )}
       {tab === 'data' && (
         <div className="grid gap-5 lg:grid-cols-2">
+          {mode === 'LIVE' && <div className="lg:col-span-2"><LiveAdmin /></div>}
           <Card className="p-5">
             <div className="mb-3 flex items-center gap-2 font-bold">데이터 상태 {mode === 'DEMO' && <DemoBadge />}</div>
             <KeyValue items={[{ k: '운영 모드', v: mode === 'DEMO' ? 'DEMO (시연 — 브라우저 저장)' : 'LIVE (서버 DB)' }, { k: '데이터 출처', v: mode === 'DEMO' ? '가상 시연 데이터 + 시연 중 입력' : '운영 DB' }, { k: '마지막 업데이트', v: formatDateTime(ds.meta.lastUpdatedAt) }, { k: '데이터 버전', v: `${ds.meta.seedVersion} · rev ${ds.meta.revision}` }, { k: '격리 공간', v: ds.meta.tenantId }]} />
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className={mode === 'DEMO' ? 'mt-4 flex flex-wrap gap-2' : 'hidden'}>
               <Button size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} onClick={downloadBackup} data-testid="backup-download">백업 내려받기(JSON)</Button>
               <Button size="sm" variant="secondary" icon={<Upload className="h-4 w-4" />} onClick={() => backupRef.current?.click()}>백업에서 복원</Button>
               <input ref={backupRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && restoreBackup(e.target.files[0])} />

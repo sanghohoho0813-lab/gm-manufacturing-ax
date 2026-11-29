@@ -15,7 +15,9 @@
     "e2e": "playwright test --trace off",
     "qa:walk": "playwright test --trace off --grep @walk",
     "smoke": "node scripts/smoke.mjs",
-    "qa": "npm run typecheck && npm run lint && npm test && npm run test:db && npm run build && npm run e2e"
+    "qa": "npm run typecheck && npm run lint && npm test && npm run test:db && npm run build && npm run e2e && npm run e2e:live",
+    "build:live": "NEXT_DIST_DIR=.next-live NEXT_PUBLIC_APP_MODE=LIVE NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:9 NEXT_PUBLIC_SUPABASE_ANON_KEY=test-anon-key-not-real next build",
+    "e2e:live": "npm run build:live && playwright test --config playwright.live.config.ts --trace off"
   },
   "engines": {
     "node": ">=20"

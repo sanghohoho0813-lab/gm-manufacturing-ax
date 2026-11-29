@@ -21,7 +21,9 @@ export interface CustomerStatus {
 export function requestCustomerStatus(ds: DataSet, r: CustomerRequest): CustomerStatus {
   switch (r.status) {
     case 'submitted':
-      return { label: '접수 대기', tone: 'neutral', detail: '담당자가 곧 확인합니다.', progress: 10, nextAction: '필요하면 요청을 취소할 수 있습니다.' };
+      return r.dueBy && new Date(r.dueBy).getTime() < Date.now()
+        ? { label: '확인 지연', tone: 'action', detail: '확인이 늦어지고 있습니다. 담당자에게 우선 처리하도록 알렸습니다. 급하시면 전화로 연락 주세요.', progress: 10, nextAction: '필요하면 요청을 취소할 수 있습니다.' }
+        : { label: '접수 대기', tone: 'neutral', detail: '담당자가 곧 확인합니다.', progress: 10, nextAction: '필요하면 요청을 취소할 수 있습니다.' };
     case 'received':
     case 'in_progress': {
       if (r.type === 'development' && r.linkedProjectId) {
@@ -81,6 +83,15 @@ export function quoteCustomerStatus(q: Quote): CustomerStatus {
 }
 
 export function orderCustomerStatus(ds: DataSet, o: Order): CustomerStatus {
+  const base = orderStatusCore(ds, o);
+  const n = o.customerNotice;
+  if (n && n.lateDays > 0 && ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status)) {
+    return { ...base, tone: 'action', detail: `${base.detail ? `${base.detail} · ` : ''}예상 출하 ${n.expectedShip ?? '확인 중'} (약속 납기보다 ${n.lateDays}일 늦어질 수 있습니다)`, nextAction: '담당자가 일정을 조정해 연락드립니다. 급하시면 문의를 남겨 주세요.' };
+  }
+  return base;
+}
+
+function orderStatusCore(ds: DataSet, o: Order): CustomerStatus {
   const steps = executableSteps(ds);
   const wos = Object.values(ds.workOrders).filter((w) => w.status !== 'cancelled' && w.allocations.some((a) => a.orderId === o.id));
   switch (o.status) {
@@ -89,6 +100,9 @@ export function orderCustomerStatus(ds: DataSet, o: Order): CustomerStatus {
     case 'confirmed':
       return { label: '주문 확정 · 생산 준비', tone: 'progress', detail: `납기 ${o.promisedDate}`, progress: 25, nextAction: null };
     case 'in_production': {
+      if (wos.length && wos.every((w) => w.status === 'completed')) {
+        return { label: '부족분 처리 중', tone: 'action', detail: `생산은 끝났지만 주문 수량 일부가 부족해 추가 생산 또는 재고 출하를 검토하고 있습니다 · 납기 ${o.promisedDate}`, progress: 80, nextAction: '담당자가 출하 일정을 안내해 드립니다.' };
+      }
       const idx = wos.length ? Math.min(...wos.map((w) => w.currentStepIndex)) : 0;
       const stepName = steps[Math.min(idx, steps.length - 1)]?.name ?? '생산';
       const qc = wos.some((w) => w.status === 'qc_hold');

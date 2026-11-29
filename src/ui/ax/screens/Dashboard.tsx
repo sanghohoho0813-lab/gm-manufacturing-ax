@@ -20,7 +20,7 @@ import { startTour } from '../../guide/Tour';
 import { ROLE_LABEL } from '@/domain/permissions';
 
 export function Dashboard() {
-  const { ds, now, profile, actor, can, member, engineDs: eds } = useTenant();
+  const { ds, now, profile, actor, can, member, mode, engineDs: eds } = useTenant();
   const href = useAxHref();
   const router = useRouter();
   const names = useNames();
@@ -155,7 +155,7 @@ export function Dashboard() {
         {/* Revenue trend */}
         {can('quotes.read') ? (
           <Card>
-            <CardHeader title="월별 수주금액" sub="최근 6개월 · 주문 기준(시연 데이터)" icon={<LineChart className="h-5 w-5 text-g-growth" />} />
+            <CardHeader title="월별 수주금액" sub={`최근 6개월 · 주문 기준${mode === 'DEMO' ? '(시연 데이터)' : ''}`} icon={<LineChart className="h-5 w-5 text-g-growth" />} />
             <div className="px-5 pb-5 pt-3">
               <BarChart ariaLabel="월별 수주금액" data={d.rev.map((r, i) => ({ label: `${Number(r.month.slice(5))}월`, value: r.revenue, tone: i === d.rev.length - 1 ? 'accent' : 'primary' }))} format={(v) => `${(v / 1e8).toFixed(1)}억`} height={150} />
             </div>

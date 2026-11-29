@@ -18,12 +18,13 @@ export function usePortalHref() {
 
 /** Demo control bar: visible to the presenter only (DEMO). Real customers never see AX entry points. */
 function DemoBar() {
-  const { customers, member, setMember, base, mode } = useTenant();
+  const { customers, member, setMember, base, mode, profile } = useTenant();
   if (mode !== 'DEMO') return null;
   return (
     <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-ink px-4 py-1.5 text-[0.74rem] text-white/80" data-testid="portal-demo-bar">
       <div className="flex items-center gap-2">
         <DemoBadge className="border-white/20 bg-white/10 text-white" label="시연 모드" />
+        <span className="hidden whitespace-nowrap text-white/70 md:inline" title={profile.disclosure}>{profile.slug === 'gm' ? '제안 샘플 · 실제 회사 데이터 아님' : '가상 기업 · 제안 샘플'}</span>
         <label className="inline-flex items-center gap-1">
           <UserRound className="h-3.5 w-3.5" />
           <span className="sr-only">시연 거래처</span>
@@ -105,10 +106,10 @@ export function PortalShell({ children }: { children: ReactNode }) {
               {nav.map((n) => (
                 <Link key={n.path} href={href(n.path)} className={cx('press whitespace-nowrap rounded-lg px-3 py-2 text-[0.88rem] font-medium', isActive(n.path) ? 'bg-soft text-ink' : 'text-ink-2 hover:bg-soft/60')} aria-current={isActive(n.path) ? 'page' : undefined}>{n.label}</Link>
               ))}
-              <button onClick={() => setFuture(true)} className="press hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60 lg:inline-flex" data-testid="future-open">향후 확장</button>
+              <button onClick={() => setFuture(true)} className="press hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60 2xl:inline-flex" data-testid="future-open">향후 확장</button>
             </nav>
-            <div className="ml-auto flex items-center gap-2">
-              <Link href={href('products')} className="press hidden rounded-lg p-2 text-ink-2 hover:bg-soft/60 sm:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <Link href={href('products')} className="press hidden shrink-0 rounded-lg p-2 text-ink-2 hover:bg-soft/60 xl:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
               <Link href={href('my')} className="press relative inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[0.84rem] font-medium" data-testid="portal-my">
                 <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap xl:inline">{me?.name ?? '내 계정'}</span>
                 {pendingActions > 0 && <span className="num absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[0.68rem] font-bold text-white">{pendingActions}</span>}

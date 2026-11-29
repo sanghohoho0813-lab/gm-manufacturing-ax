@@ -366,6 +366,8 @@ export interface Order extends BaseEntity {
   closedAt: ISODateTime | null;
   cancelReason: string | null;
   isReorder: boolean;
+  /** Customer-facing delay notice, computed server-side from the schedule in the customer projection. */
+  customerNotice?: { expectedShip: LocalDate | null; lateDays: number } | null;
 }
 
 // ---------------------------------------------------------------- production / quality

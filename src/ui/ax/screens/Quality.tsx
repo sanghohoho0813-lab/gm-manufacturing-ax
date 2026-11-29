@@ -1,5 +1,6 @@
 'use client';
 
+import { formatRange } from '@/domain/engines/formulation';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search, ShieldCheck } from 'lucide-react';
@@ -29,13 +30,14 @@ export function QualityScreen() {
   const today = toLocalDate(now);
   const pending_ = Object.values(ds.inspections).filter((i) => i.status === 'pending' || i.status === 'failed').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const recent = Object.values(ds.inspections).filter((i) => i.inspectedAt).sort((a, b) => (b.inspectedAt ?? '').localeCompare(a.inspectedAt ?? '')).slice(0, 12);
+  const mayRecord = canRun('inspection.record');
   useEffect(() => {
     const id = sp.get('inspection');
-    if (id && ds.inspections[id]?.status === 'pending') {
+    if (id && ds.inspections[id]?.status === 'pending' && mayRecord) {
       setActive(ds.inspections[id]);
       setMeasured({});
     }
-  }, [sp, ds.inspections]);
+  }, [sp, ds.inspections, mayRecord]);
   const mixStep = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
   const a = useMemo(() => ({
     byProduct: defectByProduct(eds, addDays(today, -89), today),
@@ -146,7 +148,7 @@ export function QualityScreen() {
               const n = v === undefined || v === '' ? null : Number(v);
               const ok = n === null ? null : (it.min === undefined || n >= it.min) && (it.max === undefined || n <= it.max);
               return (
-                <Field key={it.key} label={it.label} htmlFor={`m-${it.key}`} hint={`규격 ${it.min ?? '-'} ~ ${it.max ?? '-'}`}>
+                <Field key={it.key} label={it.label} htmlFor={`m-${it.key}`} hint={`규격 ${formatRange({ min: it.min, max: it.max })}`}>
                   <div className="flex items-center gap-2">
                     <Input id={`m-${it.key}`} inputMode="decimal" value={v ?? ''} onChange={(e) => setMeasured((s) => ({ ...s, [it.key]: e.target.value }))} className="num" data-testid={`measure-${it.key}`} />
                     {ok !== null && <Badge tone={ok ? 'success' : 'danger'}>{ok ? '적합' : '부적합'}</Badge>}

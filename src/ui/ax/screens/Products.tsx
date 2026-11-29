@@ -14,7 +14,7 @@ import type { Product, PropertyKey } from '@/domain/types';
 import { ProductVisual } from '../../visuals';
 
 export function ProductsScreen() {
-  const { ds, can, profile, engineDs: eds } = useTenant();
+  const { ds, can, profile, mode, engineDs: eds } = useTenant();
   const names = useNames();
   const [sel, setSel] = useState<Product | null>(null);
   const [batch, setBatch] = useState<number>(0);
@@ -75,7 +75,7 @@ export function ProductsScreen() {
                     {sel.packaging.map((p) => <tr key={p.materialId} className="border-t border-line"><td className="py-1.5">{names.material(p.materialId)}</td><td className="py-1.5 text-right text-muted">포장</td><td className="num py-1.5 text-right">{p.qtyPerUnit}개</td></tr>)}
                   </tbody>
                 </table>
-                <p className="mt-1 text-[0.74rem] text-muted">공정 손실 {(f.processLossBp / 100).toFixed(1)}% 반영 · 시연용 가상 배합</p>
+                <p className="mt-1 text-[0.74rem] text-muted">공정 손실 {(f.processLossBp / 100).toFixed(1)}% 반영 {mode === 'DEMO' ? ' · 시연용 가상 배합' : ''}</p>
               </div>
             )}
             {cb && (

@@ -67,6 +67,11 @@ export function summarizeEvidence(events: ProofEvent[]): EvidenceSummary {
 }
 
 export const PROOF_EVENT_LABEL: Record<string, string> = {
+  'import.completed': '데이터 가져오기',
+  'settings.processUpdated': '공정 설정 변경',
+  'product.priceUpdated': '기준 판매가 변경',
+  'master.productRegistered': '제품·기준 BOM 등록',
+  'baseline.locked': 'Baseline 잠금',
   'request.submitted': '고객 요청 접수',
   'request.received': '요청 담당자 접수',
   'request.answered': '고객 회신',

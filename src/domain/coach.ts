@@ -369,7 +369,7 @@ export function progressOf(ds: DataSet, rec: Recommendation): RecommendationProg
       const woIds = new Set(Object.values(ds.workOrders).filter((w) => !!o && w.allocations.some((a) => a.orderId === o.id)).map((w) => w.id));
       const changed = !!o && staffActed(ds, since, ['workOrder.rescheduled', 'workOrder.created', 'workOrder.released', 'purchase.ordered', 'purchase.received', 'order.readyFromStock'], (e) => woIds.has(e.entityId) || e.entityId === o.id || e.correlationId === o.id || e.eventType.startsWith('purchase.'));
       const shipped = !!o && !!o.shippedAt;
-      return { executed: changed, resultReady: shipped, evidence: o ? (shipped ? `출하 ${o.shippedAt?.slice(0, 10)} (약속 ${o.promisedDate})` : '조정 기록 확인 중') : '주문 없음' };
+      return { executed: changed, resultReady: shipped, evidence: o ? (shipped ? `출하 ${o.shippedAt ? toLocalDate(o.shippedAt, ds.settings.timezone) : '-'} (약속 ${o.promisedDate})` : '조정 기록 확인 중') : '주문 없음' };
     }
     case 'merge': {
       const wo = Object.values(ds.workOrders).find((w) => w.productId === rec.subjectId && w.allocations.length > 1 && w.createdAt > since);

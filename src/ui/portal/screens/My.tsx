@@ -25,20 +25,26 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || initialTab || 'requests');
   const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
+  const [confirmQuote, setConfirmQuote] = useState<string | null>(null);
+  const [reorderDraft, setReorderDraft] = useState<{ orderId: string; lines: { productId: string; qty: number }[]; due: string } | null>(null);
   const [feedback, setFeedback] = useState<{ id: string; ok: boolean; note: string } | null>(null);
   const me = member.customerId ? ds.customers[member.customerId] : null;
   const requests = Object.values(ds.requests).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const quotes = Object.values(ds.quotes).sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''));
   const orders = Object.values(ds.orders).sort((a, b) => b.placedAt.localeCompare(a.placedAt));
   const samples = Object.values(ds.samples);
-  async function reorder(orderId: string) {
-    const o = ds.orders[orderId];
-    const r = await run<{ requestId: string }>('request.submit', { type: 'reorder', lines: o.lines.map((l) => ({ productId: l.productId, qty: l.qty })), message: `${o.code}와 같은 조건으로 재주문 요청`, requestedDueDate: null });
+  async function reorder() {
+    if (!reorderDraft) return;
+    const o = ds.orders[reorderDraft.orderId];
+    const r = await run<{ requestId: string }>('request.submit', { type: 'reorder', lines: reorderDraft.lines.filter((l) => l.qty > 0), message: `${o.code}와 같은 품목 재주문 요청`, requestedDueDate: reorderDraft.due || null });
     if (r.ok) {
-      toast('재주문을 요청했습니다. 담당자가 견적·납기를 확인합니다.');
+      setReorderDraft(null);
+      toast('재주문을 요청했습니다. 담당자가 가격·납기를 견적으로 확정해 드립니다.');
       router.push(href(`requests/${r.result.requestId}`));
     }
   }
+  const cq = confirmQuote ? ds.quotes[confirmQuote] : null;
+  const cqTotal = cq ? cq.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0) : 0;
   return (
     <div>
       <h1 className="text-[1.6rem] font-bold">내 요청·주문</h1>
@@ -78,7 +84,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                 {q.customerNote && <p className="mt-2 text-[0.8rem] text-ink-2">안내: {q.customerNote}</p>}
                 {q.status === 'sent' && (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button loading={pending} onClick={() => run<{ orderId: string }>('quote.accept', { quoteId: q.id }, { expectedVersions: { [q.id]: q.version } }).then((r) => { if (r.ok) { toast('발주했습니다. 생산 일정이 확정되면 알려드립니다.'); router.push(href(`orders/${r.result.orderId}`)); } })} data-testid={`accept-${q.id}`}>이 견적으로 발주</Button>
+                    <Button onClick={() => setConfirmQuote(q.id)} data-testid={`accept-${q.id}`}>이 견적으로 발주</Button>
                     <Button variant="secondary" onClick={() => setDecline({ id: q.id, reason: '', revise: true })} data-testid={`decline-${q.id}`}>수정 요청·거절</Button>
                   </div>
                 )}
@@ -100,7 +106,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                   <div className="mt-2"><Progress value={s.progress} label="진행률" tone={s.tone === 'done' ? 'success' : 'primary'} /></div>
                   <div className="mt-1 text-[0.76rem] text-muted">{s.detail}</div>
                 </Link>
-                {['delivered', 'closed'].includes(o.status) && <Button className="mt-3" size="sm" variant="secondary" icon={<RefreshCw className="h-4 w-4" />} loading={pending} onClick={() => reorder(o.id)} data-testid={`reorder-${o.id}`}>같은 조건으로 재주문</Button>}
+                {['delivered', 'closed'].includes(o.status) && <Button className="mt-3" size="sm" variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => setReorderDraft({ orderId: o.id, lines: o.lines.map((l) => ({ productId: l.productId, qty: l.qty })), due: '' })} data-testid={`reorder-${o.id}`}>같은 품목으로 재주문 요청</Button>}
               </li>
             );
           })}
@@ -121,6 +127,32 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
           })}
         </ul>
       )}
+      <Modal open={!!cq} onClose={() => setConfirmQuote(null)} title="발주 내용을 확인해 주세요" size="sm" testId="accept-sheet" footer={<><Button variant="secondary" onClick={() => setConfirmQuote(null)}>취소</Button><Button loading={pending} onClick={() => cq && run<{ orderId: string }>('quote.accept', { quoteId: cq.id }, { expectedVersions: { [cq.id]: cq.version } }).then((r) => { if (r.ok) { setConfirmQuote(null); toast('발주했습니다. 생산 일정이 확정되면 알려드립니다.'); router.push(href(`orders/${r.result.orderId}`)); } })} data-testid="accept-confirm">발주 확정</Button></>}>
+        {cq && (
+          <div className="space-y-2 text-[0.88rem]">
+            <ul className="space-y-1">{cq.lines.map((l) => <li key={l.productId} className="flex justify-between gap-2"><span>{ds.products[l.productId]?.name ?? '제품'}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
+            <div className="space-y-0.5 border-t border-line pt-2">
+              <div className="flex justify-between"><span className="text-muted">공급가액</span><span className="num">{formatKRW(cqTotal)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">부가세(10%)</span><span className="num">{formatKRW(Math.round(cqTotal * 0.1))}</span></div>
+              <div className="flex justify-between font-bold"><span>합계(VAT 포함)</span><span className="num">{formatKRW(cqTotal + Math.round(cqTotal * 0.1))}</span></div>
+            </div>
+            <p className="text-[0.8rem] text-ink-2">약속 납기 {cq.promisedDate ?? '-'} · 발주하면 주문이 생성되며, 생산 시작 전까지 취소를 요청할 수 있습니다.</p>
+          </div>
+        )}
+      </Modal>
+      <Modal open={!!reorderDraft} onClose={() => setReorderDraft(null)} title="재주문 요청" size="sm" testId="reorder-sheet" footer={<><Button variant="secondary" onClick={() => setReorderDraft(null)}>취소</Button><Button loading={pending} disabled={!reorderDraft || reorderDraft.lines.every((l) => l.qty <= 0)} onClick={reorder} data-testid="reorder-confirm">요청 보내기</Button></>}>
+        {reorderDraft && (
+          <div className="space-y-3 text-[0.88rem]">
+            {reorderDraft.lines.map((l, i) => (
+              <Field key={l.productId} label={`${ds.products[l.productId]?.name ?? '제품'} 수량(개)`} htmlFor={`ro-${i}`}>
+                <input id={`ro-${i}`} inputMode="numeric" className="h-11 w-full rounded-xl border border-line bg-surface px-3 num" value={l.qty} onChange={(e) => setReorderDraft((d) => d && { ...d, lines: d.lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)) })} />
+              </Field>
+            ))}
+            <Field label="희망 납기(선택)" htmlFor="ro-due"><input id="ro-due" type="date" className="h-11 w-full rounded-xl border border-line bg-surface px-3" value={reorderDraft.due} onChange={(e) => setReorderDraft((d) => d && { ...d, due: e.target.value })} /></Field>
+            <p className="text-[0.8rem] text-ink-2">이전 주문과 같은 가격이 보장되지는 않습니다. 담당자가 현재 원가·일정으로 견적을 보내 드리면, 그 견적으로 발주를 확정합니다.</p>
+          </div>
+        )}
+      </Modal>
       <Modal open={!!decline} onClose={() => setDecline(null)} title="견적 수정 요청·거절" size="sm" footer={<><Button variant="secondary" onClick={() => setDecline(null)}>취소</Button><Button loading={pending} disabled={!decline || decline.reason.trim().length < 2} onClick={async () => { if (!decline) return; const r = await run('quote.decline', { quoteId: decline.id, reason: decline.reason, wantsRevision: decline.revise }); if (r.ok) { setDecline(null); toast(decline.revise ? '수정 견적을 요청했습니다.' : '견적을 거절했습니다.'); } }} data-testid="decline-save">보내기</Button></>}>
         {decline && (
           <div className="space-y-3">

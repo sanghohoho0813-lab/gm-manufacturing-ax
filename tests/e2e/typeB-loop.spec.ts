@@ -50,6 +50,9 @@ test('TYPE B: customer ↔ AX full cycle with approval, QC and shipping', async 
   await page.goto('/sme/portal/my?tab=quotes');
   const accept = page.locator('[data-testid^="accept-"]').first();
   await accept.click();
+  // binding action: a confirmation sheet shows quantities, total incl. VAT and the promised date
+  await expect(page.getByTestId('accept-sheet')).toContainText('VAT 포함');
+  await page.getByTestId('accept-confirm').click();
   await page.waitForURL(/\/sme\/portal\/orders\//);
   await expect(page.getByTestId('order-timeline')).toBeVisible();
   const orderUrl = page.url();
@@ -81,14 +84,17 @@ test('TYPE B: customer ↔ AX full cycle with approval, QC and shipping', async 
   await expect(modal).toBeVisible();
   for (const input of await modal.locator('[data-testid^="measure-"]').all()) {
     const hint = await input.locator('xpath=ancestor::div[contains(@class,"flex-col")][1]').innerText();
-    const m = /규격\s*([\d.\-]+)\s*~\s*([\d.\-]+)/.exec(hint);
-    const lo = m && m[1] !== '-' ? Number(m[1]) : null;
-    const hi = m && m[2] !== '-' ? Number(m[2]) : null;
+    // spec hint formats: "규격 10~30", "규격 10 이상", "규격 30 이하"
+    const both = /규격\s*([\d.]+)~([\d.]+)/.exec(hint);
+    const minOnly = /규격\s*([\d.]+)\D*이상/.exec(hint);
+    const maxOnly = /규격\s*([\d.]+)\D*이하/.exec(hint);
+    const lo = both ? Number(both[1]) : minOnly ? Number(minOnly[1]) : null;
+    const hi = both ? Number(both[2]) : maxOnly ? Number(maxOnly[1]) : null;
     const v = lo !== null && hi !== null ? (lo + hi) / 2 : lo !== null ? lo + 1 : hi !== null ? hi - 1 : 10;
     await input.fill(String(v));
   }
   await page.getByTestId('inspection-save').click();
-  await expectToast(page, '합격');
+  await expectToast(page, '합격 — 시험성적서');
   await noStuckOverlay(page);
   // 8. packing → order ready
   await page.goto(woUrl);

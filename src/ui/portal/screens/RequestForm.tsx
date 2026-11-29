@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
-import { Button, Card, ErrorBox, Field, Input, Notice, Select, Textarea, cx } from '../../components/ui';
+import { Button, Card, DecimalInput, ErrorBox, Field, Input, Notice, Select, Textarea, cx } from '../../components/ui';
 import { Modal } from '../../components/overlay';
 import { useDraft } from '../../hooks/useDraft';
 import { usePortalHref } from '../PortalShell';
@@ -42,6 +42,7 @@ export function RequestForm({ type }: { type: ReqType }) {
   const minDue = addWorkDays(toLocalDate(now), 3, ds.settings.workDays);
   const draft = useDraft<DraftState>(`portal:${profile.slug}:${member.id}:${type}`, { lines: type === 'inquiry' || type === 'development' ? [] : [{ productId: sp.get('product') ?? products[0]?.id ?? '', qty: type === 'sample' ? 5 : products[0]?.minOrderQty ?? 1000 }], due: addWorkDays(toLocalDate(now), 10, ds.settings.workDays), message: '', application: '전자부품', targets: {}, targetPrice: '', volume: '', excludeTin: false, attachments: [] });
   const v = draft.value;
+  const tooEarly = type !== 'inquiry' && !!v.due && v.due < minDue;
   const [done, setDone] = useState<{ id: string; code: string } | null>(null);
   const [dup, setDup] = useState(false);
   useEffect(() => {
@@ -130,8 +131,8 @@ export function RequestForm({ type }: { type: ReqType }) {
               {PROPERTY_KEYS.map((k) => (
                 <div key={k} className="grid grid-cols-[1fr_90px_90px] items-center gap-2 text-[0.84rem]">
                   <span>{PROPERTY_META[k].label} <span className="text-muted">{PROPERTY_META[k].unit}</span></span>
-                  <Input aria-label={`${PROPERTY_META[k].label} 이상`} className="h-10" inputMode="decimal" placeholder="이상" value={v.targets[k]?.min ?? ''} onChange={(e) => draft.set((s) => { const t = { ...s.targets, [k]: { ...s.targets[k], min: e.target.value === '' ? undefined : Number(e.target.value) } }; if (t[k]?.min === undefined && t[k]?.max === undefined) delete t[k]; return { ...s, targets: t }; })} data-testid={`dev-${k}-min`} />
-                  <Input aria-label={`${PROPERTY_META[k].label} 이하`} className="h-10" inputMode="decimal" placeholder="이하" value={v.targets[k]?.max ?? ''} onChange={(e) => draft.set((s) => { const t = { ...s.targets, [k]: { ...s.targets[k], max: e.target.value === '' ? undefined : Number(e.target.value) } }; if (t[k]?.min === undefined && t[k]?.max === undefined) delete t[k]; return { ...s, targets: t }; })} />
+                  <DecimalInput aria-label={`${PROPERTY_META[k].label} 이상`} className="h-10" placeholder="이상" value={v.targets[k]?.min} onValue={(n) => draft.set((s) => { const t = { ...s.targets, [k]: { ...s.targets[k], min: n } }; if (t[k]?.min === undefined && t[k]?.max === undefined) delete t[k]; return { ...s, targets: t }; })} data-testid={`dev-${k}-min`} />
+                  <DecimalInput aria-label={`${PROPERTY_META[k].label} 이하`} className="h-10" placeholder="이하" value={v.targets[k]?.max} onValue={(n) => draft.set((s) => { const t = { ...s.targets, [k]: { ...s.targets[k], max: n } }; if (t[k]?.min === undefined && t[k]?.max === undefined) delete t[k]; return { ...s, targets: t }; })} />
                 </div>
               ))}
             </div>
@@ -146,7 +147,8 @@ export function RequestForm({ type }: { type: ReqType }) {
           <div>
             <div className="mb-2 text-[0.9rem] font-bold">{type === 'development' ? '2' : '2'}. 희망 일정</div>
             <Field label={type === 'development' ? '희망 개발 완료일' : '희망 납기'} htmlFor="due" hint={`가장 빠른 선택 가능일 ${minDue} (영업일 기준)`}>
-              <Input id="due" type="date" min={toLocalDate(now)} value={v.due} onChange={(e) => draft.set((s) => ({ ...s, due: e.target.value }))} data-testid="req-due" />
+              <Input id="due" type="date" min={minDue} value={v.due} onChange={(e) => draft.set((s) => ({ ...s, due: e.target.value }))} data-testid="req-due" />
+              {tooEarly && <span className="mt-1 block text-[0.78rem] text-warning">{minDue} 이후 날짜를 선택해 주세요. 더 급하시면 요청 내용에 적어 주시면 담당자가 가능 여부를 확인합니다.</span>}
             </Field>
           </div>
         )}
@@ -162,7 +164,7 @@ export function RequestForm({ type }: { type: ReqType }) {
         {error && error.code !== 'DUPLICATE_SUSPECTED' && <p className="text-[0.82rem] text-danger" role="alert">{error.message}</p>}
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={() => draft.clear()}>작성 내용 지우기</Button>
-          <Button size="lg" loading={pending} disabled={invalidLines || invalidDev || invalidInquiry} onClick={() => submit(false)} data-testid="req-submit">요청 보내기</Button>
+          <Button size="lg" loading={pending} disabled={invalidLines || invalidDev || invalidInquiry || tooEarly} onClick={() => submit(false)} data-testid="req-submit">요청 보내기</Button>
         </div>
         {(invalidDev || invalidInquiry) && <p className={cx('text-right text-[0.78rem] text-muted')}>{invalidDev ? '목표 물성을 하나 이상 입력해 주세요.' : '문의 내용을 입력해 주세요.'}</p>}
       </Card>

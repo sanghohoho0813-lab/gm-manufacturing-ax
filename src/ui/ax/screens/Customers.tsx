@@ -8,7 +8,7 @@ import { DataTable } from '../../components/table';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { customerInsights, type CustomerInsight } from '@/domain/engines/crm';
 import { bpToPct, formatKRWCompact, formatKRW } from '@/domain/money';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, toLocalDate } from '@/domain/calendar';
 
 const STATUS_LABEL: Record<CustomerInsight['status'], { label: string; tone: 'neutral' | 'warning' | 'danger' | 'success' | 'info' }> = {
   due_soon: { label: '재주문 시점', tone: 'warning' },
@@ -84,7 +84,7 @@ export function CustomerDetail({ id }: { id: string }) {
                 <li key={o.id} className="flex items-center justify-between gap-2 py-2 text-[0.84rem]">
                   <AxLink to={`orders/${o.id}`}>{o.code}</AxLink>
                   <span className="text-ink-2">{o.lines.map((l) => `${names.productCode(l.productId)} ${l.qty.toLocaleString('ko-KR')}`).join(', ')}</span>
-                  <span className="num text-muted">{o.placedAt.slice(0, 10)}</span>
+                  <span className="num text-muted">{toLocalDate(o.placedAt)}</span>
                   <Status machine="order" status={o.status} />
                 </li>
               ))}

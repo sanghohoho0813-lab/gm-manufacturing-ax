@@ -44,7 +44,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
     if (!q || !can('cost.read')) return [];
     return lines.map((l) => {
       try {
-        return analyzeQuoteLine(eds, l.productId, Math.max(1, l.qty || 1), l.unitPrice || null, promised || request?.requestedDueDate || null, now);
+        // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
+        return analyzeQuoteLine(eds, l.productId, Math.max(1, l.qty || 1), l.unitPrice || null, request?.requestedDueDate || promised || null, now);
       } catch {
         return null;
       }
@@ -145,7 +146,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
                       <div className={`rounded-xl border p-3 ${a.feasibility.meetsRequest === false ? 'border-danger/30 bg-danger/5' : 'border-line bg-canvas'}`}>
                         <div className="text-[0.76rem] text-muted">예상 출하일</div>
                         <div className="num text-[1.15rem] font-bold">{a.feasibility.shipDate ?? '계산 불가'}</div>
-                        <div className="text-[0.74rem] text-muted">{a.feasibility.meetsRequest === false ? `요청 ${a.feasibility.requestedDate} 불가 · 긴급 시 ${a.feasibility.expedite?.shipDate ?? '-'}` : a.feasibility.requestedDate ? `요청 납기 ${a.feasibility.requestedDate} 충족` : '요청 납기 없음'}</div>
+                        <div className="text-[0.74rem] text-muted">{a.feasibility.meetsRequest === false ? `${request?.requestedDueDate ? '고객 요청' : '약속'} ${a.feasibility.requestedDate} 불가 · 긴급 시 ${a.feasibility.expedite?.shipDate ?? '-'}` : a.feasibility.requestedDate ? `${request?.requestedDueDate ? '고객 요청 납기' : '약속 납기'} ${a.feasibility.requestedDate} 충족 가능` : '요청 납기 없음'}</div>
                       </div>
                       <div className="rounded-xl border border-line bg-canvas p-3">
                         <div className="text-[0.76rem] text-muted">통합 생산 기회</div>
@@ -177,7 +178,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
               <Field label="내부 메모(고객 비공개)" htmlFor="qnote">
                 <Textarea id="qnote" value={note} disabled={!editable} onChange={(e) => setNote(e.target.value)} />
               </Field>
-              <KeyValue cols={1} items={[{ k: '견적 금액', v: formatKRW(total) }, ...(can('cost.read') ? [{ k: '예상 원가(저장값)', v: formatKRW(totalCost) }, { k: '예상 마진', v: bpToPct(marginBp(total, totalCost)) }] : []), { k: '유효기간', v: q.validUntil }, { k: '버전', v: `rev.${q.revision} (v${q.version})` }]} />
+              <KeyValue cols={1} items={[{ k: '견적 금액', v: formatKRW(total) }, ...(can('cost.read') ? [{ k: '예상 원가(저장값)', v: formatKRW(totalCost) }, { k: '예상 마진', v: bpToPct(marginBp(total, totalCost)) }] : []), { k: '유효기간', v: q.validUntil }, { k: '견적 차수', v: `${q.revision}차` }]} />
             </div>
           </Card>
           <Card>

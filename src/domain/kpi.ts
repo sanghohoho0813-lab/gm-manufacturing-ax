@@ -46,7 +46,7 @@ export const KPI_CONTRACTS: KpiContract[] = [
   },
   {
     key: 'b_quote_conversion', type: 'general_mfg', category: 'REVENUE', name: '견적 → 수주 전환율', unit: '%',
-    formula: '수락 견적 수 ÷ (수락 + 거절 + 만료 견적 수)', numerator: '수락(발주 전환) 견적', denominator: '결론이 난 견적(진행 중 제외)',
+    formula: '협상(개정 체인) 단위: 수락된 체인 수 ÷ (수락 + 거절 + 만료 체인 수) — 거절 후 개정 중이어도 수락 전까지 거절로 셈', numerator: '수락(발주 전환) 체인', denominator: '결론이 난 체인(진행 중 제외, 거절은 개정 중에도 포함)',
     period: '최근 90일 결론 기준', comparison: '도입 전 90일 vs 도입 후 90일, 평균 견적 응답시간 병기',
     minSample: 20, sampleUnit: '결론 난 견적', source: '견적 상태 이력', missing: '결론이 나지 않은 견적은 분모에서 제외',
     confounders: '가격 정책 변경, 계절성, 신규 대형 거래처', owner: '영업 책임자', lowerIsBetter: false,
@@ -85,7 +85,7 @@ export const KPI_CONTRACTS: KpiContract[] = [
   },
   {
     key: 'a_fpy', type: 'materials_rnd', category: 'SUPPORT', name: '출하검사 1회 합격률', unit: '%',
-    formula: '합격(특채 포함) 검사 수 ÷ 판정 완료 검사 수', numerator: '1회 합격', denominator: '판정 검사', period: '최근 90일',
+    formula: '작업지시별 첫 검사가 합격인 수 ÷ 첫 검사 판정 수 (재작업 후 재검사·특채는 합격으로 세지 않음)', numerator: '첫 검사 합격', denominator: '첫 검사 판정', period: '최근 90일',
     comparison: '제품군별 비교', minSample: 20, sampleUnit: '검사', source: '품질검사 기록', missing: '대기 중 검사 제외', confounders: '신규 배합 비중, 원료 LOT', owner: '품질팀장', lowerIsBetter: false,
   },
 ];

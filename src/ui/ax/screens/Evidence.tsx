@@ -7,7 +7,7 @@ import { Modal, useToast } from '../../components/overlay';
 import { DataTable } from '../../components/table';
 import { moneyKpis, type KpiValue } from '@/domain/kpi';
 import { EVIDENCE_LABEL, PROOF_EVENT_LABEL, classifyEvidence, summarizeEvidence } from '@/domain/evidence';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, toLocalDate } from '@/domain/calendar';
 import { ROLE_LABEL } from '@/domain/permissions';
 import type { EvidenceStatus, ProofEvent } from '@/domain/types';
 import { formatKRW } from '@/domain/money';
@@ -44,9 +44,9 @@ export function EvidenceScreen() {
             <div className="num mt-2 text-[1.7rem] font-bold">{fmt(k)}</div>
             <div className="text-[0.76rem] text-muted">{k.periodLabel} · 표본 {k.n}{k.contract.sampleUnit === '작업지시' ? '건' : '건'} (최소 {k.contract.minSample}) {!k.sufficient && k.n > 0 && <Badge tone="warning">참고값</Badge>}</div>
             <div className="mt-3 rounded-xl bg-canvas p-3 text-[0.78rem] text-ink-2">
-              <div><b>Baseline</b> {k.baseline.status === 'LOCKED' ? `${k.baseline.value} (n=${k.baseline.sampleSize}, ${k.baseline.lockedAt?.slice(0, 10)})` : 'BASELINE STATUS: REQUIRED / UNKNOWN'}</div>
+              <div><b>Baseline</b> {k.baseline.status === 'LOCKED' ? `${k.baseline.value} (n=${k.baseline.sampleSize}, ${k.baseline.lockedAt ? toLocalDate(k.baseline.lockedAt) : '-'})` : '아직 없음 — 도입 전 실측값을 잠가야 개선율을 계산합니다'}</div>
               <div><b>개선율</b> {k.improvementBp === null ? '표시하지 않음(기준값 미확정 또는 실측 아님)' : `${(k.improvementBp / 100).toFixed(1)}%`}</div>
-              <div><b>TARGET</b> DO NOT INVENT — 도입 기업과 합의 후 설정</div>
+              <div><b>목표값</b> 임의로 정하지 않음 — 도입 기업과 합의 후 설정</div>
             </div>
             <details className="mt-3 text-[0.78rem] text-ink-2">
               <summary className="cursor-pointer font-medium text-primary">측정 기준 전체 보기</summary>
@@ -96,7 +96,7 @@ export function EvidenceScreen() {
             <Field label="Baseline 값"><Input inputMode="decimal" value={lock.value} onChange={(e) => setLock({ ...lock, value: e.target.value })} /></Field>
             <Field label="표본 수"><Input inputMode="numeric" value={lock.n} onChange={(e) => setLock({ ...lock, n: e.target.value.replace(/[^0-9]/g, '') })} /></Field>
             <Field label="측정 방법·기간" required><Textarea value={lock.method} onChange={(e) => setLock({ ...lock, method: e.target.value })} placeholder="예: 2026-09~11 수기 견적대장 40건 측정" /></Field>
-            <Field label="KPI"><Select value={lock.key} disabled><option>{lock.key}</option></Select></Field>
+            <Field label="KPI"><Select value={lock.key} disabled><option value={lock.key}>{kpis.find((k) => k.contract.key === lock.key)?.contract.name ?? lock.key}</option></Select></Field>
           </div>
         )}
       </Modal>

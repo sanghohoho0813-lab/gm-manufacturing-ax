@@ -70,7 +70,7 @@ function Wordmark({ compact }: { compact?: boolean }) {
 }
 
 function Sidebar({ compact }: { compact: boolean }) {
-  const { base } = useTenant();
+  const { base, mode } = useTenant();
   const pathname = usePathname();
   const groups = useVisibleMenu();
   return (
@@ -79,7 +79,7 @@ function Sidebar({ compact }: { compact: boolean }) {
         <Link href={`${base}/ax`} aria-label="대시보드로 이동">
           <Wordmark compact={compact} />
         </Link>
-        {!compact && (
+        {!compact && mode === 'DEMO' && (
           <div className="mt-3 flex items-center gap-2">
             <DemoBadge />
             <span className="text-[0.72rem] text-on-shell-muted">제안·시연용 샘플</span>
@@ -179,7 +179,9 @@ export function RoleSwitch() {
 }
 
 function HeaderLinks({ compact }: { compact?: boolean }) {
-  const { base } = useTenant();
+  const { base, mode } = useTenant();
+  // LIVE: staff accounts never "become" a customer, and there is no company-type switch
+  if (mode === 'LIVE') return null;
   return (
     <>
       <Link href={`${base}/portal`} className="press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.78rem] font-medium text-ink hover:border-primary/40" data-testid="to-portal" data-tour="surface">
@@ -254,13 +256,13 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
 
 function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const groups = useVisibleMenu();
-  const { base } = useTenant();
+  const { base, mode } = useTenant();
   return (
     <Drawer open={open} onClose={onClose} title="전체 메뉴" testId="mobile-drawer">
       <div className="mb-4 flex flex-col gap-2">
         <DemoClock compact />
         <RoleSwitch />
-        <div className="flex flex-wrap gap-2">
+        <div className={mode === 'LIVE' ? 'hidden' : 'flex flex-wrap gap-2'}>
           <Link onClick={onClose} href={`${base}/portal`} className="press inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]"><Store className="h-4 w-4 text-g-growth" /> 고객 화면 보기</Link>
           <Link onClick={onClose} href="/" className="press inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]"><LayoutGrid className="h-4 w-4" /> 기업 유형 선택</Link>
         </div>
@@ -287,10 +289,11 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 export function Watermark() {
+  const { mode } = useTenant();
   return (
     <div className="mt-10 flex select-none items-center justify-between gap-3 border-t border-line pt-4 text-[0.7rem] font-bold tracking-[0.16em] text-ink/35" aria-label="제작 표시">
       <span>MIRAE AI LAB · 미래에이아이랩</span>
-      <span>DEMO SAMPLE · 제안·시연용</span>
+      <span>{mode === 'DEMO' ? 'DEMO SAMPLE · 제안·시연용' : 'LIVE'}</span>
     </div>
   );
 }

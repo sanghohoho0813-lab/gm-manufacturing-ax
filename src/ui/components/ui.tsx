@@ -1,6 +1,7 @@
 'use client';
 
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { APP_MODE } from '@/config/mode';
 import { AlertTriangle, CheckCircle2, ChevronRight, HelpCircle, Info, Loader2, Sparkles, X, XCircle } from 'lucide-react';
 
 export function cx(...c: (string | false | null | undefined)[]): string {
@@ -78,6 +79,8 @@ export function StatusPill({ tone, label }: { tone: Tone; label: string }) {
 }
 
 export function DemoBadge({ label = 'DEMO DATA', className }: { label?: string; className?: string }) {
+  // a LIVE build never shows demo marks (its data comes from the server DB)
+  if (APP_MODE === 'LIVE') return null;
   return <span className={cx('inline-flex items-center whitespace-nowrap rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[0.68rem] font-bold tracking-wide text-warning', className)}>{label}</span>;
 }
 
@@ -164,6 +167,54 @@ const inputCls = 'h-12 w-full rounded-xl border border-line bg-raised px-3.5 tex
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
   return <input ref={ref} className={cx(inputCls, className)} {...p} />;
 });
+/**
+ * Numeric input that keeps what the user TYPES ("2.", "0.0", "-") as text and only reports a
+ * parsed number when the text is a complete number. Prevents "2.5" turning into "25" while typing.
+ */
+export function DecimalInput({ value, onValue, min, max, allowNegative = false, className, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max'> & { value: number | undefined | null; onValue: (v: number | undefined) => void; min?: number; max?: number; allowNegative?: boolean }) {
+  const [raw, setRaw] = useState(value === undefined || value === null ? '' : String(value));
+  const lastSent = useRef<number | undefined>(value ?? undefined);
+  useEffect(() => {
+    // external reset / prefill (e.g. a draft restored) — only when it differs from what we sent
+    const v = value ?? undefined;
+    if (v !== lastSent.current) {
+      lastSent.current = v;
+      setRaw(v === undefined ? '' : String(v));
+    }
+  }, [value]);
+  const pattern = allowNegative ? /^-?\d*(?:[.,]\d*)?$/ : /^\d*(?:[.,]\d*)?$/;
+  const parsed = raw === '' || raw === '-' || raw === '.' ? undefined : Number(raw.replace(',', '.'));
+  const outOfRange = parsed !== undefined && ((min !== undefined && parsed < min) || (max !== undefined && parsed > max));
+  return (
+    <span className="block">
+      <input
+        className={cx(inputCls, outOfRange && 'border-danger', className)}
+        inputMode="decimal"
+        aria-invalid={outOfRange || undefined}
+        {...p}
+        value={raw}
+        onChange={(e) => {
+          const t = e.target.value.trim();
+          if (!pattern.test(t)) return; // ignore letters and symbols instead of storing nonsense
+          setRaw(t);
+          if (t === '') {
+            lastSent.current = undefined;
+            onValue(undefined);
+            return;
+          }
+          if (t === '-' || t === '.' || /[.,]$/.test(t)) return; // still typing — keep the text, don't report yet
+          const n = Number(t.replace(',', '.'));
+          if (Number.isFinite(n)) {
+            lastSent.current = n;
+            onValue(n);
+          }
+        }}
+      />
+      {outOfRange && <span className="mt-0.5 block text-[0.72rem] text-danger">{min !== undefined && max !== undefined ? `${min}~${max} 범위로 입력해 주세요` : min !== undefined ? `${min} 이상으로 입력해 주세요` : `${max} 이하로 입력해 주세요`}</span>}
+    </span>
+  );
+}
+
 export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select className={cx(inputCls, 'pr-8', className)} {...p}>

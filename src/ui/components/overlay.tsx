@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
-import { cx } from './ui';
+import { cx, ErrorBox } from './ui';
 
 /**
  * Modal / Drawer / Bottom sheet with a strict lifecycle: ESC + X + backdrop close, focus trap,
@@ -50,9 +50,31 @@ function useLockAndFocus(open: boolean, onClose: () => void, panel: React.RefObj
   }, [open, onClose, panel]);
 }
 
+/**
+ * Command failures are broadcast (see useCommand) so an open modal/drawer shows the error INSIDE
+ * itself — otherwise the message would render behind the overlay and the user sees "nothing".
+ */
+function useOverlayError(open: boolean) {
+  const [err, setErr] = useState<{ code: string; message: string; details?: Record<string, unknown> } | null>(null);
+  useEffect(() => {
+    setErr(null);
+    if (!open) return;
+    const on = (e: Event) => setErr((e as CustomEvent).detail ?? null);
+    const clear = () => setErr(null);
+    window.addEventListener('gmx:command-error', on);
+    window.addEventListener('gmx:command-ok', clear);
+    return () => {
+      window.removeEventListener('gmx:command-error', on);
+      window.removeEventListener('gmx:command-ok', clear);
+    };
+  }, [open]);
+  return { err, clear: () => setErr(null) };
+}
+
 export function Modal({ open, onClose, title, children, footer, size = 'md', testId }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl'; testId?: string }) {
   const panel = useRef<HTMLDivElement>(null);
   useLockAndFocus(open, onClose, panel);
+  const { err, clear } = useOverlayError(open);
   if (!open || typeof document === 'undefined') return null;
   const w = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size];
   return createPortal(
@@ -65,7 +87,10 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', tes
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-4">
+          {err && <div className="mb-3" data-testid="overlay-error"><ErrorBox error={err} onDismiss={clear} /></div>}
+          {children}
+        </div>
         {footer && <div className="safe-bottom flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
       </div>
     </div>,
@@ -77,6 +102,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', tes
 export function Drawer({ open, onClose, title, children, footer, testId, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; testId?: string; wide?: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
   useLockAndFocus(open, onClose, panel);
+  const { err, clear } = useOverlayError(open);
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
     <div className="fixed inset-0 z-[60]" data-testid={testId}>
@@ -88,7 +114,10 @@ export function Drawer({ open, onClose, title, children, footer, testId, wide }:
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-4">
+          {err && <div className="mb-3" data-testid="overlay-error"><ErrorBox error={err} onDismiss={clear} /></div>}
+          {children}
+        </div>
         {footer && <div className="safe-bottom flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
       </div>
     </div>,

@@ -1,5 +1,6 @@
 'use client';
 
+import { CONDITION_META, conditionLabel } from '@/domain/conditions';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, CheckCircle2, CircleDot, ShieldCheck } from 'lucide-react';
@@ -12,7 +13,7 @@ import { formatDateTime } from '@/domain/calendar';
 import { useDraft } from '../../hooks/useDraft';
 
 const CAUSES = ['기포 혼입', '충진량 편차', '점도 이상', '이물 혼입', '외관 불량', '기타'];
-const COND_LABEL: Record<string, string> = { temperatureC: '배합 온도(°C)', mixingMin: '배합 시간(분)', vacuumKPa: '진공도(kPa)', fillSpeed: '충진 속도(개/분)' };
+const COND_LABEL: Record<string, string> = Object.fromEntries(Object.keys(CONDITION_META).map((k) => [k, conditionLabel(k)]));
 
 export function WorkOrderScreen({ id }: { id: string }) {
   const { ds, canRun, can } = useTenant();
@@ -91,7 +92,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
                 <div className="flex-1">
                   <div className="text-[1.05rem] font-bold">품질검사 단계</div>
                   <p className="text-[0.86rem] text-ink-2">{inspection?.status === 'failed' ? '불합격 — 품질 담당이 재작업/폐기/특채를 결정해야 합니다.' : '검사 결과가 입력되면 포장 공정으로 넘어갑니다.'}</p>
-                  {inspection && <Button className="mt-3" onClick={() => router.push(href(`quality?inspection=${inspection.id}`))} data-testid="wo-to-qc">품질검사 화면으로</Button>}
+                  {inspection && (canRun('inspection.record') || canRun('inspection.disposition') ? <Button className="mt-3" onClick={() => router.push(href(`quality?inspection=${inspection.id}`))} data-testid="wo-to-qc">품질검사 화면으로</Button> : <p className="mt-2 text-[0.8rem] text-muted">검사 판정은 품질 담당 권한입니다. 품질 담당자에게 업무가 전달되어 있습니다.</p>)}
                 </div>
               </div>
             </Card>
@@ -127,14 +128,22 @@ export function WorkOrderScreen({ id }: { id: string }) {
               )}
               {step.conditionKeys.length > 0 && (
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  {step.conditionKeys.map((k) => (
-                    <Field key={k} label={COND_LABEL[k] ?? k} htmlFor={`c-${k}`} hint="품질 편차 분석에 쓰입니다">
-                      <Input id={`c-${k}`} inputMode="decimal" value={v.conditions[k] ?? ''} onChange={(e) => draft.set((p) => ({ ...p, conditions: { ...p.conditions, [k]: e.target.value } }))} className="num" data-testid={`cond-${k}`} />
-                    </Field>
-                  ))}
+                  {step.conditionKeys.map((k) => {
+                    const meta = CONDITION_META[k];
+                    const raw = v.conditions[k] ?? '';
+                    const n = raw === '' ? null : Number(raw);
+                    const bad = raw !== '' && (!Number.isFinite(n) || (meta && (n! < meta.min || n! > meta.max)));
+                    return (
+                      <Field key={k} label={COND_LABEL[k] ?? k} htmlFor={`c-${k}`} hint={meta ? `${meta.min}~${meta.max}${meta.unit} · 품질 편차 분석에 쓰입니다` : '품질 편차 분석에 쓰입니다'}>
+                        <Input id={`c-${k}`} inputMode="decimal" aria-invalid={bad || undefined} value={raw} onChange={(e) => { const t = e.target.value.replace(',', '.'); if (/^-?\d*(?:\.\d*)?$/.test(t)) draft.set((p) => ({ ...p, conditions: { ...p.conditions, [k]: t } })); }} className={cx('num', bad && 'border-danger')} data-testid={`cond-${k}`} />
+                        {bad && <span className="mt-0.5 block text-[0.74rem] text-danger">{meta ? `${meta.min}~${meta.max}${meta.unit} 범위로 입력해 주세요` : '숫자를 입력해 주세요'}</span>}
+                      </Field>
+                    );
+                  })}
                 </div>
               )}
               <div className="mt-4"><Field label="메모" htmlFor="note"><Textarea id="note" value={v.note} onChange={(e) => draft.set((p) => ({ ...p, note: e.target.value }))} placeholder="특이사항(선택)" /></Field></div>
+              {error && <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>}
               <Button size="lg" className="mt-5 w-full" loading={pending} onClick={submitStep} icon={<Check className="h-5 w-5" />} data-testid="step-submit">{step.name} 완료 저장</Button>
             </Card>
           ) : wo.status === 'completed' ? (

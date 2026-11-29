@@ -40,10 +40,14 @@ test('TYPE A: experiment review → approval → transfer → customer sees 양�
   await expect(page.getByTestId('my-requests')).toContainText('양산 가능');
   await page.goto('/gm/portal/finder');
   await page.getByTestId('finder-app').selectOption('전자부품');
-  await page.getByTestId('finder-thermalCondW-min').fill('2.0');
+  // typed key by key (a trailing "." must not be dropped: 2.5 must stay 2.5, never 25)
+  await page.getByTestId('finder-thermalCondW-min').pressSequentially('2.5');
+  await expect(page.getByTestId('finder-thermalCondW-min')).toHaveValue('2.5');
+  await page.getByTestId('finder-thermalCondW-min').fill('');
+  await page.getByTestId('finder-thermalCondW-min').pressSequentially('2.0');
   await page.getByTestId('finder-run').click();
   await expect(page.getByTestId('finder-results')).toContainText('GE-430');
-  await expect(page.getByTestId('finder-results')).toContainText('요구조건 충족');
+  await expect(page.getByTestId('finder-results')).toContainText('입력 조건 충족');
   expect(errors, errors.join('\n')).toEqual([]);
 });
 

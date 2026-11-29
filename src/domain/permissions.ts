@@ -1,5 +1,6 @@
 import type { Actor, DataSet, Recommendation, Role } from './types';
 import { DomainError } from './money';
+import { lateRisks } from './engines/scheduling';
 
 /**
  * Permission matrix (default deny). Used by the command layer on every command, by the server
@@ -144,11 +145,24 @@ function clone<T>(v: T): T {
  * process, so sensitive values never reach the browser. Redacted numbers are set to 0 and the
  * UI never renders them (it checks the same capability table).
  */
-export function projectDataSet(ds: DataSet, actor: Actor): DataSet {
+export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new Date().toISOString()): DataSet {
   if (actor.tenantId !== ds.meta.tenantId) throw new DomainError('FORBIDDEN', '다른 회사 데이터에는 접근할 수 없습니다.');
   const role = actor.role;
   const out = clone(ds);
-  if (role === 'customer') return projectForCustomer(out, actor);
+  if (role === 'customer') {
+    // honest delivery status: a known delay is shown to the customer (computed on full data, only the result leaves)
+    let risks: ReturnType<typeof lateRisks> = [];
+    try {
+      risks = lateRisks(ds, nowIso).filter((r) => r.customerId === actor.customerId && r.lateDays > 0);
+    } catch {
+      risks = [];
+    }
+    for (const o of Object.values(out.orders)) {
+      const r = risks.find((x) => x.orderId === o.id);
+      o.customerNotice = r ? { expectedShip: r.projectedShip, lateDays: r.lateDays } : null;
+    }
+    return projectForCustomer(out, actor);
+  }
 
   if (!can(role, 'materialPrice.read')) {
     for (const m of Object.values(out.materials)) m.price = 0;

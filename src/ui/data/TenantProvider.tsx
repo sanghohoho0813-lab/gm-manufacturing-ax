@@ -151,8 +151,14 @@ export function useCommand() {
       setError(null);
       try {
         const res = await dispatch<R>(type, payload, { ...opts, commandId: opts.commandId ?? last.current.id });
-        if (res.ok) last.current = null;
-        else setError(res.error);
+        if (res.ok) {
+          last.current = null;
+          window.dispatchEvent(new CustomEvent('gmx:command-ok'));
+        } else {
+          setError(res.error);
+          // open modals/drawers show the failure inside themselves (see overlay.tsx)
+          window.dispatchEvent(new CustomEvent('gmx:command-error', { detail: res.error }));
+        }
         return res;
       } finally {
         setPending(false);
