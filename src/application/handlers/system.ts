@@ -8,6 +8,8 @@ import { EXECUTABLE_KINDS } from '@/domain/engines/scheduling';
 import { arr, int, num, obj, oneOf, str } from '../validate';
 import type { Handler } from './sales';
 
+const MATERIAL_CATEGORIES = ['polymer', 'plasticizer', 'filler_reinforcing', 'filler_extending', 'filler_thermal', 'crosslinker', 'catalyst', 'adhesion_promoter', 'pigment', 'additive', 'packaging'] as const;
+
 export const systemHandlers: Record<string, Handler> = {
   'task.complete': (tx, p) => {
     const t = tx.get('tasks', str(p.taskId, '업무'), '업무');
@@ -197,7 +199,7 @@ export const systemHandlers: Record<string, Handler> = {
       if (collection === 'customers') {
         tx.insert('customers', { code: tx.nextCode('CUS'), name: String(r.name).trim(), segment: String(r.segment ?? '미분류').slice(0, 40), region: String(r.region ?? '').slice(0, 40), grade: (['A', 'B', 'C'].includes(String(r.grade)) ? r.grade : 'B') as 'A' | 'B' | 'C', contactName: String(r.contactName ?? '').slice(0, 40), contactPhone: String(r.contactPhone ?? '').slice(0, 40), paymentTermsDays: Number(r.paymentTermsDays) > 0 ? Math.min(365, Math.round(Number(r.paymentTermsDays))) : 30, salesRepId: null, internalNote: '' }, '가져오기');
       } else {
-        tx.insert('materials', { code: String(r.code).trim(), name: String(r.name).trim(), category: 'additive', unit: r.unit === 'ea' ? 'ea' : 'kg', price: Math.round(Number(r.price)), safetyStock: Math.max(0, Math.round(Number(r.safetyStock ?? 0)) || 0), leadTimeDays: Math.max(0, Math.round(Number(r.leadTimeDays ?? 7)) || 7), orderMultiple: Math.max(1, Math.round(Number(r.orderMultiple ?? 1)) || 1), supplier: String(r.supplier ?? '').slice(0, 60), approvedForFormulation: false, substitutionGroup: null, tags: [], shelfLifeDays: null, datasheet: {} }, '가져오기');
+        tx.insert('materials', { code: String(r.code).trim(), name: String(r.name).trim(), category: (MATERIAL_CATEGORIES as readonly string[]).includes(String(r.category)) ? (r.category as (typeof MATERIAL_CATEGORIES)[number]) : r.unit === 'ea' ? 'packaging' : 'additive', unit: r.unit === 'ea' ? 'ea' : 'kg', price: Math.round(Number(r.price)), safetyStock: Math.max(0, Math.round(Number(r.safetyStock ?? 0)) || 0), leadTimeDays: Math.max(0, Math.round(Number(r.leadTimeDays ?? 7)) || 7), orderMultiple: Math.max(1, Math.round(Number(r.orderMultiple ?? 1)) || 1), supplier: String(r.supplier ?? '').slice(0, 60), approvedForFormulation: false, substitutionGroup: null, tags: [], shelfLifeDays: null, datasheet: {} }, '가져오기');
       }
     }
     tx.event({ eventType: 'import.completed', entityType: collection, entityId: tx.cmd.commandId, result: `${valid.length}건 가져오기` });

@@ -1,0 +1,52 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { handleLive, type LiveDeps } from '@/server/liveApi';
+import { authConfigFromEnv } from '@/infrastructure/auth';
+import { pgClient, type SqlClient } from '@/infrastructure/pg/sql';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * LIVE API adapter. Disabled (404) unless the build runs in LIVE mode, so a DEMO deployment can
+ * never touch a database. Required settings are checked on every call and reported by NAME only.
+ */
+let client: SqlClient | null = null;
+
+async function deps(): Promise<LiveDeps> {
+  const env = process.env;
+  const missing: string[] = [];
+  if (!env.DATABASE_URL) missing.push('DATABASE_URL');
+  if (!env.SUPABASE_JWT_SECRET && !env.NEXT_PUBLIC_SUPABASE_URL) missing.push('SUPABASE_JWT_SECRET 또는 NEXT_PUBLIC_SUPABASE_URL');
+  if (!env.NEXT_PUBLIC_SUPABASE_URL) missing.push('NEXT_PUBLIC_SUPABASE_URL');
+  if (!env.NEXT_PUBLIC_SUPABASE_ANON_KEY) missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY');
+  if (!client && env.DATABASE_URL) {
+    const { Pool } = await import('pg');
+    client = pgClient(new Pool({ connectionString: env.DATABASE_URL, max: Number(env.DATABASE_POOL_MAX ?? 5), idleTimeoutMillis: 10_000, statement_timeout: 15_000 }));
+  }
+  return { db: client, auth: authConfigFromEnv(env), setupCode: env.SETUP_CODE, missing };
+}
+
+const MAX_BODY: Record<string, number> = { restore: 25_000_000, default: 512_000 };
+
+async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  if (process.env.NEXT_PUBLIC_APP_MODE !== 'LIVE') return NextResponse.json({ ok: false, error: { code: 'NOT_FOUND', message: 'DEMO 모드에서는 운영 API가 비활성화됩니다.' } }, { status: 404 });
+  const { path } = await ctx.params;
+  let body: unknown = null;
+  if (req.method === 'POST') {
+    const limit = MAX_BODY[path[0]] ?? MAX_BODY.default;
+    const text = await req.text();
+    if (text.length > limit) return NextResponse.json({ ok: false, error: { code: 'TOO_LARGE', message: '요청이 너무 큽니다.' } }, { status: 413 });
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch {
+      return NextResponse.json({ ok: false, error: { code: 'INVALID_INPUT', message: '요청 형식이 올바르지 않습니다.' } }, { status: 400 });
+    }
+  }
+  const query = Object.fromEntries(req.nextUrl.searchParams.entries());
+  const clientKey = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'local';
+  const res = await handleLive(await deps(), { method: req.method, path, query, authorization: req.headers.get('authorization'), clientKey, body });
+  return NextResponse.json(res.body, { status: res.status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+export const GET = handle;
+export const POST = handle;

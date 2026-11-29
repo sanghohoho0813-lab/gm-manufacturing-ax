@@ -8,6 +8,7 @@ import { productionHandlers } from './handlers/production';
 import { inventoryHandlers } from './handlers/inventory';
 import { rndHandlers } from './handlers/rnd';
 import { systemHandlers } from './handlers/system';
+import { masterHandlers } from './handlers/master';
 
 export const HANDLERS: Record<string, Handler> = {
   ...salesHandlers,
@@ -15,6 +16,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...inventoryHandlers,
   ...rndHandlers,
   ...systemHandlers,
+  ...masterHandlers,
 };
 
 export interface CommandResult<R = unknown> {

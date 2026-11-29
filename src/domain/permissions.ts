@@ -67,6 +67,8 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'inventory.adjust': MGMT,
   'inventory.scrap': ['owner', 'manager', 'quality', 'purchasing'],
   'material.create': ['owner', 'manager', 'purchasing'],
+  'product.create': ['owner', 'manager', 'researcher'],
+  'product.update': ['owner', 'manager'],
   // R&D (TYPE A)
   'project.create': ['owner', 'manager', 'researcher'],
   'project.update': ['owner', 'manager', 'researcher'],

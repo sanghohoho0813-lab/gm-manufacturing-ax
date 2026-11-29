@@ -1,0 +1,216 @@
+import type { Actor, DataSet, Member, Role, TenantType } from '@/domain/types';
+import { DomainError } from '@/domain/money';
+import { projectDataSet } from '@/domain/permissions';
+import { executeCommand } from '@/application/execute';
+import { newId } from '@/application/tx';
+import { PgRepository, addMember, createFirstTenant, exportTenant, restoreTenant, setMemberStatus, type BackupFile } from '@/infrastructure/pg/pgRepository';
+import type { SqlClient } from '@/infrastructure/pg/sql';
+import { RateLimiter, safeEqual, verifyAccessToken, type AuthConfig } from '@/infrastructure/auth';
+
+/**
+ * Framework-independent LIVE API. The Next.js route only adapts HTTP to this function, so the
+ * whole server contract (auth → membership → role → projection → command) is testable against an
+ * isolated Postgres without a browser.
+ */
+export interface LiveDeps {
+  db: SqlClient | null;
+  auth: AuthConfig;
+  setupCode?: string;
+  /** Names of required settings that are missing (→ 503 with a setup hint, never a crash). */
+  missing: string[];
+}
+
+export interface ApiRequest {
+  method: string;
+  path: string[];
+  query: Record<string, string>;
+  authorization: string | null;
+  clientKey: string;
+  body: unknown;
+}
+
+export interface ApiResponse {
+  status: number;
+  body: unknown;
+}
+
+const STATUS_BY_CODE: Record<string, number> = {
+  UNAUTHENTICATED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  TENANT_NOT_FOUND: 404,
+  NO_MEMBERSHIP: 403,
+  RATE_LIMITED: 429,
+  NOT_CONFIGURED: 503,
+  SETUP_DONE: 409,
+  STALE_VERSION: 409,
+  IDEMPOTENCY_CONFLICT: 409,
+  CONFLICT_RETRY: 409,
+  DUPLICATE_ID: 409,
+};
+
+const setupLimiter = new RateLimiter(5, 15 * 60_000);
+const commandLimiter = new RateLimiter(240, 60_000);
+const readLimiter = new RateLimiter(600, 60_000);
+
+const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
+const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
+
+function fail(e: unknown): ApiResponse {
+  if (e instanceof DomainError) return { status: STATUS_BY_CODE[e.code] ?? 400, body: { ok: false, error: { code: e.code, message: e.message } } };
+  // Never leak internals (SQL, stack) to the client.
+  console.error('[live-api]', e);
+  return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: '서버에서 처리하지 못했습니다. 잠시 후 다시 시도해 주세요. 데이터는 변경되지 않았습니다.' } } };
+}
+
+function str(v: unknown, field: string, max = 200): string {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new DomainError('INVALID_INPUT', `${field} 값을 확인해 주세요.`);
+  return v.trim();
+}
+
+interface Membership {
+  tenantId: string;
+  slug: string;
+  type: TenantType;
+  companyName: string;
+  memberId: string;
+  role: Role;
+  customerId: string | null;
+  name: string;
+}
+
+async function memberships(db: SqlClient, userId: string): Promise<Membership[]> {
+  const r = await db.query<{ tenant_id: string; slug: string; type: TenantType; company_name: string; member_id: string; role: Role; customer_id: string | null; name: string }>(
+    "select m.tenant_id, t.slug, t.type, t.company_name, m.member_id, m.role, m.customer_id, m.name from app.members m join app.tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'active' order by t.slug",
+    [userId],
+  );
+  return r.rows.map((x) => ({ tenantId: x.tenant_id, slug: x.slug, type: x.type, companyName: x.company_name, memberId: x.member_id, role: x.role, customerId: x.customer_id, name: x.name }));
+}
+
+async function resolve(deps: LiveDeps, req: ApiRequest, tenantSlug?: string): Promise<{ db: SqlClient; actor: Actor; ms: Membership }> {
+  const db = deps.db!;
+  const token = req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null;
+  const { userId } = await verifyAccessToken(token, deps.auth);
+  const all = await memberships(db, userId);
+  if (!all.length) throw new DomainError('NO_MEMBERSHIP', '이 계정은 아직 회사에 등록되지 않았습니다. 관리자에게 초대를 요청해 주세요.');
+  const ms = tenantSlug ? all.find((m) => m.slug === tenantSlug) : all.length === 1 ? all[0] : null;
+  if (!ms) throw new DomainError('FORBIDDEN', tenantSlug ? '이 회사에 접근할 권한이 없습니다.' : '접속할 회사를 선택해 주세요.');
+  return { db, ms, actor: { userId: ms.memberId, role: ms.role, tenantId: ms.tenantId, customerId: ms.customerId, name: ms.name } };
+}
+
+export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiResponse> {
+  try {
+    const route = `${req.method} ${req.path.join('/')}`;
+    if (route === 'GET status') {
+      let setupDone: boolean | null = null;
+      if (deps.db && !deps.missing.length) {
+        try {
+          setupDone = !!(await deps.db.query('select 1 from app.setup_state')).rowCount;
+        } catch {
+          return { status: 503, body: { ok: false, configured: false, missing: [], error: { code: 'DB_UNREACHABLE', message: '데이터베이스에 연결할 수 없거나 마이그레이션이 적용되지 않았습니다(SETUP.md 2단계).' } } };
+        }
+      }
+      return { status: deps.missing.length ? 503 : 200, body: { ok: !deps.missing.length, configured: !deps.missing.length, missing: deps.missing, setupDone } };
+    }
+    if (deps.missing.length || !deps.db) throw new DomainError('NOT_CONFIGURED', `운영 설정이 완료되지 않았습니다: ${deps.missing.join(', ')}`);
+
+    switch (route) {
+      case 'GET me': {
+        readLimiter.check(req.clientKey);
+        const token = req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null;
+        const { userId, email } = await verifyAccessToken(token, deps.auth);
+        const ms = await memberships(deps.db, userId);
+        return { status: 200, body: { ok: true, userId, email, memberships: ms.map(({ tenantId: _t, ...m }) => m) } };
+      }
+      case 'POST setup': {
+        setupLimiter.check(`setup:${req.clientKey}`);
+        if (!deps.setupCode || deps.setupCode.length < 12) throw new DomainError('NOT_CONFIGURED', '최초 설정 코드(SETUP_CODE, 12자 이상)가 서버에 설정되지 않았습니다.');
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        if (!safeEqual(String(b.setupCode ?? ''), deps.setupCode)) throw new DomainError('FORBIDDEN', '최초 설정 코드가 올바르지 않습니다.');
+        const token = req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null;
+        const { userId } = await verifyAccessToken(token, deps.auth);
+        const slug = str(b.slug, '회사 주소', 40).toLowerCase();
+        if (!SLUG.test(slug)) throw new DomainError('INVALID_INPUT', '회사 주소는 영문 소문자·숫자·하이픈 2~40자입니다.');
+        const type = b.type === 'materials_rnd' || b.type === 'general_mfg' ? b.type : null;
+        if (!type) throw new DomainError('INVALID_INPUT', '기업 유형을 선택해 주세요.');
+        const tenantId = await createFirstTenant(deps.db, { slug, type, companyName: str(b.companyName, '회사명', 120), ownerUserId: userId, ownerName: str(b.ownerName, '대표자 이름', 40) });
+        return { status: 201, body: { ok: true, slug, tenantCreated: !!tenantId } };
+      }
+      case 'GET snapshot': {
+        readLimiter.check(req.clientKey);
+        const { db, actor, ms } = await resolve(deps, req, req.query.tenant);
+        const surface = req.query.surface === 'portal' ? 'portal' : 'ax';
+        if (surface === 'ax' && actor.role === 'customer') throw new DomainError('FORBIDDEN', '거래처 계정은 고객 포털만 사용할 수 있습니다.');
+        const ds = await new PgRepository(db).load(actor.tenantId);
+        ds.meta.companyName = ms.companyName;
+        ds.meta.shortName = ms.companyName;
+        const projected = projectDataSet(ds, actor);
+        return { status: 200, body: { ok: true, ds: projected, actor, type: ms.type } };
+      }
+      case 'POST command': {
+        commandLimiter.check(req.clientKey);
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const repo = new PgRepository(db);
+        const cmd = { commandId: String(b.commandId ?? ''), type: String(b.type ?? ''), payload: b.payload as Record<string, unknown>, expectedVersions: (b.expectedVersions ?? undefined) as Record<string, number> | undefined };
+        for (let attempt = 0; attempt < 10; attempt++) {
+          // jittered back-off so commands racing on the same tenant don't collide again
+          if (attempt > 0) await new Promise((r) => setTimeout(r, Math.round((5 + Math.random() * 25) * attempt)));
+          const res = await executeCommand(repo, actor, cmd, { source: 'live' });
+          if (res.ok) return { status: 200, body: { ok: true, result: res.result, replayed: res.replayed, revision: res.revision } };
+          if (res.error.code === 'INTERNAL') {
+            console.error('[live-api] command failed', cmd.type, res.error.details);
+            return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: res.error.message } } };
+          }
+          if (res.error.code !== 'CONFLICT_RETRY') return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+        }
+        throw new DomainError('CONFLICT_RETRY', '동시에 처리되는 작업이 많습니다. 잠시 후 다시 시도해 주세요.');
+      }
+      case 'GET export': {
+        readLimiter.check(req.clientKey);
+        const { db, actor } = await resolve(deps, req, req.query.tenant);
+        if (actor.role !== 'owner') throw new DomainError('FORBIDDEN', '백업은 대표(소유자)만 내려받을 수 있습니다.');
+        return { status: 200, body: await exportTenant(db, actor.tenantId) };
+      }
+      case 'POST restore': {
+        setupLimiter.check(`restore:${req.clientKey}`);
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        if (!deps.setupCode || !safeEqual(String(b.setupCode ?? ''), deps.setupCode)) throw new DomainError('FORBIDDEN', '복원에는 관리자 설정 코드가 필요합니다.');
+        await verifyAccessToken(req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null, deps.auth);
+        const slug = str(b.newSlug, '새 회사 주소', 40).toLowerCase();
+        if (!SLUG.test(slug)) throw new DomainError('INVALID_INPUT', '회사 주소 형식이 올바르지 않습니다.');
+        await restoreTenant(deps.db, b.backup as BackupFile, slug);
+        return { status: 201, body: { ok: true, slug } };
+      }
+      case 'POST members': {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        if (actor.role !== 'owner') throw new DomainError('FORBIDDEN', '구성원 초대는 대표(소유자)만 할 수 있습니다.');
+        const role = ROLES.includes(b.role as Role) ? (b.role as Role) : null;
+        if (!role || role === 'owner') throw new DomainError('INVALID_INPUT', '역할을 확인해 주세요.');
+        const userId = str(b.userId, '사용자 ID', 36);
+        if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new DomainError('INVALID_INPUT', '사용자 ID(Supabase Auth UUID) 형식이 올바르지 않습니다.');
+        const memberId = newId('m');
+        await addMember(db, actor.tenantId, { memberId, userId, role, customerId: role === 'customer' ? str(b.customerId, '거래처', 80) : null, name: str(b.name, '이름', 40), title: typeof b.title === 'string' ? b.title.slice(0, 40) : '', canApprove: role !== 'customer' && b.canApprove === true });
+        return { status: 201, body: { ok: true, memberId } };
+      }
+      case 'POST members/status': {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        if (actor.role !== 'owner') throw new DomainError('FORBIDDEN', '구성원 관리는 대표(소유자)만 할 수 있습니다.');
+        const memberId = str(b.memberId, '구성원', 80);
+        if (memberId === actor.userId) throw new DomainError('INVALID_INPUT', '본인 계정은 정지할 수 없습니다.');
+        const status = b.status === 'suspended' ? 'suspended' : 'active';
+        await setMemberStatus(db, actor.tenantId, memberId, status);
+        return { status: 200, body: { ok: true } };
+      }
+      default:
+        return { status: 404, body: { ok: false, error: { code: 'NOT_FOUND', message: '지원하지 않는 요청입니다.' } } };
+    }
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export type LiveSnapshot = { ok: true; ds: DataSet; actor: Actor; type: TenantType };
+export type { Member };

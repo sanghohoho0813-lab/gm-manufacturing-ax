@@ -44,6 +44,9 @@ export interface ChangeSet {
   eventVerifications: { id: string; verifiedBy: string; verifiedAt: string }[];
   /** Tenant settings patch (shallow merge). */
   settingsPatch: Partial<TenantSettings> | null;
+  /** Tenant revision the command was computed against. LIVE commits are serialized per tenant and
+   * re-run on fresh data when another command committed in between (see PgRepository). */
+  baseRevision: number;
 }
 
 export function newId(prefix: string): string {
@@ -274,6 +277,7 @@ export class Tx {
       counters: this.counterUpdates,
       eventVerifications: this.verifications,
       settingsPatch: this.settingsPatchValue,
+      baseRevision: this.ds.meta.revision,
     };
   }
 }
