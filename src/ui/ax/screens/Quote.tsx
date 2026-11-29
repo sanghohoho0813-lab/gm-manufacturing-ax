@@ -150,7 +150,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
                       </div>
                       <div className="rounded-xl border border-line bg-canvas p-3">
                         <div className="text-[0.76rem] text-muted">통합 생산 기회</div>
-                        <div className="text-[1.0rem] font-bold">{a.merge?.recommended ? `셋업 절감 ${formatKRW(a.merge.setupSavings)}` : '해당 없음'}</div>
+                        <div className="text-[1.0rem] font-bold">{a.merge?.recommended ? `셋업 절감 ${formatKRW(a.merge.setupSavings)}` : a.merge ? '이득 없음' : '해당 없음'}</div>
+                        {a.merge && !a.merge.recommended && <div className="text-[0.74rem] text-muted">{a.merge.reasons[0] ?? (!a.merge.meetsAllDueDates ? '함께 만들면 일부 주문 납기를 못 맞춤' : `셋업 절감 ${formatKRW(a.merge.setupSavings)} ≤ 보관비 ${formatKRW(a.merge.holdingCost)}`)}</div>}
                         {a.merge && <div className="text-[0.74rem] text-muted">같은 제품 확정 주문 {a.merge.lines.length - 1}건</div>}
                       </div>
                     </div>
