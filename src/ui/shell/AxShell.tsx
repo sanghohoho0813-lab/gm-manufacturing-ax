@@ -118,6 +118,8 @@ function Sidebar({ compact }: { compact: boolean }) {
             </ul>
           </div>
         ))}
+        {/* fade hint: more menu items below when the window is short */}
+        <div className="pointer-events-none sticky -bottom-4 -mx-3 h-8 bg-gradient-to-t from-shell to-transparent" aria-hidden />
       </div>
       {!compact && (
         <div className="border-t px-5 py-4 text-[0.72rem] leading-relaxed text-on-shell-muted" style={{ borderColor: 'rgb(var(--shell-border))' }}>

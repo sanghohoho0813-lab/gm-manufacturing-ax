@@ -45,6 +45,7 @@ export function RequestForm({ type }: { type: ReqType }) {
   const tooEarly = type !== 'inquiry' && !!v.due && v.due < minDue;
   const [done, setDone] = useState<{ id: string; code: string } | null>(null);
   const [dup, setDup] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   useEffect(() => {
     if (type !== 'development') return;
     try {
@@ -157,8 +158,9 @@ export function RequestForm({ type }: { type: ReqType }) {
           <Textarea value={v.message} onChange={(e) => draft.set((s) => ({ ...s, message: e.target.value }))} placeholder={type === 'inquiry' ? '문의 내용을 적어주세요' : '현장 조건, 포장, 배송지 등 (선택)'} aria-label="요청 내용" data-testid="req-message" />
           <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-[0.82rem] text-primary">
             <Paperclip className="h-4 w-4" /> 파일 첨부(도면·사양서)
-            <input type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20_000_000) return; draft.set((s) => ({ ...s, attachments: [...s.attachments, { fileId: `demo-${Date.now()}`, name: f.name, size: f.size, mime: f.type || 'application/octet-stream' }].slice(0, 5) })); e.target.value = ''; }} />
+            <input type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20_000_000) { e.target.value = ''; setFileError(`${f.name}은(는) 20MB를 넘어 첨부할 수 없습니다. 파일을 나누거나 담당자에게 메일로 보내 주세요.`); return; } setFileError(null); draft.set((s) => ({ ...s, attachments: [...s.attachments, { fileId: `demo-${Date.now()}`, name: f.name, size: f.size, mime: f.type || 'application/octet-stream' }].slice(0, 5) })); e.target.value = ''; }} />
           </label>
+          {fileError && <span className="mt-1 block text-[0.78rem] text-danger" role="alert">{fileError}</span>}
           {v.attachments.length > 0 && <ul className="mt-1 text-[0.78rem] text-ink-2">{v.attachments.map((a) => <li key={a.fileId}>{a.name} ({Math.round(a.size / 1024)}KB) — 시연에서는 파일 이름·크기만 기록합니다</li>)}</ul>}
         </div>
         {error && error.code !== 'DUPLICATE_SUSPECTED' && <p className="text-[0.82rem] text-danger" role="alert">{error.message}</p>}

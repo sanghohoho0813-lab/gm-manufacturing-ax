@@ -95,6 +95,7 @@ export function formatKRWCompact(value: number | null | undefined): string {
 }
 
 export function formatGrams(g: number): string {
+  if (g === 0) return '0kg'; // zero is shown in the same unit as the rest of a kg table
   if (Math.abs(g) >= 1000) return `${(g / 1000).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}kg`;
   return `${Math.round(g).toLocaleString('ko-KR')}g`;
 }

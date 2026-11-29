@@ -241,7 +241,7 @@ export function PortalRequestDetail({ id }: { id: string }) {
     <div className="mx-auto max-w-3xl">
       <Link href={href('my')} className="text-[0.84rem] text-primary">← 내 요청</Link>
       <h1 className="mt-2 text-[1.5rem] font-bold">{r.title}</h1>
-      <div className="mt-1 text-[0.82rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}</div>
+      <div className="mt-1 text-[0.82rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}{r.requestedDueDate ? ` · 희망 납기 ${r.requestedDueDate}` : ''}</div>
       <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
       <Card className="mt-4 p-5" data-testid="portal-request-status">
         <Badge tone={TONE[s.tone]}>{s.label}</Badge>

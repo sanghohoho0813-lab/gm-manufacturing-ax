@@ -49,6 +49,8 @@ export function CourseRunner() {
   const inFrame = useInFrame();
   const [state, setState] = useState<CourseState | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  // on phones the card starts folded (title + navigation only) so it never covers the screen being shown
+  const [mini, setMini] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   useEffect(() => {
     const sync = () => setState(read());
     sync();
@@ -57,7 +59,9 @@ export function CourseRunner() {
   }, []);
   useEffect(() => {
     if (!state) return;
-    const t = setInterval(() => setElapsed(Math.floor((Date.now() - state.startedAt) / 1000)), 1000);
+    const tick = () => setElapsed(Math.floor((Date.now() - state.startedAt) / 1000));
+    tick(); // continue from the stored start time immediately (no 0:00 flash when switching AX ↔ portal)
+    const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [state]);
   const go = useCallback(
@@ -88,6 +92,7 @@ export function CourseRunner() {
             <span className={cx('num text-[0.74rem]', elapsed > total + 60 ? 'text-wordmark' : 'text-on-shell-muted')}>
               {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} / 약 {Math.round(total / 60)}분
             </span>
+            <button onClick={() => setMini((v) => !v)} className="press rounded px-1.5 py-0.5 text-[0.72rem] hover:bg-on-shell/10" aria-expanded={!mini} data-testid="course-fold">{mini ? '펼치기' : '접기'}</button>
             <button onClick={() => write(null)} className="press rounded p-1 hover:bg-on-shell/10" aria-label="시연 코스 종료" data-testid="course-exit">
               <X className="h-4 w-4" />
             </button>
@@ -95,8 +100,8 @@ export function CourseRunner() {
         </div>
         <div className="px-4 py-3">
           <div className="text-[0.95rem] font-bold text-ink">{s.title}</div>
-          <p className="mt-1 text-[0.82rem] leading-relaxed text-ink-2">{s.talk}</p>
-          <ul className="mt-2 flex flex-wrap gap-1.5">
+          {!mini && <p className="mt-1 text-[0.82rem] leading-relaxed text-ink-2">{s.talk}</p>}
+          <ul className={cx('mt-2 flex flex-wrap gap-1.5', mini && 'hidden')}>
             {s.show.map((x) => (
               <li key={x} className="rounded-full bg-soft px-2.5 py-0.5 text-[0.72rem] text-ink-2">{x}</li>
             ))}

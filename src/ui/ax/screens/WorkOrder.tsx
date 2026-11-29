@@ -45,7 +45,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
     if (!step) return;
     const conditions: Record<string, number> = {};
     for (const k of step.conditionKeys) if (v.conditions[k] !== undefined && v.conditions[k] !== '') conditions[k] = Number(v.conditions[k]);
-    const r = await run('workOrder.recordStep', { workOrderId: wo.id, stepId: step.id, goodQty: good, defectQty: defect, defectCause: defect > 0 ? v.cause || '기타' : null, conditions, note: v.note }, { expectedVersions: ev });
+    const r = await run('workOrder.recordStep', { workOrderId: wo.id, stepId: step.id, goodQty: good, defectQty: defect, defectCause: defect > 0 ? v.cause : null, conditions, note: v.note }, { expectedVersions: ev });
     if (r.ok) {
       draft.clear();
       toast(`${step.name} 실적을 저장했습니다.`);
@@ -144,7 +144,8 @@ export function WorkOrderScreen({ id }: { id: string }) {
               )}
               <div className="mt-4"><Field label="메모" htmlFor="note"><Textarea id="note" value={v.note} onChange={(e) => draft.set((p) => ({ ...p, note: e.target.value }))} placeholder="특이사항(선택)" /></Field></div>
               {error && <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>}
-              <Button size="lg" className="mt-5 w-full" loading={pending} onClick={submitStep} icon={<Check className="h-5 w-5" />} data-testid="step-submit">{step.name} 완료 저장</Button>
+              {defect > 0 && !v.cause && <p className="mt-3 text-[0.82rem] text-warning" role="status">불량 {defect.toLocaleString('ko-KR')}개의 원인을 선택해 주세요(모르면 ‘기타’ 선택).</p>}
+              <Button size="lg" className="mt-5 w-full" loading={pending} disabled={defect > 0 && !v.cause} onClick={submitStep} icon={<Check className="h-5 w-5" />} data-testid="step-submit">{step.name} 완료 저장</Button>
             </Card>
           ) : wo.status === 'completed' ? (
             <Notice tone="success" title={`생산 완료 · 양품 ${wo.goodQty.toLocaleString('ko-KR')}개`}>완제품 재고(LOT {wo.lotNo})로 입고되었습니다. 주문 화면에서 출하를 준비하세요.</Notice>

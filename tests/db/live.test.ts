@@ -275,6 +275,13 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     await expect(t.db.transaction(async (tx) => {
       await tx.query("insert into app.ledger (tenant_id, id, item_type, item_id, lot_no, kind, on_hand_delta, reserved_delta, unit_price, ref_type, ref_id, occurred_at, created_by, command_id, source) values ($1,'l_neg','material',$2,'X','issue',-999999999,0,0,'test','t',now(),'t','cmd_test_neg','test')", [tenant, ids.rm1]);
     })).rejects.toThrow(/NEGATIVE_STOCK/);
+    // per-LOT: the item total stays positive, but one LOT would go below zero → rejected
+    const lots = await t.db.query<{ lot_no: string; q: string }>("select lot_no, sum(on_hand_delta)::text as q from app.ledger where tenant_id = $1 and item_id = $2 and lot_no <> '-' group by lot_no having sum(on_hand_delta) > 0 order by lot_no limit 1", [tenant, ids.rm2]);
+    const lot = lots.rows[0];
+    await expect(t.db.transaction(async (tx) => {
+      await tx.query("insert into app.ledger (tenant_id, id, item_type, item_id, lot_no, kind, on_hand_delta, reserved_delta, unit_price, ref_type, ref_id, occurred_at, created_by, command_id, source) values ($1,'l_other','material',$2,'OTHER-LOT','receipt',5000000,0,0,'test','t',now(),'t','cmd_test_lot1','test')", [tenant, ids.rm2]);
+      await tx.query("insert into app.ledger (tenant_id, id, item_type, item_id, lot_no, kind, on_hand_delta, reserved_delta, unit_price, ref_type, ref_id, occurred_at, created_by, command_id, source) values ($1,'l_lotneg','material',$2,$3,'issue',$4,0,0,'test','t',now(),'t','cmd_test_lot2','test')", [tenant, ids.rm2, lot.lot_no, -(Number(lot.q) + 1)]);
+    })).rejects.toThrow(/NEGATIVE_STOCK .* lot/);
   });
 
   it('suspended members lose access immediately', async () => {

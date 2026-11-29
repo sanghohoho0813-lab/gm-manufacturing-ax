@@ -157,7 +157,7 @@ export function Dashboard() {
           <Card>
             <CardHeader title="월별 수주금액" sub={`최근 6개월 · 주문 기준${mode === 'DEMO' ? '(시연 데이터)' : ''}`} icon={<LineChart className="h-5 w-5 text-g-growth" />} />
             <div className="px-5 pb-5 pt-3">
-              <BarChart ariaLabel="월별 수주금액" data={d.rev.map((r, i) => ({ label: `${Number(r.month.slice(5))}월`, value: r.revenue, tone: i === d.rev.length - 1 ? 'accent' : 'primary' }))} format={(v) => `${(v / 1e8).toFixed(1)}억`} height={150} />
+              <BarChart ariaLabel="월별 수주금액" data={d.rev.slice(Math.max(0, d.rev.findIndex((r) => r.orders > 0))).map((r, i, arr) => ({ label: `${Number(r.month.slice(5))}월`, value: r.revenue, tone: i === arr.length - 1 ? 'accent' : 'primary' }))} format={(v) => `${(v / 1e8).toFixed(1)}억`} height={150} />
             </div>
           </Card>
         ) : (
@@ -178,7 +178,7 @@ export function Dashboard() {
         {/* Low margin & price impact */}
         {can('cost.read') && (
           <Card>
-            <CardHeader title="이익률 낮은 제품" sub="수주 시점 예상원가 기준" action={<AxLink to="costs">원가·손익</AxLink>} />
+            <CardHeader title="이익률 낮은 제품" sub="실제 수주가 ÷ 수주 시점 원가 기준(아래 '정가 기준 마진'과 다를 수 있음)" action={<AxLink to="costs">원가·손익</AxLink>} />
             <div className="px-5 pb-5 pt-3">
               <HBar items={d.prof.slice(0, 4).map((p) => ({ label: names.product(p.productId), value: Math.max(0, p.marginBp ?? 0), tone: (p.marginBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'primary', right: bpToPct(p.marginBp) }))} max={5000} />
               <DemoNote>최소 마진 기준 {bpToPct(ds.settings.minMarginBp, 0)} 미만은 빨간색으로 표시합니다.</DemoNote>
@@ -202,7 +202,7 @@ export function Dashboard() {
                 {d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)).slice(0, 3).map((r) => (
                   <li key={r.productId} className="flex justify-between gap-2">
                     <span className="truncate">{r.productName}</span>
-                    <span className="num">정가 마진 {bpToPct(r.marginAfterBp)}</span>
+                    <span className="num">정가 기준 마진 {bpToPct(r.marginAfterBp)}</span>
                   </li>
                 ))}
               </ul>

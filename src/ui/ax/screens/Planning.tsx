@@ -54,7 +54,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
             <Card className="xl:col-span-2">
               <CardHeader title="공정별 부하 (향후 10영업일)" sub="병목 공정을 기준으로 납기가 결정됩니다" icon={<Layers className="h-5 w-5 text-g-ops" />} />
               <div className="px-5 pb-5 pt-3">
-                <HBar items={d.sched.loads.map((l) => ({ label: `${l.name}${d.sched.bottleneckStepId === l.stepId ? ' · 병목' : ''}`, value: l.utilizationBp / 100, tone: l.utilizationBp > 9000 ? 'danger' : l.utilizationBp > 7000 ? 'warning' : 'primary', right: `${Math.round(l.utilizationBp / 100)}% · 일 ${l.capacityPerDay.toLocaleString('ko-KR')}${steps.find((s) => s.id === l.stepId)?.kind === 'inspection' ? 'LOT' : '개'}` }))} max={100} />
+                <HBar items={d.sched.loads.map((l) => ({ label: `${l.name}${d.sched.bottleneckStepId === l.stepId ? (l.utilizationBp >= 8000 ? ' · 병목' : ' · 가장 바쁨') : ''}`, value: l.utilizationBp / 100, tone: l.utilizationBp > 9000 ? 'danger' : l.utilizationBp > 7000 ? 'warning' : 'primary', right: `${Math.round(l.utilizationBp / 100)}% · 일 ${l.capacityPerDay.toLocaleString('ko-KR')}${steps.find((s) => s.id === l.stepId)?.kind === 'inspection' ? 'LOT' : '개'}` }))} max={100} />
                 <div className="mt-4 overflow-x-auto">
                   <table className="w-full min-w-[560px] text-[0.74rem]">
                     <thead><tr><th className="py-1 text-left text-muted">공정</th>{days.map((x) => <th key={x.date} className="num py-1 text-center font-medium text-muted">{formatLocalDate(x.date).slice(0, 5)}</th>)}</tr></thead>
@@ -70,6 +70,13 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-[0.72rem] text-muted" aria-label="부하 색상 범례">
+                  <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-line/50" />없음</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-primary/40" />70% 이하</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-warning/60" />70~95%</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-danger/70" />95% 초과(과부하)</span>
+                  <span>· 칸에 마우스를 올리면 %가 보입니다</span>
                 </div>
               </div>
             </Card>

@@ -1,0 +1,62 @@
+# DATA_DICTIONARY — 데이터 사전
+
+> 정의 원본: `src/domain/types.ts` (TypeScript 타입이 SSOT). LIVE 저장 위치: `supabase/migrations/001_base_schema.sql`.
+> 단위 규칙: 금액 = **정수 원(KRW)** · 비율 = **bp(1/100 %)** · 원재료 수량 = **g**(kg 단위 원료) 또는 **개**(포장재) · 날짜 = Asia/Seoul 로컬 `YYYY-MM-DD` · 시각 = ISO-8601 UTC.
+> 0과 "값 없음(null)"은 구분합니다(예: 측정하지 않은 물성 = null, 0이 아님).
+
+## 공통 필드 (모든 엔티티, `BaseEntity`)
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| id | text | 전역 고유 ID(접두사_랜덤) |
+| tenantId | text/uuid | 회사(테넌트). LIVE는 DB CHECK로 행의 tenant_id와 일치 강제 |
+| version | int | 낙관적 동시성 버전. 수정마다 +1(DB 트리거가 +1 외 거부) |
+| createdAt/updatedAt | ISO | 생성·수정 시각 |
+| createdBy/updatedBy | text | 구성원 ID |
+| source | enum | `demo_seed` · `demo_action` · `test` · `practice` · `migrated` · `live` — 실증 분류의 근거 |
+
+## 엔티티
+
+| 엔티티 | 저장(LIVE) | 핵심 필드 | 민감도 | AI/분석 사용 |
+|---|---|---|---|---|
+| Member 구성원 | `app.members` | role, customerId(거래처 사용자만), canApprove, status | 중 | — |
+| Customer 거래처 | records/customers | name, segment, grade, paymentTermsDays, salesRepId, internalNote | 중(내부메모 高) | 재주문 주기·휴면 |
+| Material 원재료 | records/materials | code, category, unit(kg/ea), price(원/kg·원/개), safetyStock, leadTimeDays, orderMultiple, substitutionGroup, tags | **高(단가)** | 원가·재발주·대체 후보 |
+| PriceChange 단가 이력 | records/priceChanges | materialId, previousPrice, newPrice, effectiveDate, reason | 高 | 단가 영향 |
+| Product 제품 | records/products | code, fillWeightG, listPrice, minOrderQty, formulationId(승인 배합), packaging[], spec(승인 시험 기반), isPublic, status | 중 | 견적·포털 |
+| Formulation 배합/BOM | records/formulations | lines[{materialId, bp}] 합계 10000, processLossBp, status(draft→testing→approved), approvedBy | **최고(배합비)** | 원가·충돌 진단 |
+| RndProject 과제 (A) | records/projects | targets(물성 범위), targetCostPerKg, excludedTags, status | 高 | 후보 생성 |
+| Experiment 실험 (A) | records/experiments | formulationId, measured{물성:값}, conditions, enteredBy≠reviewedBy, outcome | 高 | 검증 물성(검토 완료분만) |
+| CustomerRequest 고객 요청 | records/requests | type(quote/sample/inquiry/development/reorder), lines, requestedDueDate, requirement, dueBy(SLA) | 중 | 응답시간 KPI |
+| Quote 견적 | records/quotes | lines[{qty, unitPrice, unitCostSnapshot, costDetailSnapshot}], promisedDate, validUntil, revision, previousQuoteId, submittedBy, approvedBy | **高(원가)** | 전환율(체인 단위) |
+| Order 주문 | records/orders | lines(가격·원가 스냅샷), promisedDate, status, workOrderIds, shipmentIds, customerNotice(고객 투영 전용) | 高 | 납기 준수율 |
+| WorkOrder 작업지시 | records/workOrders | productId, formulationId, qty, allocations[{orderId, qty}], lotNo, currentStepIndex, consumedLots, goodQty, scrapQty | 中 | 부하·손실 |
+| StepRecord 공정 실적 | records/stepRecords | stepId, inputQty, goodQty, defectQty, defectCause, conditions{온도·시간…}, correctedById(정정 체인) | 中 | 조건 편차 |
+| Inspection 검사 | records/inspections | items[{key,min,max,measured,pass}], status, disposition(rework/scrap/concession), coaIssued | 中 | FPY·COPQ |
+| Shipment 출하 | records/shipments | lines[{productId, qty, lotNo}], carrier, trackingNo, receivedConfirmedByCustomer | 中 | 추적성 |
+| Sample 샘플 | records/samples | requestId, productId/formulationId, feedback | 中 | — |
+| PurchaseOrder 발주 | records/purchaseOrders | materialId, qty, unitPrice, expectedDate, recommendationId | 高 | 재발주 결과 |
+| LedgerEntry 재고 원장 | `app.ledger`(append-only) | itemType, itemId, lotNo, kind(receipt/issue/reserve/unreserve/adjust/scrap/fg_receipt/ship/reversal), onHandDelta, reservedDelta, unitPrice, refType/refId, commandId | 高(단가) | **재고의 유일한 원천** |
+| Task 업무 | records/tasks | kind, assigneeRole/Id, refType/refId, dueAt, status | 低 | 코치 |
+| Recommendation 추천 | records/recommendations | type, reason, expectedEffect, method, inputs, role, status(exposed→adopted→executed→result_recorded), actionRef | 中 | 추천 성과 |
+| ProofEvent 실증 이벤트 | `app.proof_events` | PROOF_EVENT_SCHEMA.md 참조 | 中 | KPI |
+| AuditEntry 감사 | `app.audit_log`(append-only) | actorId, commandId, entity, summary, before, after | 高 | — |
+| CommandRecord 명령 | `app.commands`(append-only) | commandId, payloadHash(SHA-256), actorId, result | 中 | 중복 방지 |
+| TenantSettings 설정 | `app.tenants.settings` | processSteps[], workDays, minMarginBp, targetMarginBp, defaultScrapRateBp, reworkCostPerUnit, quoteValidityDays, requestSlaHours, baselines{} | 高 | 모든 엔진 |
+
+## 파생값(저장하지 않고 계산)
+
+| 값 | 계산 위치 | 비고 |
+|---|---|---|
+| 재고(현재고·예약) | `engines/inventory.stockPositions` | 원장 합계 |
+| 단위원가 | `engines/costing.costBreakdown` | 배합×단가 + 포장 + 공정비(셋업 배분) + 실측 손실 충당 |
+| 예상 출하일·납기 위험 | `engines/scheduling` | 유한 능력 전진 스케줄 180일 |
+| 고객 화면 상태 | `customerStatus.ts` | 내부 상태 → 고객 문구 단일 매핑 |
+| KPI | `kpi.ts` | 계약(분자·분모·기간·출처) 고정 |
+
+## 12개월 데이터 질문 (축적 시 답할 수 있게 되는 것)
+
+1. 제품별 실제 손실률과 표준 손실률 차이(원가 충당 보정).
+2. 거래처별 견적 응답시간·전환율·재주문 주기.
+3. 공정 조건(온도·시간)과 불량의 관계(표본 축적 후 통계 검증).
+4. (A) 목표 물성별 승인까지의 실험 횟수와 기간 — ML 예측의 학습 데이터.
