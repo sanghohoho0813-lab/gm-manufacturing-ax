@@ -174,7 +174,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
           <Card>
             <CardHeader title="배합·자재 추적" sub="승인된 배합만 생산 가능" />
             <div className="px-5 pb-5 pt-3">
-              <KeyValue items={[{ k: '배합(구성표)', v: f ? `${f.code}` : '—' }, { k: '승인 상태', v: f ? <Status machine="formulation" status={f.status} /> : '—' }]} />
+              <KeyValue cols={1} items={[{ k: '배합(구성표)', v: f ? `${f.code}` : '—' }, { k: '승인 상태', v: f ? <Status machine="formulation" status={f.status} /> : '—' }]} />
               {can('formulaLines.read') && wo.consumedLots.length > 0 && (
                 <ul className="mt-3 max-h-60 space-y-1 overflow-auto text-[0.78rem]">
                   {wo.consumedLots.map((c, i) => {

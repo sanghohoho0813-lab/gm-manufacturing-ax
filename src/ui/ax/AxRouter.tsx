@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTenant } from '../data/TenantProvider';
 import type { ModuleKey } from '@/config/tenants';
 import { EmptyState } from '../components/ui';
+import { ScreenBoundary } from '../components/ErrorBoundary';
 import { Dashboard } from './screens/Dashboard';
 import { CoachScreen } from './screens/Coach';
 import { RequestsScreen, RequestDetail } from './screens/Requests';
@@ -92,5 +93,9 @@ export function AxRouter({ segments }: { segments: string[] }) {
       />
     );
   }
-  return <div className="animate-fade-up">{r.node}</div>;
+  return (
+    <ScreenBoundary resetKey={segments.join('/')}>
+      <div className="animate-fade-up">{r.node}</div>
+    </ScreenBoundary>
+  );
 }

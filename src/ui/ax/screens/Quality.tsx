@@ -15,7 +15,7 @@ import { bpToPct, formatKRW } from '@/domain/money';
 import type { Inspection } from '@/domain/types';
 
 export function QualityScreen() {
-  const { ds, now, canRun, can } = useTenant();
+  const { ds, now, canRun, can, engineDs: eds } = useTenant();
   const names = useNames();
   const sp = useSearchParams();
   const toast = useToast();
@@ -38,14 +38,14 @@ export function QualityScreen() {
   }, [sp, ds.inspections]);
   const mixStep = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
   const a = useMemo(() => ({
-    byProduct: defectByProduct(ds, addDays(today, -89), today),
-    byStep: defectByStep(ds, addDays(today, -89), today),
-    pareto: defectPareto(ds, addDays(today, -89), today),
-    copq: costOfPoorQuality(ds, addDays(today, -29), today),
-    fpy: firstPassYield(ds, addDays(today, -89), today),
-    cond: mixStep ? conditionVariance(ds, mixStep.id, 'temperatureC', [20, 25, 30, 35, 40]) : null,
-  }), [ds, today, mixStep]);
-  const trace = lot ? traceLot(ds, lot.trim()) : null;
+    byProduct: defectByProduct(eds, addDays(today, -89), today),
+    byStep: defectByStep(eds, addDays(today, -89), today),
+    pareto: defectPareto(eds, addDays(today, -89), today),
+    copq: costOfPoorQuality(eds, addDays(today, -29), today),
+    fpy: firstPassYield(eds, addDays(today, -89), today),
+    cond: mixStep ? conditionVariance(eds, mixStep.id, 'temperatureC', [20, 25, 30, 35, 40]) : null,
+  }), [eds, today, mixStep]);
+  const trace = lot ? traceLot(eds, lot.trim()) : null;
   const processSteps = executableSteps(ds).filter((s) => s.kind === 'process');
 
   return (

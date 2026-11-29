@@ -78,7 +78,7 @@ export function StatusPill({ tone, label }: { tone: Tone; label: string }) {
 }
 
 export function DemoBadge({ label = 'DEMO DATA', className }: { label?: string; className?: string }) {
-  return <span className={cx('inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[0.68rem] font-bold tracking-wide text-warning', className)}>{label}</span>;
+  return <span className={cx('inline-flex items-center whitespace-nowrap rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[0.68rem] font-bold tracking-wide text-warning', className)}>{label}</span>;
 }
 
 // ---------------------------------------------------------------- Page header & section
@@ -341,9 +341,9 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
   );
 }
 
-export function KeyValue({ items }: { items: { k: ReactNode; v: ReactNode }[] }) {
+export function KeyValue({ items, cols = 2 }: { items: { k: ReactNode; v: ReactNode }[]; cols?: 1 | 2 }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+    <dl className={cx('grid grid-cols-1 gap-x-6 gap-y-2.5', cols === 2 && 'sm:grid-cols-2')}>
       {items.map((it, i) => (
         <div key={i} className="flex items-baseline justify-between gap-3 border-b border-line/70 pb-2">
           <dt className="text-[0.82rem] text-muted">{it.k}</dt>

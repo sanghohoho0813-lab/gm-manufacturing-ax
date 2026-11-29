@@ -20,42 +20,42 @@ import { startTour } from '../../guide/Tour';
 import { ROLE_LABEL } from '@/domain/permissions';
 
 export function Dashboard() {
-  const { ds, now, profile, actor, can, member } = useTenant();
+  const { ds, now, profile, actor, can, member, engineDs: eds } = useTenant();
   const href = useAxHref();
   const router = useRouter();
   const names = useNames();
   const isA = profile.type === 'materials_rnd';
   const today = toLocalDate(now);
   const d = useMemo(() => {
-    const sched = buildSchedule(ds, now);
-    const risks = lateRisks(ds, now, sched);
-    const reorder = reorderSuggestions(ds, now);
-    const pos = stockPositions(ds, 'material');
-    const excess = Object.values(ds.materials)
+    const sched = buildSchedule(eds, now);
+    const risks = lateRisks(eds, now, sched);
+    const reorder = reorderSuggestions(eds, now);
+    const pos = stockPositions(eds, 'material');
+    const excess = Object.values(eds.materials)
       .map((m) => {
-        const use = averageDailyUsage(ds, m.id, now);
+        const use = averageDailyUsage(eds, m.id, now);
         const cover = use > 0 ? Math.floor(pos[m.id].available / use) : null;
         return { m, cover };
       })
       .filter((x) => x.cover !== null && x.cover > 60 && x.m.category !== 'packaging')
       .sort((a, b) => (b.cover ?? 0) - (a.cover ?? 0));
-    const aged = agedStock(ds, now);
-    const copq = costOfPoorQuality(ds, addDays(today, -29), today);
-    const pareto = defectPareto(ds, addDays(today, -29), today);
-    const cust = customerInsights(ds, now);
-    const rev = monthlyRevenue(ds, now, 6);
-    const prof = can('cost.read') ? productProfitability(ds) : [];
-    const impact = can('cost.read') ? priceImpact(ds, {}, monthlyVolumes(ds, now)) : [];
-    const recentChanges = Object.values(ds.priceChanges).filter((c) => diffDays(today, c.effectiveDate) <= 60).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
-    const missions = missionsForRole(coachCandidates(ds, now), actor.role, 3);
+    const aged = agedStock(eds, now);
+    const copq = costOfPoorQuality(eds, addDays(today, -29), today);
+    const pareto = defectPareto(eds, addDays(today, -29), today);
+    const cust = customerInsights(eds, now);
+    const rev = monthlyRevenue(eds, now, 6);
+    const prof = can('cost.read') ? productProfitability(eds) : [];
+    const impact = can('cost.read') ? priceImpact(eds, {}, monthlyVolumes(eds, now)) : [];
+    const recentChanges = Object.values(eds.priceChanges).filter((c) => diffDays(today, c.effectiveDate) <= 60).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
+    const missions = missionsForRole(coachCandidates(eds, now), actor.role, 3);
     const thisMonth = rev[rev.length - 1];
-    const activeOrders = Object.values(ds.orders).filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped'].includes(o.status));
-    const waitingReq = Object.values(ds.requests).filter((r) => r.status === 'submitted').length;
-    const pendingQuotes = Object.values(ds.quotes).filter((q) => q.status === 'pending_approval').length;
-    const activeWo = Object.values(ds.workOrders).filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status));
-    const pendingIns = Object.values(ds.inspections).filter((i) => i.status === 'pending');
+    const activeOrders = Object.values(eds.orders).filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped'].includes(o.status));
+    const waitingReq = Object.values(eds.requests).filter((r) => r.status === 'submitted').length;
+    const pendingQuotes = Object.values(eds.quotes).filter((q) => q.status === 'pending_approval').length;
+    const activeWo = Object.values(eds.workOrders).filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status));
+    const pendingIns = Object.values(eds.inspections).filter((i) => i.status === 'pending');
     return { sched, risks, reorder, excess, aged, copq, pareto, cust, rev, prof, impact, recentChanges, missions, thisMonth, activeOrders, waitingReq, pendingQuotes, activeWo, pendingIns };
-  }, [ds, now, today, can, actor.role]);
+  }, [eds, now, today, can, actor.role]);
 
   const projects = Object.values(ds.projects);
   const expReview = Object.values(ds.experiments).filter((e) => e.status === 'result_entered');
@@ -87,7 +87,7 @@ export function Dashboard() {
               <div className="text-[0.76rem] text-muted">실제 업무 기록 기반 · 최대 3개</div>
             </div>
           </div>
-          <ol className="grid flex-1 gap-3 md:grid-cols-3">
+          <ol className="dual-1col grid flex-1 gap-3 md:grid-cols-3">
             {d.missions.length === 0 && <li className="text-[0.86rem] text-muted">지금 이 역할로 우선 처리할 업무가 없습니다.</li>}
             {d.missions.map((m, i) => (
               <li key={m.key}>
@@ -110,7 +110,7 @@ export function Dashboard() {
       </Card>
 
       {/* KPIs */}
-      <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-3 min-[1700px]:grid-cols-6">
         {can('quotes.read') && (
           <Kpi label="이번 달 수주금액" value={<CountUp value={d.thisMonth.revenue} format={(v) => formatKRWCompact(v)} />} sub={`주문 ${d.thisMonth.orders}건 · 주문 기준`} icon={<Wallet className="h-4 w-4 text-g-growth" />} onClick={() => router.push(href('requests?tab=orders'))} testId="kpi-revenue" tone="primary" />
         )}
@@ -185,7 +185,7 @@ export function Dashboard() {
             </div>
           </Card>
         )}
-        {can('cost.read') && (
+        {can('cost.read') && can('materialPrice.read') && (
           <Card>
             <CardHeader title="원재료 가격 상승 영향" sub="최근 60일 단가 변경 반영 · 월 영향액" action={<AiReady feature="원가 영향 브리핑" reads={['원재료 단가 변경 이력', '제품별 배합·구성표', '최근 출하량']} does="단가 변경이 어떤 제품 마진에 얼마나 영향을 주는지 자연어로 요약합니다." why="여러 제품·원료를 동시에 비교해야 해 놓치기 쉽습니다." />} />
             <div className="px-5 pb-5 pt-3">

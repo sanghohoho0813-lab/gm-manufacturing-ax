@@ -99,21 +99,21 @@ export function PortalShell({ children }: { children: ReactNode }) {
             <button className="press rounded-lg p-2 md:hidden" onClick={() => setMenu(true)} aria-label="전체 메뉴 열기" data-testid="portal-menu"><Menu className="h-6 w-6" /></button>
             <Link href={href('')} className="flex items-center gap-2" aria-label="고객 플랫폼 홈">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-shell"><span className="text-[0.74rem] font-black text-wordmark">{profile.slug === 'gm' ? 'GM' : 'NS'}</span></span>
-              <span className="hidden leading-tight sm:block"><span className="block text-[0.92rem] font-bold">{profile.shortName}</span><span className="block text-[0.68rem] text-muted">{profile.portal.brandLine}</span></span>
+              <span className="hidden whitespace-nowrap leading-tight sm:block"><span className="block text-[0.92rem] font-bold">{profile.shortName}</span><span className="hidden text-[0.68rem] text-muted xl:block">{profile.portal.brandLine}</span></span>
             </Link>
-            <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="고객 메뉴">
+            <nav className="ml-2 hidden min-w-0 items-center gap-0.5 md:flex" aria-label="고객 메뉴">
               {nav.map((n) => (
-                <Link key={n.path} href={href(n.path)} className={cx('press rounded-lg px-3 py-2 text-[0.88rem] font-medium', isActive(n.path) ? 'bg-soft text-ink' : 'text-ink-2 hover:bg-soft/60')} aria-current={isActive(n.path) ? 'page' : undefined}>{n.label}</Link>
+                <Link key={n.path} href={href(n.path)} className={cx('press whitespace-nowrap rounded-lg px-3 py-2 text-[0.88rem] font-medium', isActive(n.path) ? 'bg-soft text-ink' : 'text-ink-2 hover:bg-soft/60')} aria-current={isActive(n.path) ? 'page' : undefined}>{n.label}</Link>
               ))}
-              <button onClick={() => setFuture(true)} className="press rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60" data-testid="future-open">향후 확장</button>
+              <button onClick={() => setFuture(true)} className="press hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60 lg:inline-flex" data-testid="future-open">향후 확장</button>
             </nav>
             <div className="ml-auto flex items-center gap-2">
               <Link href={href('products')} className="press hidden rounded-lg p-2 text-ink-2 hover:bg-soft/60 sm:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
               <Link href={href('my')} className="press relative inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[0.84rem] font-medium" data-testid="portal-my">
-                <UserRound className="h-4 w-4" /> <span className="hidden sm:inline">{me?.name ?? '내 계정'}</span>
+                <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap xl:inline">{me?.name ?? '내 계정'}</span>
                 {pendingActions > 0 && <span className="num absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[0.68rem] font-bold text-white">{pendingActions}</span>}
               </Link>
-              <Link href={href(profile.portal.primaryCta.path)} className="press hidden h-10 items-center rounded-xl bg-primary px-4 text-[0.86rem] font-bold text-on-primary hover:brightness-110 lg:inline-flex" data-testid="portal-cta">{profile.portal.primaryCta.label}</Link>
+              <Link href={href(profile.portal.primaryCta.path)} className="press hidden h-10 items-center whitespace-nowrap rounded-xl bg-primary px-4 text-[0.86rem] font-bold text-on-primary hover:brightness-110 xl:inline-flex" data-testid="portal-cta">{profile.portal.primaryCta.label}</Link>
             </div>
           </div>
         </header>

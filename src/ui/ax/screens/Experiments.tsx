@@ -104,7 +104,7 @@ export function ExperimentDetail({ id }: { id: string }) {
         <Card>
           <CardHeader title="시험 정보" />
           <div className="px-5 pb-5 pt-3">
-            <KeyValue items={[{ k: '목적', v: e.purpose }, { k: '경화 조건', v: `${e.conditions.cureTempC}°C · ${e.conditions.humidityPct}%RH · ${e.conditions.cureDays}일` }, { k: '재실험 대상', v: e.retestOf ? ds.experiments[e.retestOf]?.code : '—' }, { k: '입력자', v: names.member(e.enteredBy) }, { k: '검토자', v: names.member(e.reviewedBy) }, { k: '검토 시각', v: formatDateTime(e.reviewedAt) }]} />
+            <KeyValue cols={1} items={[{ k: '목적', v: e.purpose }, { k: '경화 조건', v: `${e.conditions.cureTempC}°C · ${e.conditions.humidityPct}%RH · ${e.conditions.cureDays}일` }, { k: '재실험 대상', v: e.retestOf ? ds.experiments[e.retestOf]?.code : '—' }, { k: '입력자', v: names.member(e.enteredBy) }, { k: '검토자', v: names.member(e.reviewedBy) }, { k: '검토 시각', v: formatDateTime(e.reviewedAt) }]} />
             {e.reviewNote && <p className="mt-3 rounded-xl bg-canvas p-3 text-[0.8rem]">{e.reviewNote}</p>}
           </div>
         </Card>

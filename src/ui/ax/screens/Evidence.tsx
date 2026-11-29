@@ -22,10 +22,10 @@ function fmt(k: KpiValue): string {
 const CAT_LABEL = { COST: '비용(COST)', REVENUE: '매출(REVENUE)', SCALE: '확장(SCALE)', SUPPORT: '보조 지표' } as const;
 
 export function EvidenceScreen() {
-  const { ds, now, canRun, mode } = useTenant();
+  const { ds, now, canRun, mode, engineDs: eds } = useTenant();
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
-  const kpis = useMemo(() => moneyKpis(ds, now), [ds, now]);
+  const kpis = useMemo(() => moneyKpis(eds, now), [eds, now]);
   const [filter, setFilter] = useState<EvidenceStatus | 'ALL'>('ALL');
   const [lock, setLock] = useState<{ key: string; value: string; n: string; method: string } | null>(null);
   const events = [...ds.proofEvents].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));

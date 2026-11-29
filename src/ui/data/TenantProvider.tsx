@@ -21,6 +21,12 @@ export interface TenantCtx {
   surface: Surface;
   /** Role-projected data for the current actor (what this user may see). */
   ds: DataSet;
+  /**
+   * Data used for ENGINE computations. DEMO: the full tenant data set already held by this
+   * browser (UI shows only what the role may see). LIVE: the projected set — the server never
+   * sends hidden fields; engines degrade gracefully instead of crashing.
+   */
+  engineDs: DataSet;
   actor: Actor;
   member: Member;
   staff: Member[];
@@ -101,6 +107,7 @@ export function DemoTenantProvider({ slug, surface, children }: { slug: string; 
     mode: 'DEMO',
     surface,
     ds,
+    engineDs: raw,
     actor,
     member,
     staff,

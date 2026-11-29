@@ -31,7 +31,7 @@ function CheckChips({ c }: { c: CandidateResult }) {
 }
 
 export function FormulationScreen() {
-  const { ds, canRun } = useTenant();
+  const { ds, canRun, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -47,9 +47,9 @@ export function FormulationScreen() {
   const approved = Object.values(ds.formulations).filter((f) => f.status === 'approved');
   const [baseId, setBaseId] = useState<string>(prj?.baseFormulationId ?? approved[0]?.id ?? '');
   const effectiveBase = baseId || prj?.baseFormulationId || approved[0]?.id || '';
-  const cands = useMemo(() => analyzeCandidates(ds, req), [ds, JSON.stringify(req)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cands = useMemo(() => analyzeCandidates(eds, req), [eds, JSON.stringify(req)]); // eslint-disable-line react-hooks/exhaustive-deps
   const conflict = costPerformanceConflict(req, cands);
-  const variants = useMemo(() => (effectiveBase ? generateVariants(ds, effectiveBase, req) : []), [ds, effectiveBase, JSON.stringify(req)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const variants = useMemo(() => (effectiveBase ? generateVariants(eds, effectiveBase, req) : []), [eds, effectiveBase, JSON.stringify(req)]); // eslint-disable-line react-hooks/exhaustive-deps
   const base = ds.formulations[effectiveBase];
   const contribution = base ? base.lines.map((l) => ({ id: l.materialId, value: Math.round(((l.bp / 10) * (ds.materials[l.materialId]?.price ?? 0)) / 1000) })).sort((a, b) => b.value - a.value) : [];
 
@@ -131,7 +131,7 @@ export function FormulationScreen() {
       <Section className="mt-8" title="원료 대체 후보 (원가 절감 가설)" desc="같은 대체 그룹의 승인 원료로 동일 중량 치환했을 때 kg당 원가를 계산합니다. 제외 조건에 걸린 원료는 반드시 대체 대상으로 표시합니다.">
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <Field label="기준 배합(승인)" htmlFor="base"><Select id="base" value={effectiveBase} onChange={(e) => setBaseId(e.target.value)} className="w-80" data-testid="base-select">{approved.map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}</Select></Field>
-          {base && <div className="pb-2 text-[0.86rem]">기준 원가 <b className="num">{formulationCostPerKg(ds, base).toLocaleString('ko-KR')}원/kg</b></div>}
+          {base && <div className="pb-2 text-[0.86rem]">기준 원가 <b className="num">{formulationCostPerKg(eds, base).toLocaleString('ko-KR')}원/kg</b></div>}
         </div>
         <div className="grid gap-5 xl:grid-cols-3">
           <div className="space-y-3 xl:col-span-2" data-testid="variants">

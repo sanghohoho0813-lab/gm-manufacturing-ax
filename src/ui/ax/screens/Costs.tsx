@@ -14,18 +14,18 @@ import { customerInsights } from '@/domain/engines/crm';
 import { bpToPct, formatKRW, formatKRWCompact } from '@/domain/money';
 
 export function CostsScreen() {
-  const { ds, now } = useTenant();
+  const { ds, now, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
   const [tab, setTab] = useState<'profit' | 'sim' | 'variance' | 'customer'>('profit');
   const [changes, setChanges] = useState<Record<string, string>>({});
-  const vols = useMemo(() => monthlyVolumes(ds, now), [ds, now]);
+  const vols = useMemo(() => monthlyVolumes(eds, now), [eds, now]);
   const parsed = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== '' && Number(v) > 0).map(([k, v]) => [k, Number(v)]));
-  const impact = useMemo(() => priceImpact(ds, parsed, vols), [ds, JSON.stringify(parsed), vols]); // eslint-disable-line react-hooks/exhaustive-deps
-  const prof = useMemo(() => productProfitability(ds), [ds]);
-  const variances = useMemo(() => Object.values(ds.orders).filter((o) => ['delivered', 'closed', 'shipped', 'ready_to_ship'].includes(o.status)).map((o) => orderVariance(ds, o)).filter((v) => v.complete).sort((a, b) => Math.abs(b.variance ?? 0) - Math.abs(a.variance ?? 0)), [ds]);
-  const cust = useMemo(() => customerInsights(ds, now).filter((c) => c.orders > 0), [ds, now]);
+  const impact = useMemo(() => priceImpact(eds, parsed, vols), [eds, JSON.stringify(parsed), vols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const prof = useMemo(() => productProfitability(eds), [eds]);
+  const variances = useMemo(() => Object.values(eds.orders).filter((o) => ['delivered', 'closed', 'shipped', 'ready_to_ship'].includes(o.status)).map((o) => orderVariance(eds, o)).filter((v) => v.complete).sort((a, b) => Math.abs(b.variance ?? 0) - Math.abs(a.variance ?? 0)), [eds]);
+  const cust = useMemo(() => customerInsights(eds, now).filter((c) => c.orders > 0), [eds, now]);
   const mats = Object.values(ds.materials).filter((m) => m.category !== 'packaging');
   const totalImpact = impact.reduce((s, r) => s + r.monthlyImpact, 0);
   return (
@@ -40,7 +40,7 @@ export function CostsScreen() {
           </Card>
           <Card>
             <CardHeader title="현재 단가 기준 정가 마진" sub="오늘 원재료 단가로 다시 계산" />
-            <div className="px-5 pb-5 pt-3"><HBar items={priceImpact(ds, {}, vols).map((r) => ({ label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: (r.marginAfterBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'success', right: `${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }))} max={7000} /></div>
+            <div className="px-5 pb-5 pt-3"><HBar items={priceImpact(eds, {}, vols).map((r) => ({ label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: (r.marginAfterBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'success', right: `${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }))} max={7000} /></div>
           </Card>
         </div>
       )}

@@ -15,7 +15,7 @@ import { formatDateTime } from '@/domain/calendar';
 const METHOD = { RULE: 'RULE', OPTIMIZATION: 'OPTIMIZATION', STATISTICAL: 'STATISTICAL' } as const;
 
 export function CoachScreen() {
-  const { ds, now, actor, canRun } = useTenant();
+  const { ds, now, actor, canRun, engineDs: eds } = useTenant();
   const href = useAxHref();
   const router = useRouter();
   const toast = useToast();
@@ -23,7 +23,7 @@ export function CoachScreen() {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [dismiss, setDismiss] = useState<Recommendation | null>(null);
   const [reason, setReason] = useState('');
-  const candidates = useMemo(() => coachCandidates(ds, now), [ds, now]);
+  const candidates = useMemo(() => coachCandidates(eds, now), [eds, now]);
   const mine = useMemo(() => missionsForRole(candidates, actor.role, 3), [candidates, actor.role]);
   const recs = useMemo(() => Object.values(ds.recommendations).sort((a, b) => b.exposedAt.localeCompare(a.exposedAt)), [ds.recommendations]);
   const byKey = useMemo(() => new Map(recs.map((r) => [r.key, r])), [recs]);
@@ -32,14 +32,14 @@ export function CoachScreen() {
   useEffect(() => {
     if (autoRefreshed.current || !canRun('recommendation.refresh')) return;
     const missing = candidates.some((c) => !byKey.has(c.key));
-    const progressable = recs.some((r) => (r.status === 'adopted' || r.status === 'executed') && (progressOf(ds, r).executed || progressOf(ds, r).resultReady));
+    const progressable = recs.some((r) => (r.status === 'adopted' || r.status === 'executed') && (progressOf(eds, r).executed || progressOf(eds, r).resultReady));
     if (missing || progressable) {
       autoRefreshed.current = true;
       void run('recommendation.refresh', { at: now.slice(0, 16) });
     }
-  }, [candidates, byKey, recs, ds, run, now, canRun]);
-  const review7 = coachReview(ds, now, 7);
-  const review14 = coachReview(ds, now, 14);
+  }, [candidates, byKey, recs, eds, run, now, canRun]);
+  const review7 = coachReview(eds, now, 7);
+  const review14 = coachReview(eds, now, 14);
   const list = scope === 'mine' ? mine : candidates;
 
   async function adopt(r: Recommendation) {
@@ -94,7 +94,7 @@ export function CoachScreen() {
                 )}
               </div>
               {rec && (rec.status === 'adopted' || rec.status === 'executed' || rec.status === 'result_recorded') && (
-                <p className="mt-2 flex items-start gap-1.5 text-[0.76rem] text-ink-2"><Clock className="mt-0.5 h-3.5 w-3.5" /> {progressOf(ds, rec).evidence}</p>
+                <p className="mt-2 flex items-start gap-1.5 text-[0.76rem] text-ink-2"><Clock className="mt-0.5 h-3.5 w-3.5" /> {progressOf(eds, rec).evidence}</p>
               )}
             </Card>
           );

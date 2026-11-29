@@ -14,27 +14,27 @@ import type { Product, PropertyKey } from '@/domain/types';
 import { ProductVisual } from '../../visuals';
 
 export function ProductsScreen() {
-  const { ds, can, profile } = useTenant();
+  const { ds, can, profile, engineDs: eds } = useTenant();
   const names = useNames();
   const [sel, setSel] = useState<Product | null>(null);
   const [batch, setBatch] = useState<number>(0);
   const products = Object.values(ds.products);
-  const prod = useMemo(() => Object.fromEntries(products.map((p) => [p.id, producibleQty(ds, p.id)])), [ds, products]);
+  const prod = useMemo(() => Object.fromEntries(products.map((p) => [p.id, producibleQty(eds, p.id)])), [eds, products]);
   const cb = useMemo(() => {
     if (!sel || !can('cost.read') || !sel.formulationId) return null;
     try {
-      return costBreakdown(ds, sel.id, batch || standardBatchQty(ds, sel.id));
+      return costBreakdown(eds, sel.id, batch || standardBatchQty(eds, sel.id));
     } catch {
       return null;
     }
-  }, [ds, sel, batch, can]);
+  }, [eds, sel, batch, can]);
   const f = sel?.formulationId ? ds.formulations[sel.formulationId] : null;
   return (
     <div>
       <PageHeader title={profile.type === 'materials_rnd' ? '소재 제품' : '제품·구성표'} desc={`제품마다 ${profile.terms.formulation}(원재료 비율)과 포장 구성이 연결되어, 원가·생산 가능 수량·소요량이 자동 계산됩니다.`} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {products.map((p) => {
-          const m = can('cost.read') && p.formulationId ? marginBp(p.listPrice, costBreakdown(ds, p.id, standardBatchQty(ds, p.id)).unitCost) : null;
+          const m = can('cost.read') && p.formulationId ? marginBp(p.listPrice, costBreakdown(eds, p.id, standardBatchQty(eds, p.id)).unitCost) : null;
           return (
             <Card key={p.id} interactive className="overflow-hidden" onClick={() => { setSel(p); setBatch(0); }} data-testid={`product-${p.code}`}>
               <ProductVisual code={p.code} packageLabel={p.packageLabel} color={p.color} className="h-36 rounded-none" />
@@ -86,7 +86,7 @@ export function ProductsScreen() {
                 </div>
                 <div className="num text-[1.5rem] font-bold">{formatKRW(cb.unitCost)} <span className="text-[0.86rem] font-normal text-muted">/ 개</span></div>
                 <StackedBar ariaLabel="원가 구성" parts={[{ label: '원재료', value: cb.unitMaterial, className: 'bg-primary' }, { label: '포장재', value: cb.unitPackaging, className: 'bg-secondary' }, { label: '가공·셋업', value: cb.unitConversion, className: 'bg-accent' }, { label: '불량 여유', value: cb.unitScrap, className: 'bg-warning' }]} />
-                <Explain method="ARITHMETIC" defaultOpen inputs={Object.fromEntries(cb.requirements.slice(0, 9).map((r) => [names.material(r.materialId), `${qtyText(r.qty, r.unit)} · ${formatKRW(r.cost)}`]))} reasons={[`가공비 = 공정별 단위 가공비 × 수량, 셋업비 ${formatKRW(cb.setupCost)}는 배치 전체에 나눠 반영(수량이 클수록 단위원가 하락)`, `불량 여유 ${(cb.scrapRateBp / 100).toFixed(1)}% (${cb.scrapRateSource === 'measured' ? '공정 실적 실측' : '기본값'})`]} />
+                <Explain method="ARITHMETIC" defaultOpen inputs={can('formulaLines.read') ? Object.fromEntries(cb.requirements.slice(0, 9).map((r) => [names.material(r.materialId), `${qtyText(r.qty, r.unit)} · ${formatKRW(r.cost)}`])) : { 원재료: formatKRW(cb.materialCost), 포장재: formatKRW(cb.packagingCost), '원료별 내역': '배합비 열람 권한 필요' }} reasons={[`가공비 = 공정별 단위 가공비 × 수량, 셋업비 ${formatKRW(cb.setupCost)}는 배치 전체에 나눠 반영(수량이 클수록 단위원가 하락)`, `불량 여유 ${(cb.scrapRateBp / 100).toFixed(1)}% (${cb.scrapRateSource === 'measured' ? '공정 실적 실측' : '기본값'})`]} />
               </div>
             )}
           </div>

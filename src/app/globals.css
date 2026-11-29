@@ -193,3 +193,11 @@ body {
 /* sidebar section label & inactive text contrast rules (dark shells) */
 .nav-label { color: rgb(var(--on-shell) / .66); }
 :root[data-theme='t7'] .nav-label { color: rgb(107 118 128); }
+
+/* PC+Mobile dual view: the PC pane is ~67% wide, so viewport breakpoints over-estimate space.
+   Cap dense grids to 2 columns inside the dual pane (container-aware fallback). */
+[data-dual='true'] .md\:grid-cols-3, [data-dual='true'] .lg\:grid-cols-3, [data-dual='true'] .xl\:grid-cols-3,
+[data-dual='true'] .xl\:grid-cols-4, [data-dual='true'] .md\:grid-cols-4, [data-dual='true'] .md\:grid-cols-5,
+[data-dual='true'] .md\:grid-cols-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-dual='true'] .dual-1col { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+[data-dual='true'] .xl\:col-span-2 { grid-column: span 2 / span 2; }

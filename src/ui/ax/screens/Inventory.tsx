@@ -18,7 +18,7 @@ import type { Material, PurchaseOrder } from '@/domain/types';
 type TabKey = 'materials' | 'reorder' | 'purchase' | 'aged' | 'products' | 'prices';
 
 export function InventoryScreen() {
-  const { ds, now, canRun, can } = useTenant();
+  const { ds, now, canRun, can, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -30,12 +30,12 @@ export function InventoryScreen() {
   const [priceModal, setPriceModal] = useState<{ m: Material; price: string; reason: string } | null>(null);
   const [scrap, setScrap] = useState<{ m: Material; lotNo: string; qty: number; reason: string } | null>(null);
   const d = useMemo(() => {
-    const pos = stockPositions(ds, 'material');
-    const fg = stockPositions(ds, 'product');
+    const pos = stockPositions(eds, 'material');
+    const fg = stockPositions(eds, 'product');
     const usage: Record<string, number> = {};
-    for (const m of Object.values(ds.materials)) usage[m.id] = averageDailyUsage(ds, m.id, now);
-    return { pos, fg, usage, reorder: reorderSuggestions(ds, now), aged: agedStock(ds, now), value: inventoryValue(ds), turnover: materialTurnover(ds, now) };
-  }, [ds, now]);
+    for (const m of Object.values(eds.materials)) usage[m.id] = averageDailyUsage(eds, m.id, now);
+    return { pos, fg, usage, reorder: reorderSuggestions(eds, now), aged: agedStock(eds, now), value: inventoryValue(eds), turnover: materialTurnover(eds, now) };
+  }, [eds, now]);
   const materials = Object.values(ds.materials);
   const pos = Object.values(ds.purchaseOrders).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const excess = materials.filter((m) => m.category !== 'packaging' && d.usage[m.id] > 0 && d.pos[m.id].available / d.usage[m.id] > 60);
@@ -179,7 +179,7 @@ export function InventoryScreen() {
             { key: 'name', header: '제품', primary: true, cell: (p) => <span className="font-medium">{p.name}</span> },
             { key: 'code', header: '코드', cell: (p) => p.code },
             { key: 'fg', header: '완제품 재고', align: 'right', cell: (p) => `${(d.fg[p.id]?.onHand ?? 0).toLocaleString('ko-KR')}개` },
-            { key: 'lots', header: 'LOT', cell: (p) => lotBalances(ds, p.id).map((l) => `${l.lotNo}(${l.qty})`).join(', ') || '—' },
+            { key: 'lots', header: 'LOT', cell: (p) => lotBalances(eds, p.id).map((l) => `${l.lotNo}(${l.qty})`).join(', ') || '—' },
           ]}
         />
       )}
@@ -210,7 +210,7 @@ export function InventoryScreen() {
             <div>
               <div className="mb-1 text-[0.84rem] font-bold">LOT별 재고(선입선출 순서)</div>
               <ul className="space-y-1 text-[0.82rem]">
-                {lotBalances(ds, sel.id).map((l) => <li key={l.lotNo} className="flex justify-between"><span>{l.lotNo} <span className="text-muted">{formatDateTime(l.receivedAt)}</span></span><span className="num">{qtyText(l.qty, sel.unit)}</span></li>)}
+                {lotBalances(eds, sel.id).map((l) => <li key={l.lotNo} className="flex justify-between"><span>{l.lotNo} <span className="text-muted">{formatDateTime(l.receivedAt)}</span></span><span className="num">{qtyText(l.qty, sel.unit)}</span></li>)}
               </ul>
             </div>
             <div>

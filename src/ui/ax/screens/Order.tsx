@@ -14,7 +14,7 @@ import { formatDateTime } from '@/domain/calendar';
 import { lotBalances } from '@/domain/engines/inventory';
 
 export function OrderDetail({ id }: { id: string }) {
-  const { ds, canRun, can } = useTenant();
+  const { ds, canRun, can, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -27,7 +27,7 @@ export function OrderDetail({ id }: { id: string }) {
   if (!o) return <Notice tone="warning" title="주문을 찾을 수 없습니다." />;
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
   const shipments = o.shipmentIds.map((s) => ds.shipments[s]).filter(Boolean);
-  const v = can('cost.read') ? orderVariance(ds, o) : null;
+  const v = can('cost.read') ? orderVariance(eds, o) : null;
   const cs = orderCustomerStatus(ds, o);
   const shortfallTask = Object.values(ds.tasks).find((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done');
   const ev = { [o.id]: o.version };
@@ -36,7 +36,7 @@ export function OrderDetail({ id }: { id: string }) {
     if (r.ok) toast(msg);
     return r;
   };
-  const fgAvailable = o.lines.every((l) => lotBalances(ds, l.productId).reduce((s, x) => s + x.qty, 0) >= l.qty);
+  const fgAvailable = o.lines.every((l) => lotBalances(eds, l.productId).reduce((s, x) => s + x.qty, 0) >= l.qty);
   return (
     <div>
       <PageHeader
@@ -123,7 +123,7 @@ export function OrderDetail({ id }: { id: string }) {
             <Card data-testid="variance-card">
               <CardHeader title="예상원가 vs 실제원가" sub={v.complete ? '생산 실적·투입 LOT 단가 기준' : '생산 완료 후 계산'} />
               <div className="px-5 pb-5 pt-3">
-                <KeyValue items={[{ k: '매출', v: formatKRW(v.revenue) }, { k: '예상원가', v: formatKRW(v.expectedCost) }, { k: '실제원가', v: v.actualCost !== null ? formatKRW(v.actualCost) : '—' }, { k: '차이', v: v.variance !== null ? formatKRW(v.variance) : '—' }, { k: '예상 마진', v: bpToPct(v.expectedMarginBp) }, { k: '실제 마진', v: bpToPct(v.actualMarginBp) }]} />
+                <KeyValue cols={1} items={[{ k: '매출', v: formatKRW(v.revenue) }, { k: '예상원가', v: formatKRW(v.expectedCost) }, { k: '실제원가', v: v.actualCost !== null ? formatKRW(v.actualCost) : '—' }, { k: '차이', v: v.variance !== null ? formatKRW(v.variance) : '—' }, { k: '예상 마진', v: bpToPct(v.expectedMarginBp) }, { k: '실제 마진', v: bpToPct(v.actualMarginBp) }]} />
                 <div className="mt-3">
                   <Explain method="ARITHMETIC" reasons={v.explanation} inputs={Object.fromEntries(v.components.map((c) => [c.label, `${formatKRW(c.expected)} → ${c.actual !== null ? formatKRW(c.actual) : '—'}`]))} defaultOpen={v.complete} />
                 </div>

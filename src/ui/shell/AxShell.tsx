@@ -101,8 +101,8 @@ function Sidebar({ compact }: { compact: boolean }) {
                       aria-current={active ? 'page' : undefined}
                       data-testid={`nav-${it.key}`}
                       className={cx(
-                        'press group relative flex items-center gap-3 rounded-xl text-[0.95rem] font-medium transition-colors',
-                        compact ? 'flex-col gap-1 px-1 py-2 text-center text-[0.68rem]' : 'px-3 py-2.5',
+                        'press group relative flex items-center rounded-xl font-medium transition-colors',
+                        compact ? 'flex-col gap-1 px-1 py-2 text-center text-[0.66rem]' : 'gap-3 px-3 py-2.5 text-[0.95rem]',
                         active ? 'bg-on-shell/10 text-on-shell' : 'text-on-shell-muted hover:bg-on-shell/5 hover:text-on-shell',
                       )}
                     >
@@ -134,7 +134,7 @@ export function DemoClock({ compact }: { compact?: boolean }) {
   if (!d) return <span className="num inline-block w-[170px] text-[0.82rem] text-muted" aria-hidden>&nbsp;</span>;
   const c = formatClock(d);
   return (
-    <span className="num text-[0.82rem] text-ink-2" aria-label="현재 날짜와 시각">
+    <span className="num whitespace-nowrap text-[0.82rem] text-ink-2" aria-label="현재 날짜와 시각">
       {compact ? (
         <>
           <span className="font-medium">{c.short}</span> <span className="text-muted">{c.time}</span>
@@ -153,7 +153,7 @@ export function Freshness() {
   const t = new Date(ds.meta.lastUpdatedAt);
   const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(t);
   return (
-    <span className="hidden items-center gap-1.5 text-[0.74rem] text-muted xl:inline-flex" data-testid="freshness">
+    <span className="hidden items-center gap-1.5 whitespace-nowrap text-[0.74rem] text-muted 2xl:inline-flex" data-testid="freshness">
       {mode === 'DEMO' ? <DemoBadge /> : <span className="rounded-md bg-success/10 px-1.5 py-0.5 text-[0.68rem] font-bold text-success">LIVE</span>}
       마지막 업데이트 <span className="num">{time}</span>
     </span>
@@ -167,7 +167,7 @@ export function RoleSwitch() {
     <label className="inline-flex items-center gap-1.5" data-tour="role">
       <UserRound className="h-4 w-4 text-muted" aria-hidden />
       <span className="sr-only">시연 역할 전환</span>
-      <select value={member.id} onChange={(e) => setMember(e.target.value)} className="h-9 max-w-[180px] rounded-lg border border-line bg-raised px-2 text-[0.8rem] text-ink" data-testid="role-switch">
+      <select value={member.id} onChange={(e) => setMember(e.target.value)} className="h-9 max-w-[170px] rounded-lg border border-line bg-raised px-2 text-[0.78rem] text-ink" data-testid="role-switch">
         {staff.map((m) => (
           <option key={m.id} value={m.id}>
             {ROLE_LABEL[m.role]} · {m.name}
@@ -178,15 +178,15 @@ export function RoleSwitch() {
   );
 }
 
-function HeaderLinks() {
+function HeaderLinks({ compact }: { compact?: boolean }) {
   const { base } = useTenant();
   return (
     <>
-      <Link href={`${base}/portal`} className="press inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium text-ink hover:border-primary/40" data-testid="to-portal" data-tour="surface">
-        <Store className="h-4 w-4 text-g-growth" /> 고객 화면 보기
+      <Link href={`${base}/portal`} className="press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.78rem] font-medium text-ink hover:border-primary/40" data-testid="to-portal" data-tour="surface">
+        <Store className="h-4 w-4 text-g-growth" /> {compact ? '고객 화면' : '고객 화면 보기'}
       </Link>
-      <Link href="/" className="press inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[0.8rem] text-ink-2 hover:bg-soft/60" data-testid="to-select">
-        <ArrowLeftRight className="h-4 w-4" /> 기업 유형 선택
+      <Link href="/" title="기업 유형 선택" aria-label="기업 유형 선택" className="press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] text-ink-2 hover:bg-soft/60" data-testid="to-select">
+        <ArrowLeftRight className="h-4 w-4" /> {!compact && <><span className="hidden 2xl:inline">기업 유형 선택</span><span className="2xl:hidden">유형 선택</span></>}
       </Link>
     </>
   );
@@ -195,13 +195,13 @@ function HeaderLinks() {
 function DesktopHeader({ compact }: { compact: boolean }) {
   return (
     <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex">
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 shrink items-center gap-3 overflow-hidden whitespace-nowrap">
         <DemoClock compact={compact} />
         {!compact && <Freshness />}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <RoleSwitch />
-        <HeaderLinks />
+        <HeaderLinks compact={compact} />
         <DeviceSwitch />
       </div>
     </header>
@@ -288,8 +288,9 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 export function Watermark() {
   return (
-    <div className="pointer-events-none fixed bottom-3 right-4 z-[20] hidden select-none text-right text-[0.68rem] font-bold tracking-[0.18em] text-ink/25 lg:block" aria-hidden>
-      MIRAE AI LAB · DEMO SAMPLE
+    <div className="mt-10 flex select-none items-center justify-between gap-3 border-t border-line pt-4 text-[0.7rem] font-bold tracking-[0.16em] text-ink/35" aria-label="제작 표시">
+      <span>MIRAE AI LAB · 미래에이아이랩</span>
+      <span>DEMO SAMPLE · 제안·시연용</span>
     </div>
   );
 }
@@ -320,12 +321,12 @@ export function AxShell({ children }: { children: ReactNode }) {
           {storageWarning && <div className="bg-warning/10 px-4 py-2 text-center text-[0.78rem] text-warning">{storageWarning}</div>}
           <main id="main" className="mx-auto w-full max-w-[1640px] flex-1 px-4 pb-28 pt-5 md:px-6 lg:px-8 lg:pb-12 lg:pt-7">
             {children}
+            {!inFrame && <Watermark />}
           </main>
         </div>
       </div>
       <MobileBottomNav onMore={() => setMenu(true)} />
       <MobileMenu open={menu} onClose={() => setMenu(false)} />
-      {!inFrame && <Watermark />}
       <CourseRunner />
       <TourOverlay />
     </DeviceStage>

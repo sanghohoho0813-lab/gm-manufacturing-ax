@@ -19,10 +19,10 @@ const STATUS_LABEL: Record<CustomerInsight['status'], { label: string; tone: 'ne
 };
 
 export function CustomersScreen() {
-  const { ds, now, can } = useTenant();
+  const { now, can, engineDs: eds } = useTenant();
   const router = useRouter();
   const href = useAxHref();
-  const rows = useMemo(() => customerInsights(ds, now), [ds, now]);
+  const rows = useMemo(() => customerInsights(eds, now), [eds, now]);
   return (
     <div>
       <PageHeader title="거래처" desc="주문 이력으로 거래처별 평균 주문 주기를 계산해 다음 주문 예상일, 장기 미주문, 견적 수주율, 수익성, 추가 판매 기회를 보여줍니다." />
@@ -48,10 +48,10 @@ export function CustomersScreen() {
 }
 
 export function CustomerDetail({ id }: { id: string }) {
-  const { ds, now, can } = useTenant();
+  const { ds, now, can, engineDs: eds } = useTenant();
   const names = useNames();
   const c = ds.customers[id];
-  const ins = useMemo(() => customerInsights(ds, now).find((x) => x.customerId === id), [ds, now, id]);
+  const ins = useMemo(() => customerInsights(eds, now).find((x) => x.customerId === id), [eds, now, id]);
   if (!c || !ins) return <Notice tone="warning" title="거래처를 찾을 수 없습니다." />;
   const orders = Object.values(ds.orders).filter((o) => o.customerId === id).sort((a, b) => b.placedAt.localeCompare(a.placedAt));
   const requests = Object.values(ds.requests).filter((r) => r.customerId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));

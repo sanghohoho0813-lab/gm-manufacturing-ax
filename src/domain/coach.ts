@@ -31,6 +31,15 @@ export interface CoachCandidate {
   priority: number;
 }
 
+/** Engines must never crash a screen: on partial (role-projected) data a failing signal is skipped. */
+function safe<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+}
+
 export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   const out: CoachCandidate[] = [];
   const today = toLocalDate(nowIso, ds.settings.timezone);
@@ -83,7 +92,7 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   }
 
   // 3. Critical material shortage → purchase
-  for (const s of reorderSuggestions(ds, nowIso).filter((x) => x.urgency === 'critical').slice(0, 2)) {
+  for (const s of safe(() => reorderSuggestions(ds, nowIso), []).filter((x) => x.urgency === 'critical').slice(0, 2)) {
     const m = ds.materials[s.materialId];
     out.push({
       key: `reorder:${s.materialId}:${today}`,
@@ -102,8 +111,7 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   }
 
   // 4. Late delivery risk
-  const sched = buildSchedule(ds, nowIso);
-  const risks = lateRisks(ds, nowIso, sched);
+  const risks = safe(() => lateRisks(ds, nowIso, buildSchedule(ds, nowIso)), []);
   if (risks.length) {
     const r = risks[0];
     out.push({
@@ -123,7 +131,7 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   }
 
   // 5. Merge production
-  const merge = mergeSuggestions(ds, nowIso).find((m) => m.recommended);
+  const merge = safe(() => mergeSuggestions(ds, nowIso).find((m) => m.recommended), undefined);
   if (merge) {
     const p = ds.products[merge.productId];
     out.push({
@@ -164,17 +172,17 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   // 7. Process condition hot-spot
   const mixStep = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
   if (mixStep) {
-    const cv = conditionVariance(ds, mixStep.id, 'temperatureC', [20, 25, 30, 35, 40]);
-    const high = cv.bins.find((b) => b.flag === 'high');
+    const cv = safe(() => conditionVariance(ds, mixStep.id, 'temperatureC', [20, 25, 30, 35, 40]), null);
+    const high = cv?.bins.find((b) => b.flag === 'high');
     if (high) {
       out.push({
         key: `condition:${mixStep.id}:temperatureC:${high.label}`,
         type: 'condition',
         title: `${mixStep.name} 온도 ${high.label}°C 구간 점검`,
-        reason: cv.finding,
+        reason: cv!.finding,
         expectedEffect: '해당 구간 작업을 표준 조건으로 옮기면 불량 손실을 줄일 수 있는지 확인합니다.',
         method: 'STATISTICAL',
-        inputs: { 구간불량률: `${((high.rateBp ?? 0) / 100).toFixed(1)}%`, 전체불량률: `${((cv.overallRateBp ?? 0) / 100).toFixed(1)}%`, 배치수: high.batches },
+        inputs: { 구간불량률: `${((high.rateBp ?? 0) / 100).toFixed(1)}%`, 전체불량률: `${((cv!.overallRateBp ?? 0) / 100).toFixed(1)}%`, 배치수: high.batches },
         role: 'quality',
         route: '/ax/quality',
         subjectType: 'step',
@@ -185,7 +193,7 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   }
 
   // 8. Customer reorder timing / dormant
-  const ins = customerInsights(ds, nowIso);
+  const ins = safe(() => customerInsights(ds, nowIso), []);
   const due = ins.filter((c) => c.status === 'due_soon' || c.status === 'overdue').sort((a, b) => b.revenue - a.revenue)[0];
   if (due) {
     out.push({
@@ -224,7 +232,7 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   // 9. Raw-material price increase squeezing margin below minimum
   const recentChanges = Object.values(ds.priceChanges).filter((c) => diffDays(today, c.effectiveDate) <= 45 && c.newPrice > c.previousPrice);
   if (recentChanges.length) {
-    const rows = priceImpact(ds, {}, monthlyVolumes(ds, nowIso)).filter((r) => r.marginAfterBp !== null && r.marginAfterBp < ds.settings.minMarginBp);
+    const rows = safe(() => priceImpact(ds, {}, monthlyVolumes(ds, nowIso)), []).filter((r) => r.marginAfterBp !== null && r.marginAfterBp < ds.settings.minMarginBp);
     if (rows.length) {
       out.push({
         key: `price_review:${rows.map((r) => r.productId).sort().join(',')}`,

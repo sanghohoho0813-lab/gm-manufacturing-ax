@@ -10,7 +10,7 @@ import { addDays } from '@/domain/calendar';
  * Real company data (배합비·제조조건·원가·실험결과·거래처·재무) is NOT used.
  */
 
-export const GM_SEED_VERSION = 'gm-2026.11-v1';
+export const GM_SEED_VERSION = 'gm-2026.11-v2';
 
 export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   const profile = TENANT_PROFILES.gm;
@@ -24,7 +24,7 @@ export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
 
   const member = (id: string, name: string, role: Member['role'], title: string, canApprove = false, customerId: string | null = null) =>
     b.add('members', { id, name, role, title, customerId, status: 'active', canApprove }, b.daysAgo(300));
-  member('gm_u_owner', '대표이사', 'owner', '대표 (시연 계정)', true);
+  member('gm_u_owner', '시연 대표', 'owner', '대표 (시연 계정)', true);
   member('gm_u_lab', '윤서연', 'researcher', '연구소장 (승인권자)', true);
   member('gm_u_res', '이준혁', 'researcher', '선임연구원');
   member('gm_u_mgr', '박지훈', 'manager', '생산팀장');

@@ -20,7 +20,7 @@ interface LineDraft {
 }
 
 export function QuoteWorkbench({ id }: { id: string }) {
-  const { ds, now, canRun, can, actor } = useTenant();
+  const { ds, now, canRun, can, actor, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -44,12 +44,12 @@ export function QuoteWorkbench({ id }: { id: string }) {
     if (!q || !can('cost.read')) return [];
     return lines.map((l) => {
       try {
-        return analyzeQuoteLine(ds, l.productId, Math.max(1, l.qty || 1), l.unitPrice || null, promised || request?.requestedDueDate || null, now);
+        return analyzeQuoteLine(eds, l.productId, Math.max(1, l.qty || 1), l.unitPrice || null, promised || request?.requestedDueDate || null, now);
       } catch {
         return null;
       }
     });
-  }, [ds, lines, promised, now, q, can, request?.requestedDueDate]);
+  }, [eds, lines, promised, now, q, can, request?.requestedDueDate]);
   if (!q) return <Notice tone="warning" title="견적을 찾을 수 없습니다." />;
   const editable = q.status === 'draft' && canRun('quote.update');
   const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote;
@@ -177,7 +177,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
               <Field label="내부 메모(고객 비공개)" htmlFor="qnote">
                 <Textarea id="qnote" value={note} disabled={!editable} onChange={(e) => setNote(e.target.value)} />
               </Field>
-              <KeyValue items={[{ k: '견적 금액', v: formatKRW(total) }, ...(can('cost.read') ? [{ k: '예상 원가(저장값)', v: formatKRW(totalCost) }, { k: '예상 마진', v: bpToPct(marginBp(total, totalCost)) }] : []), { k: '유효기간', v: q.validUntil }, { k: '버전', v: `rev.${q.revision} (v${q.version})` }]} />
+              <KeyValue cols={1} items={[{ k: '견적 금액', v: formatKRW(total) }, ...(can('cost.read') ? [{ k: '예상 원가(저장값)', v: formatKRW(totalCost) }, { k: '예상 마진', v: bpToPct(marginBp(total, totalCost)) }] : []), { k: '유효기간', v: q.validUntil }, { k: '버전', v: `rev.${q.revision} (v${q.version})` }]} />
             </div>
           </Card>
           <Card>

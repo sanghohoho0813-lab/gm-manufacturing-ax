@@ -16,7 +16,7 @@ import { formatLocalDate } from '@/domain/calendar';
 import type { WorkOrder } from '@/domain/types';
 
 export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorders' }) {
-  const { ds, now, canRun, can } = useTenant();
+  const { ds, now, canRun, can, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -26,10 +26,10 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
   const [tab, setTab] = useState<'plan' | 'workorders'>((sp.get('tab') as 'plan' | 'workorders') || initialTab || 'plan');
   const [sim, setSim] = useState<{ woId: string; priority: number } | null>(null);
   const d = useMemo(() => {
-    const sched = buildSchedule(ds, now);
-    return { sched, risks: lateRisks(ds, now, sched), merges: mergeSuggestions(ds, now), unplanned: unplannedOrderLines(ds) };
-  }, [ds, now]);
-  const impact = useMemo(() => (sim ? rescheduleImpact(ds, now, { [sim.woId]: { priority: sim.priority } }) : null), [ds, now, sim]);
+    const sched = buildSchedule(eds, now);
+    return { sched, risks: lateRisks(eds, now, sched), merges: mergeSuggestions(eds, now), unplanned: unplannedOrderLines(eds) };
+  }, [eds, now]);
+  const impact = useMemo(() => (sim ? rescheduleImpact(eds, now, { [sim.woId]: { priority: sim.priority } }) : null), [eds, now, sim]);
   const steps = executableSteps(ds);
   const days = d.sched.loads[0]?.days ?? [];
   const wos = Object.values(ds.workOrders).filter((w) => w.status !== 'cancelled').sort((a, b) => (b.status === 'completed' ? -1 : 1) - (a.status === 'completed' ? -1 : 1) || b.createdAt.localeCompare(a.createdAt));

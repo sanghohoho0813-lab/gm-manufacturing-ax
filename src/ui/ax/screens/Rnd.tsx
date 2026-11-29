@@ -43,7 +43,7 @@ export function RndScreen() {
 }
 
 export function ProjectDetail({ id }: { id: string }) {
-  const { ds, canRun } = useTenant();
+  const { ds, canRun, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -77,7 +77,7 @@ export function ProjectDetail({ id }: { id: string }) {
         <Card>
           <CardHeader title="목표 물성·조건" />
           <div className="px-5 pb-5 pt-3">
-            <KeyValue items={[{ k: '용도', v: p.application }, ...(Object.entries(p.targets) as [PropertyKey, PropertyRange][]).map(([k, r]) => ({ k: PROPERTY_META[k].label, v: formatRange(r, ` ${PROPERTY_META[k].unit}`) })), { k: '목표 원가', v: p.targetCostPerKg ? `${p.targetCostPerKg.toLocaleString('ko-KR')}원/kg` : '—' }, { k: '제외 조건', v: excluded.join(', ') || '—' }, { k: '목표일', v: p.dueDate ?? '—' }]} />
+            <KeyValue cols={1} items={[{ k: '용도', v: p.application }, ...(Object.entries(p.targets) as [PropertyKey, PropertyRange][]).map(([k, r]) => ({ k: PROPERTY_META[k].label, v: formatRange(r, ` ${PROPERTY_META[k].unit}`) })), { k: '목표 원가', v: p.targetCostPerKg ? `${p.targetCostPerKg.toLocaleString('ko-KR')}원/kg` : '—' }, { k: '제외 조건', v: excluded.join(', ') || '—' }, { k: '목표일', v: p.dueDate ?? '—' }]} />
             {p.note && <p className="mt-3 rounded-xl bg-canvas p-3 text-[0.8rem] text-ink-2">{p.note}</p>}
             {req && (
               <div className="mt-4 rounded-xl border border-line p-3">
@@ -93,12 +93,12 @@ export function ProjectDetail({ id }: { id: string }) {
             <CardHeader title="배합 후보" sub="승인 조건: 검토 완료 합격 시험 + 목표 물성 전 항목 측정 충족 + 규칙 위반 없음" />
             <ul className="divide-y divide-line px-5 pb-4 pt-2" data-testid="project-formulations">
               {forms.map((f) => {
-                const checks = checkTargets(ds, f.id, p.targets);
-                const ready = approvalReadiness(ds, f.id, p.targets, excluded);
+                const checks = checkTargets(eds, f.id, p.targets);
+                const ready = approvalReadiness(eds, f.id, p.targets, excluded);
                 return (
                   <li key={f.id} className="py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div><span className="font-bold">{f.code}</span> <Status machine="formulation" status={f.status} /> {f.id === p.baseFormulationId && <Badge>기준 배합</Badge>}<div className="text-[0.76rem] text-muted">{f.changeSummary} · {f.lines.length ? `${formulationCostPerKg(ds, f).toLocaleString('ko-KR')}원/kg` : ''}</div></div>
+                      <div><span className="font-bold">{f.code}</span> <Status machine="formulation" status={f.status} /> {f.id === p.baseFormulationId && <Badge>기준 배합</Badge>}<div className="text-[0.76rem] text-muted">{f.changeSummary} · {f.lines.length ? `${formulationCostPerKg(eds, f).toLocaleString('ko-KR')}원/kg` : ''}</div></div>
                       <div className="flex flex-wrap gap-2">
                         {f.projectId === p.id && ['draft', 'testing'].includes(f.status) && canRun('experiment.plan') && <Button size="sm" variant="secondary" onClick={() => setPlan({ formulationId: f.id, props: Object.keys(p.targets) as PropertyKey[] })} data-testid={`plan-${f.code}`}>시험 계획</Button>}
                         {f.projectId === p.id && f.status === 'testing' && canRun('formulation.approve') && <Button size="sm" disabled={!ready.ok} loading={pending} onClick={() => run('formulation.approve', { formulationId: f.id }, { expectedVersions: { [f.id]: f.version } }).then((r) => r.ok && toast('배합을 승인했습니다. 이제 양산 이관할 수 있습니다.'))} data-testid={`approve-${f.code}`}>승인</Button>}

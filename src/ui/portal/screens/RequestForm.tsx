@@ -159,6 +159,7 @@ export function RequestForm({ type }: { type: ReqType }) {
           </label>
           {v.attachments.length > 0 && <ul className="mt-1 text-[0.78rem] text-ink-2">{v.attachments.map((a) => <li key={a.fileId}>{a.name} ({Math.round(a.size / 1024)}KB) — 시연에서는 파일 이름·크기만 기록합니다</li>)}</ul>}
         </div>
+        {error && error.code !== 'DUPLICATE_SUSPECTED' && <p className="text-[0.82rem] text-danger" role="alert">{error.message}</p>}
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={() => draft.clear()}>작성 내용 지우기</Button>
           <Button size="lg" loading={pending} disabled={invalidLines || invalidDev || invalidInquiry} onClick={() => submit(false)} data-testid="req-submit">요청 보내기</Button>

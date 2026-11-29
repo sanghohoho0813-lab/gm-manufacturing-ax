@@ -55,7 +55,7 @@ export const salesHandlers: Record<string, Handler> = {
     customerScope(tx, customerId);
     if (type === 'development' && tx.ds.meta.type !== 'materials_rnd') throw new DomainError('MODULE_DISABLED', '이 기업 유형에서는 맞춤 개발 요청을 받지 않습니다.');
     const lines = parseLines(tx, p.lines, { min: type === 'quote' || type === 'sample' || type === 'reorder' ? 1 : 0, customer: tx.actor.role === 'customer' });
-    const message = str(p.message, '요청 내용', { optional: type !== 'inquiry' && type !== 'development', max: 2000 });
+    const message = str(p.message, '요청 내용', { optional: type !== 'inquiry', max: 2000 });
     const requestedDueDate = date(p.requestedDueDate, '희망 납기', { optional: true, notBefore: tx.today });
     let requirement: CustomerRequest['requirement'] = null;
     if (type === 'development') {

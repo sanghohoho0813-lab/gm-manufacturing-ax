@@ -190,7 +190,7 @@ export function RequestDetail({ id }: { id: string }) {
               <p className="mt-1 text-[0.82rem] text-ink-2">{cs.detail}</p>
               {cs.nextAction && <p className="mt-2 text-[0.78rem] text-primary">고객 다음 행동: {cs.nextAction}</p>}
             </div>
-            <KeyValue items={[{ k: '응답 기한', v: r.dueBy ? formatDateTime(r.dueBy) : '—' }, { k: '담당자', v: names.member(r.assigneeId) }, { k: '희망 납기', v: r.requestedDueDate ?? '—' }, { k: '접수 시각', v: formatDateTime(r.receivedAt) }]} />
+            <KeyValue cols={1} items={[{ k: '응답 기한', v: r.dueBy ? formatDateTime(r.dueBy) : '—' }, { k: '담당자', v: names.member(r.assigneeId) }, { k: '희망 납기', v: r.requestedDueDate ?? '—' }, { k: '접수 시각', v: formatDateTime(r.receivedAt) }]} />
           </div>
         </Card>
       </div>
