@@ -1,0 +1,238 @@
+import type { Actor, DataSet, Role } from './types';
+import { DomainError } from './money';
+
+/**
+ * Permission matrix (default deny). Used by the command layer on every command, by the server
+ * before any read (projection), and by the UI only for convenience (hiding is NOT security).
+ */
+
+export const ROLE_LABEL: Record<Role, string> = {
+  owner: '대표',
+  manager: '공장장·관리자',
+  sales: '영업·견적',
+  researcher: '연구원',
+  production: '생산 담당',
+  quality: '품질 담당',
+  purchasing: '자재·구매',
+  customer: '거래처(고객)',
+};
+
+const ALL_STAFF: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing'];
+const MGMT: Role[] = ['owner', 'manager'];
+
+export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
+  // customer portal
+  'request.submit': ['customer', 'owner', 'manager', 'sales'],
+  'request.cancel': ['customer', 'owner', 'manager', 'sales'],
+  'quote.accept': ['customer'],
+  'quote.decline': ['customer'],
+  'shipment.confirmReceipt': ['customer'],
+  'sample.feedback': ['customer'],
+  // sales
+  'request.receive': ['owner', 'manager', 'sales', 'researcher'],
+  'request.answer': ['owner', 'manager', 'sales', 'researcher'],
+  'request.reject': ['owner', 'manager', 'sales', 'researcher'],
+  'quote.createFromRequest': ['owner', 'manager', 'sales'],
+  'quote.update': ['owner', 'manager', 'sales'],
+  'quote.submit': ['owner', 'manager', 'sales'],
+  'quote.approve': MGMT,
+  'quote.returnToDraft': MGMT,
+  'quote.send': ['owner', 'manager', 'sales'],
+  'quote.revise': ['owner', 'manager', 'sales'],
+  'quote.cancel': ['owner', 'manager', 'sales'],
+  'order.confirm': ['owner', 'manager', 'sales'],
+  'order.cancel': MGMT,
+  'customer.create': ['owner', 'manager', 'sales'],
+  'customer.update': ['owner', 'manager', 'sales'],
+  // production
+  'workOrder.create': ['owner', 'manager', 'production'],
+  'workOrder.release': ['owner', 'manager', 'production'],
+  'workOrder.recordStep': ['owner', 'manager', 'production'],
+  'workOrder.correctStep': ['owner', 'manager'],
+  'workOrder.cancel': MGMT,
+  'workOrder.reprioritize': ['owner', 'manager', 'production'],
+  'inspection.record': ['owner', 'manager', 'quality'],
+  'inspection.disposition': ['owner', 'manager', 'quality'],
+  'shipment.create': ['owner', 'manager', 'production', 'sales'],
+  'shipment.ship': ['owner', 'manager', 'production'],
+  'shipment.deliver': ['owner', 'manager', 'production', 'sales'],
+  // purchasing / inventory
+  'purchase.create': ['owner', 'manager', 'purchasing'],
+  'purchase.order': ['owner', 'manager', 'purchasing'],
+  'purchase.receive': ['owner', 'manager', 'purchasing', 'production'],
+  'purchase.cancel': ['owner', 'manager', 'purchasing'],
+  'material.updatePrice': ['owner', 'manager', 'purchasing'],
+  'inventory.adjust': MGMT,
+  'inventory.scrap': ['owner', 'manager', 'quality', 'purchasing'],
+  'material.create': ['owner', 'manager', 'purchasing'],
+  // R&D (TYPE A)
+  'project.create': ['owner', 'manager', 'researcher'],
+  'project.update': ['owner', 'manager', 'researcher'],
+  'project.transfer': ['owner', 'manager', 'researcher'],
+  'formulation.createDraft': ['owner', 'manager', 'researcher'],
+  'formulation.startTesting': ['owner', 'manager', 'researcher'],
+  'formulation.approve': ['owner', 'manager', 'researcher'],
+  'formulation.reject': ['owner', 'manager', 'researcher'],
+  'experiment.plan': ['owner', 'manager', 'researcher'],
+  'experiment.recordResult': ['owner', 'manager', 'researcher', 'quality'],
+  'experiment.review': ['owner', 'manager', 'researcher'],
+  'sample.create': ['owner', 'manager', 'researcher', 'sales'],
+  'sample.ship': ['owner', 'manager', 'researcher', 'sales', 'production'],
+  // work management / evidence
+  'task.complete': ALL_STAFF,
+  'recommendation.refresh': ALL_STAFF,
+  'recommendation.adopt': ALL_STAFF,
+  'recommendation.dismiss': ALL_STAFF,
+  'recommendation.defer': ALL_STAFF,
+  'evidence.verify': ['owner'],
+  'settings.update': MGMT,
+  'settings.updateProcessSteps': MGMT,
+  'settings.lockBaseline': ['owner'],
+  'import.records': MGMT,
+};
+
+export function canRun(role: Role, commandType: string): boolean {
+  const allowed = COMMAND_PERMISSIONS[commandType];
+  if (!allowed) return false; // default deny for unknown commands
+  return allowed.includes(role);
+}
+
+export function assertCanRun(actor: Actor, commandType: string): void {
+  if (!canRun(actor.role, commandType)) {
+    throw new DomainError('FORBIDDEN', `${ROLE_LABEL[actor.role]} 권한으로는 이 작업을 할 수 없습니다.`, { commandType, role: actor.role });
+  }
+}
+
+/** Field-level visibility. */
+export type Capability =
+  | 'cost.read'
+  | 'materialPrice.read'
+  | 'formulaLines.read'
+  | 'margin.read'
+  | 'internalNote.read'
+  | 'audit.read'
+  | 'evidence.read'
+  | 'settings.read'
+  | 'quotes.read'
+  | 'rnd.read';
+
+export const CAPABILITIES: Record<Role, Capability[]> = {
+  owner: ['cost.read', 'materialPrice.read', 'formulaLines.read', 'margin.read', 'internalNote.read', 'audit.read', 'evidence.read', 'settings.read', 'quotes.read', 'rnd.read'],
+  manager: ['cost.read', 'materialPrice.read', 'formulaLines.read', 'margin.read', 'internalNote.read', 'audit.read', 'evidence.read', 'settings.read', 'quotes.read', 'rnd.read'],
+  sales: ['cost.read', 'margin.read', 'internalNote.read', 'evidence.read', 'quotes.read'],
+  researcher: ['cost.read', 'materialPrice.read', 'formulaLines.read', 'internalNote.read', 'evidence.read', 'rnd.read'],
+  production: ['formulaLines.read', 'internalNote.read', 'evidence.read'],
+  quality: ['formulaLines.read', 'internalNote.read', 'evidence.read', 'rnd.read'],
+  purchasing: ['materialPrice.read', 'internalNote.read', 'evidence.read'],
+  customer: [],
+};
+
+export function can(role: Role, cap: Capability): boolean {
+  return CAPABILITIES[role].includes(cap);
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+/**
+ * Role-based projection of a tenant data set. On the server this runs BEFORE data leaves the
+ * process, so sensitive values never reach the browser. Redacted numbers are set to 0 and the
+ * UI never renders them (it checks the same capability table).
+ */
+export function projectDataSet(ds: DataSet, actor: Actor): DataSet {
+  if (actor.tenantId !== ds.meta.tenantId) throw new DomainError('FORBIDDEN', '다른 회사 데이터에는 접근할 수 없습니다.');
+  const role = actor.role;
+  const out = clone(ds);
+  if (role === 'customer') return projectForCustomer(out, actor);
+
+  if (!can(role, 'materialPrice.read')) {
+    for (const m of Object.values(out.materials)) m.price = 0;
+    out.priceChanges = {};
+    for (const e of out.ledger) e.unitPrice = 0;
+    for (const po of Object.values(out.purchaseOrders)) po.unitPrice = 0;
+    for (const wo of Object.values(out.workOrders)) for (const c of wo.consumedLots) c.unitPrice = 0;
+  }
+  if (!can(role, 'cost.read')) {
+    for (const q of Object.values(out.quotes)) for (const l of q.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
+    for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
+    for (const e of out.ledger) e.unitPrice = 0;
+    for (const s of out.settings.processSteps) { s.costPerUnit = 0; s.setupCost = 0; }
+    out.settings.reworkCostPerUnit = 0;
+  }
+  if (!can(role, 'quotes.read')) {
+    for (const q of Object.values(out.quotes)) { for (const l of q.lines) l.unitPrice = 0; q.internalNote = ''; }
+    for (const o of Object.values(out.orders)) for (const l of o.lines) l.unitPrice = 0;
+    for (const p of Object.values(out.products)) p.listPrice = 0;
+  }
+  if (!can(role, 'formulaLines.read')) {
+    for (const f of Object.values(out.formulations)) f.lines = [];
+  }
+  if (!can(role, 'internalNote.read')) for (const c of Object.values(out.customers)) c.internalNote = '';
+  if (!can(role, 'audit.read')) out.audit = [];
+  out.commands = {};
+  return out;
+}
+
+function projectForCustomer(out: DataSet, actor: Actor): DataSet {
+  const cid = actor.customerId;
+  if (!cid) throw new DomainError('FORBIDDEN', '거래처 계정 정보가 없습니다.');
+  const keep = <T extends { customerId?: string | null }>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([, v]) => v.customerId === cid));
+  const me = out.customers[cid];
+  out.customers = me ? { [cid]: { ...me, internalNote: '', salesRepId: null } } : {};
+  out.members = Object.fromEntries(Object.entries(out.members).filter(([id]) => id === actor.userId));
+  out.requests = keep(out.requests);
+  for (const r of Object.values(out.requests)) r.assigneeId = null;
+  out.quotes = Object.fromEntries(Object.entries(keep(out.quotes)).filter(([, q]) => ['sent', 'accepted', 'declined', 'expired', 'superseded'].includes(q.status)));
+  for (const q of Object.values(out.quotes)) {
+    q.internalNote = '';
+    q.approvalReason = null;
+    q.approvedBy = null;
+    q.rejectNote = null;
+    for (const l of q.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; l.formulationIdSnapshot = null; }
+  }
+  out.orders = keep(out.orders);
+  for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
+  const myOrderIds = new Set(Object.keys(out.orders));
+  out.workOrders = Object.fromEntries(
+    Object.entries(out.workOrders)
+      .filter(([, w]) => w.allocations.some((a) => myOrderIds.has(a.orderId)))
+      .map(([id, w]) => [id, { ...w, formulationId: '', consumedLots: [], note: '', allocations: w.allocations.filter((a) => myOrderIds.has(a.orderId)), scrapQty: 0, reworkCount: 0, priority: 0 }]),
+  );
+  out.shipments = keep(out.shipments);
+  out.samples = keep(out.samples);
+  for (const s of Object.values(out.samples)) s.formulationId = null;
+  const shippedLots = new Set(Object.values(out.shipments).flatMap((s) => s.lines.map((l) => l.lotNo)));
+  out.inspections = Object.fromEntries(
+    Object.entries(out.inspections)
+      .filter(([, i]) => i.coaIssued && shippedLots.has(i.lotNo))
+      .map(([id, i]) => [id, { ...i, disposition: null, dispositionReason: '', inspectorId: null }]),
+  );
+  out.products = Object.fromEntries(Object.entries(out.products).filter(([, p]) => p.isPublic && p.status !== 'discontinued').map(([id, p]) => [id, { ...p, formulationId: null, packaging: [] }]));
+  // R&D: only customer-visible project status (no formulation, no targets beyond their own request)
+  const myRequestIds = new Set(Object.keys(out.requests));
+  out.projects = Object.fromEntries(
+    Object.entries(out.projects)
+      .filter(([, p]) => p.requestId && myRequestIds.has(p.requestId))
+      .map(([id, p]) => [id, { ...p, baseFormulationId: null, leadResearcherId: null, note: '', targetCostPerKg: null }]),
+  );
+  const myProjectIds = new Set(Object.keys(out.projects));
+  out.experiments = Object.fromEntries(
+    Object.entries(out.experiments)
+      .filter(([, e]) => e.projectId && myProjectIds.has(e.projectId))
+      .map(([id, e]) => [id, { ...e, formulationId: '', measured: {}, conditions: { cureTempC: 0, humidityPct: 0, cureDays: 0 }, reviewNote: '', enteredBy: null, reviewedBy: null, costKrw: 0 }]),
+  );
+  out.materials = {};
+  out.priceChanges = {};
+  out.formulations = {};
+  out.stepRecords = {};
+  out.purchaseOrders = {};
+  out.tasks = {};
+  out.recommendations = {};
+  out.ledger = [];
+  out.proofEvents = [];
+  out.audit = [];
+  out.commands = {};
+  out.settings = { ...out.settings, processSteps: out.settings.processSteps.map((s) => ({ ...s, costPerUnit: 0, setupCost: 0 })), reworkCostPerUnit: 0, minMarginBp: 0, targetMarginBp: 0, experimentCostKrw: 0, holdingCostRateBpPerYear: 0 };
+  return out;
+}
