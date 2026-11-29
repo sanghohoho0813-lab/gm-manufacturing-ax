@@ -1,0 +1,169 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowRight, CheckCircle2, FlaskConical, Rocket, XCircle } from 'lucide-react';
+import { useCommand, useTenant } from '../../data/TenantProvider';
+import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Select, Textarea, cx } from '../../components/ui';
+import { Modal, useToast } from '../../components/overlay';
+import { DataTable } from '../../components/table';
+import { AxLink, Status, useAxHref, useNames } from '../common';
+import { PROPERTY_META, approvalReadiness, checkTargets, effectiveExcludedTags, formatRange } from '@/domain/engines/formulation';
+import { formulationCostPerKg } from '@/domain/engines/costing';
+import { requestCustomerStatus } from '@/domain/customerStatus';
+import { formatDateTime, diffDays, toLocalDate } from '@/domain/calendar';
+import type { PropertyKey, PropertyRange, RndProject } from '@/domain/types';
+
+export function RndScreen() {
+  const { ds } = useTenant();
+  const names = useNames();
+  const router = useRouter();
+  const href = useAxHref();
+  const rows = Object.values(ds.projects).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return (
+    <div>
+      <PageHeader title="연구개발 과제" desc="고객 개발 요청과 내부 원가절감 과제를 같은 흐름으로 관리합니다: 접수 → 배합 설계 → 시험·검증 → 승인 → 양산 이관." />
+      <DataTable<RndProject>
+        testId="projects-table"
+        rows={rows}
+        rowKey={(p) => p.id}
+        onRowClick={(p) => router.push(href(`rnd/${p.id}`))}
+        search={(p) => `${p.code} ${p.title} ${names.customer(p.customerId)}`}
+        columns={[
+          { key: 't', header: '과제', primary: true, cell: (p) => <span><span className="font-medium">{p.title}</span><span className="block text-[0.74rem] text-muted">{p.code}</span></span> },
+          { key: 'c', header: '고객', cell: (p) => (p.customerId ? names.customer(p.customerId) : <Badge>내부 과제</Badge>) },
+          { key: 'a', header: '용도', cell: (p) => p.application },
+          { key: 'e', header: '실험', align: 'right', cell: (p) => Object.values(ds.experiments).filter((e) => e.projectId === p.id && e.status !== 'cancelled').length },
+          { key: 's', header: '단계', cell: (p) => <Status machine="project" status={p.status} /> },
+          { key: 'd', header: '경과일', align: 'right', sort: (p) => p.createdAt, cell: (p) => `${diffDays(toLocalDate(new Date().toISOString()), toLocalDate(p.createdAt))}일` },
+        ]}
+      />
+    </div>
+  );
+}
+
+export function ProjectDetail({ id }: { id: string }) {
+  const { ds, canRun } = useTenant();
+  const names = useNames();
+  const router = useRouter();
+  const href = useAxHref();
+  const toast = useToast();
+  const { run, pending, error, clearError } = useCommand();
+  const p = ds.projects[id];
+  const [plan, setPlan] = useState<{ formulationId: string; props: PropertyKey[] } | null>(null);
+  const [transfer, setTransfer] = useState<{ formulationId: string; mode: 'new' | 'existing'; productId: string; code: string; name: string; price: string } | null>(null);
+  const [drop, setDrop] = useState<string | null>(null);
+  const forms = useMemo(() => Object.values(ds.formulations).filter((f) => f.projectId === id || f.id === p?.baseFormulationId), [ds.formulations, id, p?.baseFormulationId]);
+  if (!p) return <Notice tone="warning" title="과제를 찾을 수 없습니다." />;
+  const exps = Object.values(ds.experiments).filter((e) => e.projectId === id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const req = p.requestId ? ds.requests[p.requestId] : null;
+  const excluded = effectiveExcludedTags({ application: p.application, targets: p.targets, targetCostPerKg: p.targetCostPerKg, excludedTags: p.excludedTags });
+  return (
+    <div>
+      <PageHeader
+        eyebrow={<AxLink to="rnd">← 연구개발 과제</AxLink>}
+        title={p.title}
+        badge={<Status machine="project" status={p.status} />}
+        desc={`${p.code} · ${p.customerId ? names.customer(p.customerId) : '내부 과제'} · 책임 ${names.member(p.leadResearcherId)} · 시작 ${formatDateTime(p.createdAt)}`}
+        actions={
+          <>
+            <Button size="sm" variant="secondary" onClick={() => router.push(href('formulation'))} icon={<FlaskConical className="h-4 w-4" />}>배합·원가 엔진에서 후보 분석</Button>
+            {['intake', 'design', 'testing'].includes(p.status) && canRun('project.update') && <Button size="sm" variant="ghost" onClick={() => setDrop('')}>과제 중단</Button>}
+          </>
+        }
+      />
+      <ErrorBox error={error} onDismiss={clearError} />
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Card>
+          <CardHeader title="목표 물성·조건" />
+          <div className="px-5 pb-5 pt-3">
+            <KeyValue items={[{ k: '용도', v: p.application }, ...(Object.entries(p.targets) as [PropertyKey, PropertyRange][]).map(([k, r]) => ({ k: PROPERTY_META[k].label, v: formatRange(r, ` ${PROPERTY_META[k].unit}`) })), { k: '목표 원가', v: p.targetCostPerKg ? `${p.targetCostPerKg.toLocaleString('ko-KR')}원/kg` : '—' }, { k: '제외 조건', v: excluded.join(', ') || '—' }, { k: '목표일', v: p.dueDate ?? '—' }]} />
+            {p.note && <p className="mt-3 rounded-xl bg-canvas p-3 text-[0.8rem] text-ink-2">{p.note}</p>}
+            {req && (
+              <div className="mt-4 rounded-xl border border-line p-3">
+                <div className="text-[0.76rem] text-muted">고객에게 보이는 상태 (<AxLink to={`requests/${req.id}`}>{req.code}</AxLink>)</div>
+                <div className="font-bold">{requestCustomerStatus(ds, req).label}</div>
+                <div className="text-[0.78rem] text-ink-2">{requestCustomerStatus(ds, req).detail}</div>
+              </div>
+            )}
+          </div>
+        </Card>
+        <div className="space-y-5 lg:col-span-2">
+          <Card>
+            <CardHeader title="배합 후보" sub="승인 조건: 검토 완료 합격 시험 + 목표 물성 전 항목 측정 충족 + 규칙 위반 없음" />
+            <ul className="divide-y divide-line px-5 pb-4 pt-2" data-testid="project-formulations">
+              {forms.map((f) => {
+                const checks = checkTargets(ds, f.id, p.targets);
+                const ready = approvalReadiness(ds, f.id, p.targets, excluded);
+                return (
+                  <li key={f.id} className="py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div><span className="font-bold">{f.code}</span> <Status machine="formulation" status={f.status} /> {f.id === p.baseFormulationId && <Badge>기준 배합</Badge>}<div className="text-[0.76rem] text-muted">{f.changeSummary} · {f.lines.length ? `${formulationCostPerKg(ds, f).toLocaleString('ko-KR')}원/kg` : ''}</div></div>
+                      <div className="flex flex-wrap gap-2">
+                        {f.projectId === p.id && ['draft', 'testing'].includes(f.status) && canRun('experiment.plan') && <Button size="sm" variant="secondary" onClick={() => setPlan({ formulationId: f.id, props: Object.keys(p.targets) as PropertyKey[] })} data-testid={`plan-${f.code}`}>시험 계획</Button>}
+                        {f.projectId === p.id && f.status === 'testing' && canRun('formulation.approve') && <Button size="sm" disabled={!ready.ok} loading={pending} onClick={() => run('formulation.approve', { formulationId: f.id }, { expectedVersions: { [f.id]: f.version } }).then((r) => r.ok && toast('배합을 승인했습니다. 이제 양산 이관할 수 있습니다.'))} data-testid={`approve-${f.code}`}>승인</Button>}
+                        {f.projectId === p.id && f.status === 'approved' && p.status === 'approved' && canRun('project.transfer') && <Button size="sm" icon={<Rocket className="h-4 w-4" />} onClick={() => setTransfer({ formulationId: f.id, mode: 'new', productId: '', code: 'GE-430', name: p.title.split('(')[0].trim(), price: '' })} data-testid={`transfer-${f.code}`}>양산 이관</Button>}
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {checks.map((c) => <span key={c.key} className={cx('rounded-md border px-1.5 py-0.5 text-[0.72rem]', c.status === 'pass' ? 'border-success/30 bg-success/10 text-success' : c.status === 'fail' ? 'border-danger/30 bg-danger/10 text-danger' : 'border-line text-muted')}>{PROPERTY_META[c.key].label} {c.measured ?? '미검증'}</span>)}
+                    </div>
+                    {f.projectId === p.id && f.status === 'testing' && !ready.ok && <ul className="mt-1 list-disc pl-5 text-[0.74rem] text-muted">{ready.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+                    {f.rejectedReason && <p className="mt-1 text-[0.76rem] text-danger">반려: {f.rejectedReason}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+          <Card>
+            <CardHeader title="시험 이력 (재실험 체인)" />
+            <ol className="relative space-y-3 px-5 pb-5 pt-3">
+              {exps.length === 0 && <li className="text-[0.84rem] text-muted">아직 시험이 없습니다. 배합 후보를 저장하고 시험을 계획하세요.</li>}
+              {exps.map((e) => (
+                <li key={e.id} className="flex gap-3">
+                  <div className="mt-1">{e.outcome === 'pass' ? <CheckCircle2 className="h-5 w-5 text-success" /> : e.outcome === 'fail' ? <XCircle className="h-5 w-5 text-danger" /> : <span className="block h-5 w-5 rounded-full border-2 border-warning" />}</div>
+                  <div className="min-w-0 flex-1 rounded-xl border border-line p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <AxLink to={`experiments/${e.id}`} className="font-bold">{e.code} · {e.attempt}차 {e.retestOf && '(재실험)'}</AxLink>
+                      <Status machine="experiment" status={e.status} />
+                    </div>
+                    <div className="text-[0.76rem] text-muted">{ds.formulations[e.formulationId]?.code} · {e.purpose} · 입력 {names.member(e.enteredBy)} / 검토 {names.member(e.reviewedBy)}</div>
+                    {Object.keys(e.measured).length > 0 && <div className="mt-1 text-[0.78rem] text-ink-2">{(Object.entries(e.measured) as [PropertyKey, number][]).map(([k, v]) => `${PROPERTY_META[k].short} ${v}`).join(' · ')}</div>}
+                    {e.reviewNote && <div className="mt-1 text-[0.76rem] text-ink-2">검토: {e.reviewNote}</div>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        </div>
+      </div>
+      <Modal open={!!plan} onClose={() => setPlan(null)} title="시험 계획" size="sm" footer={<><Button variant="secondary" onClick={() => setPlan(null)}>취소</Button><Button loading={pending} disabled={!plan?.props.length} onClick={async () => { if (!plan) return; const r = await run<{ experimentId: string }>('experiment.plan', { formulationId: plan.formulationId, propertiesToMeasure: plan.props }); if (r.ok) { setPlan(null); toast('시험을 계획했습니다.'); router.push(href(`experiments/${r.result.experimentId}`)); } }} data-testid="plan-save">계획 저장</Button></>}>
+        {plan && (
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(PROPERTY_META) as PropertyKey[]).map((k) => <button key={k} onClick={() => setPlan({ ...plan, props: plan.props.includes(k) ? plan.props.filter((x) => x !== k) : [...plan.props, k] })} className={cx('press rounded-lg border px-2.5 py-1.5 text-[0.8rem]', plan.props.includes(k) ? 'border-primary bg-primary/10 text-primary' : 'border-line')}>{PROPERTY_META[k].label}</button>)}
+          </div>
+        )}
+      </Modal>
+      <Modal open={!!transfer} onClose={() => setTransfer(null)} title="양산 이관" footer={<><Button variant="secondary" onClick={() => setTransfer(null)}>취소</Button><Button loading={pending} onClick={async () => { if (!transfer) return; const payload = transfer.mode === 'existing' ? { projectId: p.id, formulationId: transfer.formulationId, productId: transfer.productId } : { projectId: p.id, formulationId: transfer.formulationId, newProduct: { code: transfer.code, name: transfer.name, listPrice: Number(transfer.price) } }; const r = await run('project.transfer', payload); if (r.ok) { setTransfer(null); toast('양산 이관했습니다. 고객 화면에 “양산 가능”으로 표시됩니다.'); } }} data-testid="transfer-save">이관 <ArrowRight className="h-4 w-4" /></Button></>}>
+        {transfer && (
+          <div className="space-y-3">
+            <div className="flex gap-2">{(['new', 'existing'] as const).map((m) => <button key={m} onClick={() => setTransfer({ ...transfer, mode: m })} className={cx('press h-11 flex-1 rounded-xl border text-[0.86rem]', transfer.mode === m ? 'border-primary bg-primary/10 font-bold text-primary' : 'border-line')}>{m === 'new' ? '신규 제품 등록' : '기존 제품 배합 교체'}</button>)}</div>
+            {transfer.mode === 'new' ? (
+              <>
+                <Field label="제품 코드"><Input value={transfer.code} onChange={(e) => setTransfer({ ...transfer, code: e.target.value })} /></Field>
+                <Field label="제품명"><Input value={transfer.name} onChange={(e) => setTransfer({ ...transfer, name: e.target.value })} /></Field>
+                <Field label="기준 판매가(원/개)"><Input inputMode="numeric" value={transfer.price} onChange={(e) => setTransfer({ ...transfer, price: e.target.value.replace(/[^0-9]/g, '') })} data-testid="transfer-price" /></Field>
+              </>
+            ) : (
+              <Field label="제품"><Select value={transfer.productId} onChange={(e) => setTransfer({ ...transfer, productId: e.target.value })}><option value="">선택</option>{Object.values(ds.products).map((x) => <option key={x.id} value={x.id}>{x.code} {x.name}</option>)}</Select></Field>
+            )}
+            <p className="text-[0.76rem] text-muted">제품 규격의 대표값은 검토 완료된 시험 측정값으로만 채워집니다.</p>
+          </div>
+        )}
+      </Modal>
+      <Modal open={drop !== null} onClose={() => setDrop(null)} title="과제 중단" size="sm" footer={<><Button variant="secondary" onClick={() => setDrop(null)}>취소</Button><Button variant="danger" disabled={(drop ?? '').trim().length < 2} onClick={async () => { const r = await run('project.update', { projectId: p.id, status: 'dropped', reason: drop }); if (r.ok) { setDrop(null); toast('과제를 중단했습니다.'); } }}>중단</Button></>}>
+        <Field label="중단 사유(고객 요청이면 고객에게 회신됨)" required><Textarea value={drop ?? ''} onChange={(e) => setDrop(e.target.value)} /></Field>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,236 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { CheckCircle2, Circle, RefreshCw, Truck } from 'lucide-react';
+import { useCommand, useTenant } from '../../data/TenantProvider';
+import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tabs, Textarea, cx, type Tone } from '../../components/ui';
+import { Modal, useToast } from '../../components/overlay';
+import { usePortalHref } from '../PortalShell';
+import { orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
+import { formatDateTime } from '@/domain/calendar';
+import { executableSteps } from '@/domain/engines/scheduling';
+import { formatKRW } from '@/domain/money';
+
+const TONE: Record<CustomerTone, Tone> = { neutral: 'neutral', progress: 'primary', action: 'accent', done: 'success', stopped: 'neutral' };
+type TabKey = 'requests' | 'quotes' | 'orders' | 'samples';
+
+export function MyPage({ initialTab }: { initialTab?: TabKey }) {
+  const { ds, member } = useTenant();
+  const href = usePortalHref();
+  const sp = useSearchParams();
+  const router = useRouter();
+  const toast = useToast();
+  const { run, pending, error, clearError } = useCommand();
+  const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || initialTab || 'requests');
+  const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ id: string; ok: boolean; note: string } | null>(null);
+  const me = member.customerId ? ds.customers[member.customerId] : null;
+  const requests = Object.values(ds.requests).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const quotes = Object.values(ds.quotes).sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''));
+  const orders = Object.values(ds.orders).sort((a, b) => b.placedAt.localeCompare(a.placedAt));
+  const samples = Object.values(ds.samples);
+  async function reorder(orderId: string) {
+    const o = ds.orders[orderId];
+    const r = await run<{ requestId: string }>('request.submit', { type: 'reorder', lines: o.lines.map((l) => ({ productId: l.productId, qty: l.qty })), message: `${o.code}와 같은 조건으로 재주문 요청`, requestedDueDate: null });
+    if (r.ok) {
+      toast('재주문을 요청했습니다. 담당자가 견적·납기를 확인합니다.');
+      router.push(href(`requests/${r.result.requestId}`));
+    }
+  }
+  return (
+    <div>
+      <h1 className="text-[1.6rem] font-bold">내 요청·주문</h1>
+      <p className="mt-1 text-[0.9rem] text-ink-2">{me?.name} · 진행 상태는 담당자 처리와 동시에 바뀝니다.</p>
+      <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
+      <div className="mt-4">
+        <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`my?tab=${v}`)); }} tabs={[{ value: 'requests', label: '요청', count: requests.length }, { value: 'quotes', label: '견적', count: quotes.filter((q) => q.status === 'sent').length }, { value: 'orders', label: '주문·배송', count: orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length }, { value: 'samples', label: '샘플', count: samples.length }]} />
+      </div>
+      {tab === 'requests' && (
+        <ul className="space-y-2" data-testid="my-requests">
+          {requests.length === 0 && <EmptyState title="아직 요청이 없습니다" action={<Link className="text-primary underline" href={href('request/quote')}>견적 요청하기</Link>} />}
+          {requests.map((r) => {
+            const s = requestCustomerStatus(ds, r);
+            return (
+              <li key={r.id}>
+                <Link href={href(`requests/${r.id}`)} className="hover-lift press block rounded-2xl border border-line bg-raised p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{r.title}</span><Badge tone={TONE[s.tone]}>{s.label}</Badge></div>
+                  <div className="mt-1 text-[0.78rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}</div>
+                  <div className="mt-2"><Progress value={s.progress} label="진행률" /></div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {tab === 'quotes' && (
+        <div className="space-y-3" data-testid="my-quotes">
+          {quotes.length === 0 && <EmptyState title="받은 견적이 없습니다" />}
+          {quotes.map((q) => {
+            const s = quoteCustomerStatus(q);
+            const total = q.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0);
+            return (
+              <Card key={q.id} className={cx('p-5', q.status === 'sent' && 'border-accent/50')}>
+                <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-bold">견적 {q.code}</div><Badge tone={TONE[s.tone]}>{s.label}</Badge></div>
+                <ul className="mt-2 space-y-1 text-[0.86rem]">{q.lines.map((l) => <li key={l.productId} className="flex justify-between gap-2"><span>{ds.products[l.productId]?.name ?? '제품'}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
+                <div className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-2 text-[0.86rem]"><span className="text-muted">납기 {q.promisedDate ?? '-'} · 유효기간 {q.validUntil}</span><span className="num font-bold">합계 {formatKRW(total)} (VAT 별도)</span></div>
+                {q.customerNote && <p className="mt-2 text-[0.8rem] text-ink-2">안내: {q.customerNote}</p>}
+                {q.status === 'sent' && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button loading={pending} onClick={() => run<{ orderId: string }>('quote.accept', { quoteId: q.id }, { expectedVersions: { [q.id]: q.version } }).then((r) => { if (r.ok) { toast('발주했습니다. 생산 일정이 확정되면 알려드립니다.'); router.push(href(`orders/${r.result.orderId}`)); } })} data-testid={`accept-${q.id}`}>이 견적으로 발주</Button>
+                    <Button variant="secondary" onClick={() => setDecline({ id: q.id, reason: '', revise: true })} data-testid={`decline-${q.id}`}>수정 요청·거절</Button>
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+      {tab === 'orders' && (
+        <ul className="space-y-2" data-testid="my-orders">
+          {orders.length === 0 && <EmptyState title="주문 내역이 없습니다" />}
+          {orders.map((o) => {
+            const s = orderCustomerStatus(ds, o);
+            return (
+              <li key={o.id} className="rounded-2xl border border-line bg-raised p-4">
+                <Link href={href(`orders/${o.id}`)} className="block">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">주문 {o.code}</span><Badge tone={TONE[s.tone]}>{s.label}</Badge></div>
+                  <div className="mt-1 text-[0.8rem] text-ink-2">{o.lines.map((l) => `${ds.products[l.productId]?.name ?? ''} ${l.qty.toLocaleString('ko-KR')}개`).join(', ')}</div>
+                  <div className="mt-2"><Progress value={s.progress} label="진행률" tone={s.tone === 'done' ? 'success' : 'primary'} /></div>
+                  <div className="mt-1 text-[0.76rem] text-muted">{s.detail}</div>
+                </Link>
+                {['delivered', 'closed'].includes(o.status) && <Button className="mt-3" size="sm" variant="secondary" icon={<RefreshCw className="h-4 w-4" />} loading={pending} onClick={() => reorder(o.id)} data-testid={`reorder-${o.id}`}>같은 조건으로 재주문</Button>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {tab === 'samples' && (
+        <ul className="space-y-2">
+          {samples.length === 0 && <EmptyState title="샘플 요청이 없습니다" action={<Link className="text-primary underline" href={href('request/sample')}>샘플 요청</Link>} />}
+          {samples.map((s) => {
+            const st = sampleCustomerStatus(s);
+            return (
+              <li key={s.id} className="rounded-2xl border border-line bg-raised p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{s.code} · {ds.products[s.productId ?? '']?.name ?? '개발 샘플'} {s.qty}개</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></div>
+                <div className="text-[0.8rem] text-muted">{st.detail}</div>
+                {s.status === 'shipped' && <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => setFeedback({ id: s.id, ok: true, note: '' })} data-testid={`sample-ok-${s.id}`}>적합 회신</Button><Button size="sm" variant="secondary" onClick={() => setFeedback({ id: s.id, ok: false, note: '' })}>부적합 회신</Button></div>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <Modal open={!!decline} onClose={() => setDecline(null)} title="견적 수정 요청·거절" size="sm" footer={<><Button variant="secondary" onClick={() => setDecline(null)}>취소</Button><Button loading={pending} disabled={!decline || decline.reason.trim().length < 2} onClick={async () => { if (!decline) return; const r = await run('quote.decline', { quoteId: decline.id, reason: decline.reason, wantsRevision: decline.revise }); if (r.ok) { setDecline(null); toast(decline.revise ? '수정 견적을 요청했습니다.' : '견적을 거절했습니다.'); } }} data-testid="decline-save">보내기</Button></>}>
+        {decline && (
+          <div className="space-y-3">
+            <div className="flex gap-2">{[true, false].map((b) => <button key={String(b)} onClick={() => setDecline({ ...decline, revise: b })} className={cx('press h-11 flex-1 rounded-xl border text-[0.86rem]', decline.revise === b ? 'border-primary bg-primary/10 font-bold text-primary' : 'border-line')}>{b ? '수정 견적 요청' : '거절'}</button>)}</div>
+            <Field label="사유" required><Textarea value={decline.reason} onChange={(e) => setDecline({ ...decline, reason: e.target.value })} placeholder="예: 단가 조정 요청, 납기 앞당김 필요" data-testid="decline-reason" /></Field>
+          </div>
+        )}
+      </Modal>
+      <Modal open={!!feedback} onClose={() => setFeedback(null)} title="샘플 평가 회신" size="sm" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} onClick={async () => { if (!feedback) return; const r = await run('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note }); if (r.ok) { setFeedback(null); toast('평가 결과를 보냈습니다.'); } }}>보내기</Button></>}>
+        {feedback && <Field label="평가 의견(선택)"><Textarea value={feedback.note} onChange={(e) => setFeedback({ ...feedback, note: e.target.value })} /></Field>}
+      </Modal>
+    </div>
+  );
+}
+
+export function PortalOrderDetail({ id }: { id: string }) {
+  const { ds } = useTenant();
+  const href = usePortalHref();
+  const toast = useToast();
+  const { run, pending, error, clearError } = useCommand();
+  const o = ds.orders[id];
+  if (!o) return <Notice tone="warning" title="주문을 찾을 수 없습니다." />;
+  const s = orderCustomerStatus(ds, o);
+  const steps = executableSteps(ds);
+  const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
+  const idx = wos.length ? Math.min(...wos.map((w) => (w.status === 'completed' ? steps.length : w.currentStepIndex))) : -1;
+  const shipments = Object.values(ds.shipments).filter((x) => x.orderId === o.id);
+  const coas = Object.values(ds.inspections).filter((i) => shipments.some((sh) => sh.lines.some((l) => l.lotNo === i.lotNo)));
+  const timeline = [
+    { label: '발주 접수', done: true, at: o.placedAt },
+    { label: '주문 확정', done: !!o.confirmedAt, at: o.confirmedAt },
+    ...steps.map((st, i) => ({ label: st.name, done: idx > i, at: null as string | null, current: idx === i && o.status === 'in_production' })),
+    { label: '출하', done: !!o.shippedAt, at: o.shippedAt },
+    { label: '납품 완료', done: !!o.deliveredAt, at: o.deliveredAt },
+  ];
+  return (
+    <div className="mx-auto max-w-3xl">
+      <Link href={href('my?tab=orders')} className="text-[0.84rem] text-primary">← 내 주문</Link>
+      <h1 className="mt-2 text-[1.5rem] font-bold">주문 {o.code}</h1>
+      <div className="mt-1 flex flex-wrap items-center gap-2"><Badge tone={TONE[s.tone]}>{s.label}</Badge><span className="text-[0.84rem] text-ink-2">{s.detail}</span></div>
+      <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
+      <Card className="mt-4 p-5" data-testid="order-timeline">
+        <ol className="space-y-3">
+          {timeline.map((t, i) => (
+            <li key={i} className="flex items-center gap-3">
+              {t.done ? <CheckCircle2 className="h-5 w-5 text-success" /> : 'current' in t && t.current ? <span className="h-5 w-5 animate-pulse rounded-full border-2 border-primary" /> : <Circle className="h-5 w-5 text-line" />}
+              <span className={cx('text-[0.9rem]', t.done ? 'font-medium' : 'text-muted')}>{t.label}</span>
+              {t.at && <span className="ml-auto text-[0.76rem] text-muted">{formatDateTime(t.at)}</span>}
+            </li>
+          ))}
+        </ol>
+      </Card>
+      <Card className="mt-4 p-5">
+        <div className="font-bold">주문 내용</div>
+        <ul className="mt-2 space-y-1 text-[0.88rem]">{o.lines.map((l) => <li key={l.productId} className="flex justify-between"><span>{ds.products[l.productId]?.name}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
+        <div className="mt-2 text-[0.8rem] text-muted">약속 납기 {o.promisedDate}</div>
+      </Card>
+      {shipments.map((sh) => (
+        <Card key={sh.id} className="mt-4 p-5" data-testid="portal-shipment">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 font-bold"><Truck className="h-5 w-5 text-primary" /> 출하 {sh.code}</div><Badge tone={sh.status === 'delivered' ? 'success' : 'primary'}>{{ prepared: '출하 준비', shipped: '배송 중', delivered: '배송 완료', cancelled: '취소' }[sh.status]}</Badge></div>
+          <div className="mt-1 text-[0.84rem] text-ink-2">{sh.carrier} {sh.trackingNo} · LOT {sh.lines.map((l) => l.lotNo).join(', ')}</div>
+          {sh.status === 'shipped' && <Button className="mt-3" loading={pending} onClick={() => run('shipment.confirmReceipt', { shipmentId: sh.id }).then((r) => r.ok && toast('수령을 확인했습니다. 감사합니다.'))} data-testid="confirm-receipt">수령 확인</Button>}
+        </Card>
+      ))}
+      {coas.length > 0 && (
+        <Card className="mt-4 p-5">
+          <div className="font-bold">시험성적서(COA)</div>
+          <ul className="mt-2 space-y-1 text-[0.86rem]">{coas.map((c) => <li key={c.id}><Link className="text-primary underline" href={href(`documents/coa/${c.id}`)}>{c.lotNo} 시험성적서</Link></li>)}</ul>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+export function PortalRequestDetail({ id }: { id: string }) {
+  const { ds } = useTenant();
+  const href = usePortalHref();
+  const toast = useToast();
+  const { run, pending, error, clearError } = useCommand();
+  const r = ds.requests[id];
+  if (!r) return <Notice tone="warning" title="요청을 찾을 수 없습니다." />;
+  const s = requestCustomerStatus(ds, r);
+  const prj = r.linkedProjectId ? ds.projects[r.linkedProjectId] : null;
+  const exps = prj ? Object.values(ds.experiments).filter((e) => e.projectId === prj.id && e.status !== 'cancelled') : [];
+  return (
+    <div className="mx-auto max-w-3xl">
+      <Link href={href('my')} className="text-[0.84rem] text-primary">← 내 요청</Link>
+      <h1 className="mt-2 text-[1.5rem] font-bold">{r.title}</h1>
+      <div className="mt-1 text-[0.82rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}</div>
+      <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
+      <Card className="mt-4 p-5" data-testid="portal-request-status">
+        <Badge tone={TONE[s.tone]}>{s.label}</Badge>
+        <p className="mt-2 text-[0.9rem]">{s.detail}</p>
+        <div className="mt-3"><Progress value={s.progress} label="진행률" /></div>
+        {s.nextAction && <p className="mt-2 text-[0.82rem] text-primary">다음 행동: {s.nextAction}</p>}
+        {r.linkedQuoteId && ds.quotes[r.linkedQuoteId]?.status === 'sent' && <Link className="mt-3 inline-flex h-11 items-center rounded-xl bg-primary px-4 font-bold text-on-primary" href={href('my?tab=quotes')}>견적 확인하기</Link>}
+        {prj && (
+          <div className="mt-4 rounded-xl bg-canvas p-3 text-[0.84rem]">
+            <div className="font-medium">개발 진행: {exps.length}차 시험 진행</div>
+            <div className="text-[0.78rem] text-muted">시험 세부 수치는 연구원 검토 후 기술자료로 안내됩니다.</div>
+          </div>
+        )}
+        {['submitted', 'received'].includes(r.status) && <Button className="mt-4" variant="secondary" loading={pending} onClick={() => run('request.cancel', { requestId: r.id }, { expectedVersions: { [r.id]: r.version } }).then((x) => x.ok && toast('요청을 취소했습니다.'))} data-testid="portal-cancel">요청 취소</Button>}
+      </Card>
+      <Card className="mt-4 p-5">
+        <div className="font-bold">요청 내용</div>
+        {r.lines.length > 0 && <ul className="mt-2 space-y-1 text-[0.88rem]">{r.lines.map((l) => <li key={l.productId} className="flex justify-between"><span>{ds.products[l.productId]?.name ?? '제품'}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개</span></li>)}</ul>}
+        {r.message && <p className="mt-2 whitespace-pre-wrap text-[0.86rem] text-ink-2">{r.message}</p>}
+        {r.answer && <Notice tone="success" title="담당자 회신">{r.answer}</Notice>}
+      </Card>
+    </div>
+  );
+}

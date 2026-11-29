@@ -1,0 +1,114 @@
+'use client';
+
+import Link from 'next/link';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { useTenant } from '../../data/TenantProvider';
+import { Badge, Card } from '../../components/ui';
+import { Icon } from '../../shell/icons';
+import { HeroBackdrop, CartridgeArt, PailArt, ProductVisual } from '../../visuals';
+import { usePortalHref } from '../PortalShell';
+import { orderCustomerStatus, requestCustomerStatus, quoteCustomerStatus } from '@/domain/customerStatus';
+
+export function PortalHome() {
+  const { profile, ds, member } = useTenant();
+  const href = usePortalHref();
+  const p = profile.portal;
+  const products = Object.values(ds.products).filter((x) => x.status === 'active').slice(0, 6);
+  const me = member.customerId ? ds.customers[member.customerId] : null;
+  const myQuotes = Object.values(ds.quotes).filter((q) => q.status === 'sent');
+  const myOrders = Object.values(ds.orders).filter((o) => !['closed', 'cancelled', 'delivered'].includes(o.status));
+  const myReq = Object.values(ds.requests).filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
+  const apps = [...new Set(Object.values(ds.products).flatMap((x) => x.applications))].slice(0, 6);
+  return (
+    <div>
+      <section className="relative -mx-4 overflow-hidden rounded-none text-white md:mx-0 md:rounded-3xl">
+        <HeroBackdrop />
+        <div className="relative grid items-center gap-6 px-6 py-10 md:grid-cols-[1.3fr_1fr] md:px-10 md:py-14">
+          <div>
+            <p className="text-[0.82rem] font-bold text-[rgb(var(--wordmark))]">{p.brandLine}</p>
+            <h1 className="mt-2 text-[1.9rem] font-bold leading-tight md:text-[2.6rem]">{p.heroTitle}</h1>
+            <p className="mt-3 max-w-xl text-[0.95rem] leading-relaxed text-white/80">{p.heroBody}</p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Link href={href(p.primaryCta.path)} className="press inline-flex h-12 items-center gap-2 rounded-xl bg-white px-5 text-[0.92rem] font-bold text-[rgb(var(--shell))]" data-testid="hero-primary">{p.primaryCta.label} <ArrowRight className="h-4 w-4" /></Link>
+              <Link href={href(p.secondaryCta.path)} className="press inline-flex h-12 items-center rounded-xl border border-white/40 px-5 text-[0.92rem] font-bold text-white hover:bg-white/10">{p.secondaryCta.label}</Link>
+            </div>
+          </div>
+          <div className="relative hidden h-56 md:block" aria-hidden>
+            <div className="absolute bottom-0 right-10 flex items-end gap-3">
+              <CartridgeArt className="h-48 w-auto drop-shadow-2xl" label={profile.slug === 'gm' ? 'GS' : 'NS'} />
+              <CartridgeArt className="h-40 w-auto drop-shadow-2xl" color="#3a3f46" label={profile.slug === 'gm' ? 'GA' : 'NS'} />
+              <PailArt className="h-32 w-auto drop-shadow-2xl" label={profile.slug === 'gm' ? 'GM' : 'NS'} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {me && (myQuotes.length > 0 || myOrders.length > 0 || myReq.length > 0) && (
+        <section className="mt-6">
+          <Card className="p-5" data-testid="portal-status-summary">
+            <div className="flex items-center justify-between gap-2"><div className="font-bold">{me.name}님의 진행 현황</div><Link href={href('my')} className="text-[0.84rem] text-primary">전체 보기</Link></div>
+            <ul className="mt-3 grid gap-2 md:grid-cols-3">
+              {myQuotes.slice(0, 2).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="hover-lift press block rounded-xl border border-accent/40 bg-accent/5 p-3"><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge><div className="mt-1 text-[0.86rem] font-medium">견적 {q.code}</div><div className="text-[0.76rem] text-muted">{quoteCustomerStatus(q).nextAction}</div></Link></li>)}
+              {myOrders.slice(0, 2).map((o) => { const s = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone="primary">{s.label}</Badge><div className="mt-1 text-[0.86rem] font-medium">주문 {o.code}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
+              {myReq.slice(0, 2).map((r) => { const s = requestCustomerStatus(ds, r); return <li key={r.id}><Link href={href(`requests/${r.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone="info">{s.label}</Badge><div className="mt-1 truncate text-[0.86rem] font-medium">{r.title}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
+            </ul>
+          </Card>
+        </section>
+      )}
+
+      <section className="mt-8">
+        <h2 className="sr-only">바로가기</h2>
+        <div className="scrollbar-thin -mx-4 flex gap-3 overflow-x-auto px-4 md:mx-0 md:grid md:grid-cols-6 md:px-0">
+          {p.quickActions.map((q) => (
+            <Link key={q.label} href={href(q.path)} className="hover-lift press flex min-w-[140px] flex-col items-start gap-2 rounded-2xl border border-line bg-raised p-4" data-testid={`qa-${q.path}`}>
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-soft"><Icon name={q.icon} className="h-5 w-5 text-primary" /></span>
+              <span className="text-[0.9rem] font-bold">{q.label}</span>
+              <span className="text-[0.74rem] text-muted">{q.desc}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {profile.type === 'materials_rnd' && (
+        <section className="mt-10">
+          <h2 className="text-[1.3rem] font-bold">용도별 소재</h2>
+          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
+            {apps.map((a) => (
+              <Link key={a} href={href(`products?app=${encodeURIComponent(a)}`)} className="hover-lift press rounded-2xl bg-soft/70 p-4 text-center">
+                <div className="text-[1rem] font-bold">{a}</div>
+                <div className="text-[0.74rem] text-muted">{Object.values(ds.products).filter((x) => x.applications.includes(a)).length}개 제품</div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="mt-10">
+        <div className="flex items-end justify-between"><h2 className="text-[1.3rem] font-bold">{profile.type === 'materials_rnd' ? '대표 소재 제품' : '주요 제품'}</h2><Link href={href('products')} className="text-[0.86rem] text-primary">전체 제품</Link></div>
+        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+          {products.map((x) => (
+            <Link key={x.id} href={href(`products/${x.id}`)} className="hover-lift press overflow-hidden rounded-2xl border border-line bg-raised" data-testid={`home-product-${x.code}`}>
+              <ProductVisual code={x.code} packageLabel={x.packageLabel} color={x.color} className="h-36 rounded-none md:h-44" />
+              <div className="p-3.5">
+                <div className="text-[0.74rem] text-muted">{x.code} · {x.packageLabel}</div>
+                <div className="mt-0.5 line-clamp-2 text-[0.92rem] font-bold">{x.name}</div>
+                <div className="mt-1.5 flex flex-wrap gap-1">{x.features.slice(0, 2).map((f) => <Badge key={f}>{f}</Badge>)}</div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="mt-10 grid gap-4 md:grid-cols-3">
+        {[
+          ['요청하면 바로 담당자 업무로', '견적·샘플·개발 요청은 같은 번호로 담당자 업무함에 바로 등록됩니다.'],
+          ['진행 상황을 전화 없이', '견적·생산 공정·출하·배송 상태를 실시간으로 확인합니다.'],
+          ['검증된 자료만 제공', '시험성적서는 품질검사를 통과한 LOT에만 발행됩니다(시연용 문서).'],
+        ].map(([t, d]) => (
+          <Card key={t} className="p-5"><CheckCircle2 className="h-5 w-5 text-success" /><div className="mt-2 font-bold">{t}</div><p className="mt-1 text-[0.84rem] text-ink-2">{d}</p></Card>
+        ))}
+      </section>
+      <p className="mt-6 rounded-xl border border-warning/25 bg-warning/5 px-4 py-3 text-[0.78rem] text-ink-2">{profile.portal.benefit} — {profile.disclosure}</p>
+    </div>
+  );
+}

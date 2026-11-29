@@ -1,0 +1,195 @@
+@import '@fontsource/noto-sans-kr/400.css';
+@import '@fontsource/noto-sans-kr/500.css';
+@import '@fontsource/noto-sans-kr/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens. Theme tokens (6 per canonical theme) change only brand/selection/emphasis.
+ * Neutral (text, tables, forms, cards) and semantic (success/warning/danger/info) tokens are FIXED
+ * and never tinted by the theme. Red (danger) is used ONLY for errors, destructive actions and
+ * critical risk.
+ */
+:root {
+  --canvas: 245 246 248;
+  --surface: 255 255 255;
+  --raised: 255 255 255;
+  --ink: 23 27 32;
+  --ink-2: 52 59 68;
+  --muted: 92 102 112;
+  --line: 231 234 238;
+  --success: 31 138 91;
+  --warning: 176 112 20;
+  --danger: 194 65 45;
+  --info: 47 111 214;
+  --g-ops: 91 141 239;
+  --g-growth: 215 154 67;
+  --g-ax: 60 154 117;
+  --g-admin: 113 128 150;
+  --font-scale: 19px;
+  --motion: 1;
+  color-scheme: light;
+}
+
+/* T1 Deep Navy Blue */
+:root[data-theme='t1'] {
+  --shell: 11 24 48;
+  --primary: 36 87 214;
+  --secondary: 22 135 167;
+  --accent: 23 168 137;
+  --highlight: 231 200 115;
+  --soft: 220 232 247;
+  --wordmark: 231 200 115;
+  --on-primary: 255 255 255;
+  --on-shell: 255 255 255;
+  --on-shell-muted: 229 231 235;
+  --shell-border: 255 255 255 / 0.08;
+}
+
+/* T2 Navy Gold */
+:root[data-theme='t2'] {
+  --shell: 17 26 45;
+  --primary: 40 71 167;
+  --secondary: 163 122 40;
+  --accent: 208 168 75;
+  --highlight: 240 217 149;
+  --soft: 239 232 215;
+  --wordmark: 240 217 149;
+  --on-primary: 255 255 255;
+  --on-shell: 255 255 255;
+  --on-shell-muted: 229 231 235;
+  --shell-border: 255 255 255 / 0.08;
+}
+
+/* T3 Emerald Gold */
+:root[data-theme='t3'] {
+  --shell: 17 51 43;
+  --primary: 14 118 99;
+  --secondary: 44 146 119;
+  --accent: 180 134 42;
+  --highlight: 232 206 136;
+  --soft: 226 240 234;
+  --wordmark: 232 206 136;
+  --on-primary: 255 255 255;
+  --on-shell: 255 255 255;
+  --on-shell-muted: 229 231 235;
+  --shell-border: 255 255 255 / 0.08;
+}
+
+/* T4 Forest Sage */
+:root[data-theme='t4'] {
+  --shell: 23 53 44;
+  --primary: 53 110 88;
+  --secondary: 115 151 126;
+  --accent: 165 142 77;
+  --highlight: 217 210 170;
+  --soft: 229 236 229;
+  --wordmark: 232 206 136;
+  --on-primary: 255 255 255;
+  --on-shell: 255 255 255;
+  --on-shell-muted: 229 231 235;
+  --shell-border: 255 255 255 / 0.08;
+}
+
+/* T5 Deep Teal */
+:root[data-theme='t5'] {
+  --shell: 8 50 58;
+  --primary: 8 122 131;
+  --secondary: 21 151 163;
+  --accent: 210 112 76;
+  --highlight: 233 181 155;
+  --soft: 221 237 239;
+  --wordmark: 233 198 178;
+  --on-primary: 255 255 255;
+  --on-shell: 255 255 255;
+  --on-shell-muted: 229 231 235;
+  --shell-border: 255 255 255 / 0.08;
+}
+
+/* T6 Onyx Gold */
+:root[data-theme='t6'] {
+  --shell: 21 23 28;
+  --primary: 52 57 66;
+  --secondary: 106 113 124;
+  --accent: 184 144 50;
+  --highlight: 224 199 111;
+  --soft: 230 232 236;
+  --wordmark: 219 199 124;
+  --on-primary: 255 255 255;
+  --on-shell: 255 255 255;
+  --on-shell-muted: 229 231 235;
+  --shell-border: 255 255 255 / 0.08;
+}
+
+/* T7 Pure White */
+:root[data-theme='t7'] {
+  --shell: 255 255 255;
+  --primary: 23 27 32;
+  --secondary: 52 59 68;
+  --accent: 107 118 128;
+  --highlight: 212 122 74;
+  --soft: 250 250 248;
+  --wordmark: 154 91 46;
+  --on-primary: 255 255 255;
+  --on-shell: 23 27 32;
+  --on-shell-muted: 75 85 99;
+  --shell-border: 231 234 238;
+}
+
+
+:root[data-font='sm'] { --font-scale: 17px; }
+:root[data-font='md'] { --font-scale: 19px; }
+:root[data-font='lg'] { --font-scale: 21px; }
+:root[data-surface='portal'][data-font='md'] { --font-scale: 18px; }
+:root[data-surface='portal'][data-font='sm'] { --font-scale: 16.5px; }
+:root[data-surface='portal'][data-font='lg'] { --font-scale: 20px; }
+
+html {
+  font-size: var(--font-scale);
+  -webkit-text-size-adjust: 100%;
+  background: rgb(var(--canvas));
+}
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.num, .tabular { font-variant-numeric: tabular-nums; }
+.break-any { overflow-wrap: anywhere; }
+
+:focus-visible { outline: 2px solid rgb(var(--primary)); outline-offset: 2px; border-radius: 6px; }
+
+/* Motion: hover 160ms; reduced-motion keeps state feedback but removes decorative animation */
+.hover-lift { transition: transform 160ms cubic-bezier(.2,.8,.2,1), box-shadow 160ms cubic-bezier(.2,.8,.2,1), background-color 160ms, border-color 160ms; }
+@media (hover: hover) { .hover-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px -8px rgb(16 24 40 / .18), 0 2px 6px rgb(16 24 40 / .06); } }
+.press { transition: transform 120ms, background-color 160ms, border-color 160ms, color 160ms, box-shadow 160ms; }
+.press:active { transform: scale(.98); }
+.row-hover { transition: background-color 140ms; }
+@media (hover: hover) { .row-hover:hover { background-color: rgb(var(--soft) / .55); } }
+
+:root[data-motion='reduced'] *, :root[data-motion='reduced'] *::before, :root[data-motion='reduced'] *::after {
+  animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 80ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) *, :root:not([data-motion='full']) *::before, :root:not([data-motion='full']) *::after {
+    animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 80ms !important;
+  }
+}
+
+.scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
+
+.safe-bottom { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+.safe-top { padding-top: env(safe-area-inset-top); }
+
+/* print views (TDS / COA) */
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}
+
+/* sidebar section label & inactive text contrast rules (dark shells) */
+.nav-label { color: rgb(var(--on-shell) / .66); }
+:root[data-theme='t7'] .nav-label { color: rgb(107 118 128); }

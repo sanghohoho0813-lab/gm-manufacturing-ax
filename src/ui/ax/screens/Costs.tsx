@@ -1,0 +1,117 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useTenant } from '../../data/TenantProvider';
+import { Badge, Card, CardHeader, Input, Notice, PageHeader, Section, Tabs } from '../../components/ui';
+import { DataTable } from '../../components/table';
+import { HBar } from '../../charts/charts';
+import { AxLink, Explain, useAxHref, useNames } from '../common';
+import { priceImpact } from '@/domain/engines/costing';
+import { monthlyVolumes } from '@/domain/engines/inventory';
+import { orderVariance, productProfitability } from '@/domain/engines/variance';
+import { customerInsights } from '@/domain/engines/crm';
+import { bpToPct, formatKRW, formatKRWCompact } from '@/domain/money';
+
+export function CostsScreen() {
+  const { ds, now } = useTenant();
+  const names = useNames();
+  const router = useRouter();
+  const href = useAxHref();
+  const [tab, setTab] = useState<'profit' | 'sim' | 'variance' | 'customer'>('profit');
+  const [changes, setChanges] = useState<Record<string, string>>({});
+  const vols = useMemo(() => monthlyVolumes(ds, now), [ds, now]);
+  const parsed = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== '' && Number(v) > 0).map(([k, v]) => [k, Number(v)]));
+  const impact = useMemo(() => priceImpact(ds, parsed, vols), [ds, JSON.stringify(parsed), vols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const prof = useMemo(() => productProfitability(ds), [ds]);
+  const variances = useMemo(() => Object.values(ds.orders).filter((o) => ['delivered', 'closed', 'shipped', 'ready_to_ship'].includes(o.status)).map((o) => orderVariance(ds, o)).filter((v) => v.complete).sort((a, b) => Math.abs(b.variance ?? 0) - Math.abs(a.variance ?? 0)), [ds]);
+  const cust = useMemo(() => customerInsights(ds, now).filter((c) => c.orders > 0), [ds, now]);
+  const mats = Object.values(ds.materials).filter((m) => m.category !== 'packaging');
+  const totalImpact = impact.reduce((s, r) => s + r.monthlyImpact, 0);
+  return (
+    <div>
+      <PageHeader title="원가·손익" desc="제품·주문·거래처별로 예상 이익과 실제 이익을 비교하고, 원재료 가격이 바뀌면 어느 제품 마진이 얼마나 줄어드는지 계산합니다." />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'profit', label: '제품별 수익성' }, { value: 'sim', label: '원재료 가격 영향 시뮬레이션' }, { value: 'variance', label: '주문별 예상 vs 실제', count: variances.length }, { value: 'customer', label: '거래처별 수익성' }]} />
+      {tab === 'profit' && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card>
+            <CardHeader title="제품별 마진(수주 기준)" sub="수주 시점 예상원가 스냅샷 · 낮은 순" />
+            <div className="px-5 pb-5 pt-3"><HBar items={prof.map((p) => ({ label: names.product(p.productId), value: Math.max(0, p.marginBp ?? 0), tone: (p.marginBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'primary', right: `${bpToPct(p.marginBp)} · 매출 ${formatKRWCompact(p.revenue)}` }))} max={6000} /></div>
+          </Card>
+          <Card>
+            <CardHeader title="현재 단가 기준 정가 마진" sub="오늘 원재료 단가로 다시 계산" />
+            <div className="px-5 pb-5 pt-3"><HBar items={priceImpact(ds, {}, vols).map((r) => ({ label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: (r.marginAfterBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'success', right: `${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }))} max={7000} /></div>
+          </Card>
+        </div>
+      )}
+      {tab === 'sim' && (
+        <div className="grid gap-5 xl:grid-cols-3">
+          <Card className="p-5">
+            <div className="mb-1 font-bold">원재료 단가 가정</div>
+            <p className="mb-3 text-[0.78rem] text-muted">새 단가를 입력하면 즉시 다시 계산합니다(저장되지 않는 시뮬레이션).</p>
+            <ul className="space-y-2">
+              {mats.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-2">
+                  <label htmlFor={`sim-${m.id}`} className="min-w-0 truncate text-[0.82rem]">{m.name}<span className="block text-[0.72rem] text-muted">현재 {m.price.toLocaleString('ko-KR')}원/{m.unit}</span></label>
+                  <Input id={`sim-${m.id}`} className="h-10 w-28 num text-right text-[0.86rem]" inputMode="numeric" placeholder={String(m.price)} value={changes[m.id] ?? ''} onChange={(e) => setChanges((s) => ({ ...s, [m.id]: e.target.value.replace(/[^0-9]/g, '') }))} data-testid={`sim-${m.code}`} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+          <div className="space-y-4 xl:col-span-2">
+            <Notice tone={totalImpact > 0 ? 'warning' : 'info'} title={`월 원가 영향 합계 ${totalImpact >= 0 ? '+' : ''}${formatKRW(totalImpact)}`}>최근 3개월 평균 출하량 × 단위원가 변화. 실제 영향은 판매량에 따라 달라집니다.</Notice>
+            <DataTable
+              testId="impact-table"
+              rows={impact}
+              rowKey={(r) => r.productId}
+              columns={[
+                { key: 'p', header: '제품', primary: true, cell: (r) => r.productName },
+                { key: 'b', header: '현재 원가', align: 'right', cell: (r) => formatKRW(r.unitCostBefore) },
+                { key: 'a', header: '가정 원가', align: 'right', cell: (r) => formatKRW(r.unitCostAfter) },
+                { key: 'd', header: '변화', align: 'right', sort: (r) => r.delta, cell: (r) => <span className={r.delta > 0 ? 'text-danger' : r.delta < 0 ? 'text-success' : ''}>{r.delta > 0 ? '+' : ''}{r.delta.toLocaleString('ko-KR')}원 ({bpToPct(r.deltaBp)})</span> },
+                { key: 'm', header: '정가 마진', align: 'right', cell: (r) => `${bpToPct(r.marginBeforeBp)} → ${bpToPct(r.marginAfterBp)}` },
+                { key: 'mi', header: '월 영향', align: 'right', sort: (r) => r.monthlyImpact, cell: (r) => formatKRW(r.monthlyImpact) },
+              ]}
+            />
+            <Explain method="ARITHMETIC" reasons={['제품 단위원가 = Σ(배합 비율 × 충진 중량 × 원재료 단가) + 포장재 + 가공비 + 셋업 배분 + 불량 여유', '제품별 표준 배치(최근 작업지시 평균 수량) 기준으로 계산']} />
+          </div>
+        </div>
+      )}
+      {tab === 'variance' && (
+        <Section desc="견적 승인 시점에 저장한 예상원가와, 실제 투입 원료 LOT 단가·공정 실적·재작업으로 계산한 실제원가를 비교합니다.">
+          <DataTable
+            testId="variance-table"
+            rows={variances}
+            rowKey={(v) => v.orderId}
+            onRowClick={(v) => router.push(href(`orders/${v.orderId}`))}
+            columns={[
+              { key: 'o', header: '주문', primary: true, cell: (v) => v.orderCode },
+              { key: 'c', header: '거래처', cell: (v) => names.customer(v.customerId) },
+              { key: 'e', header: '예상원가', align: 'right', cell: (v) => formatKRW(v.expectedCost) },
+              { key: 'a', header: '실제원가', align: 'right', cell: (v) => formatKRW(v.actualCost) },
+              { key: 'v', header: '차이', align: 'right', sort: (v) => v.variance ?? 0, cell: (v) => <Badge tone={(v.variance ?? 0) > v.expectedCost * 0.02 ? 'danger' : (v.variance ?? 0) < -v.expectedCost * 0.02 ? 'success' : 'neutral'}>{(v.variance ?? 0) > 0 ? '+' : ''}{formatKRW(v.variance)}</Badge> },
+              { key: 'm', header: '마진(예상→실제)', align: 'right', cell: (v) => `${bpToPct(v.expectedMarginBp)} → ${bpToPct(v.actualMarginBp)}` },
+              { key: 'x', header: '주요 원인', cell: (v) => <span className="text-[0.8rem] text-ink-2">{v.explanation[1] ?? v.explanation[0]}</span>, hideOnMobile: true },
+            ]}
+            empty={{ title: '생산이 완료된 주문이 없습니다' }}
+          />
+        </Section>
+      )}
+      {tab === 'customer' && (
+        <DataTable
+          rows={cust}
+          rowKey={(c) => c.customerId}
+          onRowClick={(c) => router.push(href(`customers/${c.customerId}`))}
+          columns={[
+            { key: 'n', header: '거래처', primary: true, cell: (c) => <AxLink to={`customers/${c.customerId}`}>{c.name}</AxLink> },
+            { key: 'r', header: '누적 매출', align: 'right', sort: (c) => c.revenue, cell: (c) => formatKRWCompact(c.revenue) },
+            { key: 'p', header: '예상 이익', align: 'right', sort: (c) => c.expectedMargin, cell: (c) => formatKRWCompact(c.expectedMargin) },
+            { key: 'm', header: '마진율', align: 'right', sort: (c) => c.marginBp ?? 0, cell: (c) => bpToPct(c.marginBp) },
+            { key: 'o', header: '주문 수', align: 'right', cell: (c) => c.orders },
+          ]}
+          initialSort={{ key: 'p', dir: 'desc' }}
+        />
+      )}
+    </div>
+  );
+}

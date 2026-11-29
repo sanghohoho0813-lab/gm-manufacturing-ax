@@ -1,0 +1,291 @@
+'use client';
+
+import { useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { AlertTriangle, ArrowRight, Boxes, Factory, FlaskConical, Inbox, LineChart, ShieldCheck, Sparkles, TrendingDown, Wallet } from 'lucide-react';
+import { useTenant } from '../../data/TenantProvider';
+import { Badge, Button, Card, CardHeader, CountUp, DemoBadge, Kpi, Notice, PageHeader, Section } from '../../components/ui';
+import { BarChart, HBar } from '../../charts/charts';
+import { AiReady, AxLink, DemoNote, Status, useAxHref, useNames } from '../common';
+import { coachCandidates, missionsForRole } from '@/domain/coach';
+import { lateRisks, buildSchedule } from '@/domain/engines/scheduling';
+import { reorderSuggestions, agedStock, monthlyVolumes, stockPositions, averageDailyUsage } from '@/domain/engines/inventory';
+import { costOfPoorQuality, defectPareto } from '@/domain/engines/quality';
+import { customerInsights, monthlyRevenue } from '@/domain/engines/crm';
+import { productProfitability } from '@/domain/engines/variance';
+import { priceImpact } from '@/domain/engines/costing';
+import { addDays, toLocalDate, diffDays } from '@/domain/calendar';
+import { bpToPct, formatKRWCompact, formatKRW } from '@/domain/money';
+import { startTour } from '../../guide/Tour';
+import { ROLE_LABEL } from '@/domain/permissions';
+
+export function Dashboard() {
+  const { ds, now, profile, actor, can, member } = useTenant();
+  const href = useAxHref();
+  const router = useRouter();
+  const names = useNames();
+  const isA = profile.type === 'materials_rnd';
+  const today = toLocalDate(now);
+  const d = useMemo(() => {
+    const sched = buildSchedule(ds, now);
+    const risks = lateRisks(ds, now, sched);
+    const reorder = reorderSuggestions(ds, now);
+    const pos = stockPositions(ds, 'material');
+    const excess = Object.values(ds.materials)
+      .map((m) => {
+        const use = averageDailyUsage(ds, m.id, now);
+        const cover = use > 0 ? Math.floor(pos[m.id].available / use) : null;
+        return { m, cover };
+      })
+      .filter((x) => x.cover !== null && x.cover > 60 && x.m.category !== 'packaging')
+      .sort((a, b) => (b.cover ?? 0) - (a.cover ?? 0));
+    const aged = agedStock(ds, now);
+    const copq = costOfPoorQuality(ds, addDays(today, -29), today);
+    const pareto = defectPareto(ds, addDays(today, -29), today);
+    const cust = customerInsights(ds, now);
+    const rev = monthlyRevenue(ds, now, 6);
+    const prof = can('cost.read') ? productProfitability(ds) : [];
+    const impact = can('cost.read') ? priceImpact(ds, {}, monthlyVolumes(ds, now)) : [];
+    const recentChanges = Object.values(ds.priceChanges).filter((c) => diffDays(today, c.effectiveDate) <= 60).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
+    const missions = missionsForRole(coachCandidates(ds, now), actor.role, 3);
+    const thisMonth = rev[rev.length - 1];
+    const activeOrders = Object.values(ds.orders).filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped'].includes(o.status));
+    const waitingReq = Object.values(ds.requests).filter((r) => r.status === 'submitted').length;
+    const pendingQuotes = Object.values(ds.quotes).filter((q) => q.status === 'pending_approval').length;
+    const activeWo = Object.values(ds.workOrders).filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status));
+    const pendingIns = Object.values(ds.inspections).filter((i) => i.status === 'pending');
+    return { sched, risks, reorder, excess, aged, copq, pareto, cust, rev, prof, impact, recentChanges, missions, thisMonth, activeOrders, waitingReq, pendingQuotes, activeWo, pendingIns };
+  }, [ds, now, today, can, actor.role]);
+
+  const projects = Object.values(ds.projects);
+  const expReview = Object.values(ds.experiments).filter((e) => e.status === 'result_entered');
+  const critical = d.reorder.filter((r) => r.urgency === 'critical');
+  const priority = d.cust.filter((c) => c.status !== 'active' && c.status !== 'new').slice(0, 4);
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow={`${profile.companyName} · ${ROLE_LABEL[member.role]} ${member.name}`}
+        title={isA ? 'R&D·생산 통합 대시보드' : '대표 운영 대시보드'}
+        badge={<DemoBadge />}
+        desc={isA ? '연구과제·배합 원가·생산 LOT·품질·고객 요청을 하나의 데이터로 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 처리할 일과 돈이 새는 곳(마진·원가·재고·불량·납기)을 한 화면에서 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.'}
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={startTour} data-testid="start-tour">3단계 화면 안내</Button>
+            <Button size="sm" onClick={() => router.push(href('why'))} variant="subtle">왜 이 AX를 만들었나요?</Button>
+          </>
+        }
+      />
+
+      {/* Today */}
+      <Card className="mb-6 overflow-hidden" data-tour="coach-card">
+        <div className="flex flex-col gap-4 p-5 md:flex-row md:items-start">
+          <div className="flex shrink-0 items-center gap-3 md:w-56">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-g-ax/15"><Sparkles className="h-5 w-5 text-g-ax" /></span>
+            <div>
+              <div className="text-[1rem] font-bold">오늘의 AX</div>
+              <div className="text-[0.76rem] text-muted">실제 업무 기록 기반 · 최대 3개</div>
+            </div>
+          </div>
+          <ol className="grid flex-1 gap-3 md:grid-cols-3">
+            {d.missions.length === 0 && <li className="text-[0.86rem] text-muted">지금 이 역할로 우선 처리할 업무가 없습니다.</li>}
+            {d.missions.map((m, i) => (
+              <li key={m.key}>
+                <button onClick={() => router.push(href(m.route))} className="hover-lift press h-full w-full rounded-xl border border-line bg-canvas/60 p-3.5 text-left" data-testid={`mission-${i}`}>
+                  <div className="flex items-center gap-2 text-[0.72rem] font-bold text-g-ax">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-g-ax text-white">{i + 1}</span> {ROLE_LABEL[m.role]}
+                  </div>
+                  <div className="mt-1.5 text-[0.92rem] font-bold leading-snug">{m.title}</div>
+                  <p className="mt-1 line-clamp-2 text-[0.78rem] text-ink-2">{m.reason}</p>
+                  <div className="mt-2 text-[0.74rem] font-medium text-primary">기대효과: {m.expectedEffect}</div>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="flex items-center justify-between border-t border-line bg-canvas/50 px-5 py-2.5 text-[0.78rem]">
+          <span className="text-muted">추천 → 채택 → 실제 업무 기록 → 결과까지 추적합니다.</span>
+          <AxLink to="coach">전체 보기 <ArrowRight className="inline h-3.5 w-3.5" /></AxLink>
+        </div>
+      </Card>
+
+      {/* KPIs */}
+      <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        {can('quotes.read') && (
+          <Kpi label="이번 달 수주금액" value={<CountUp value={d.thisMonth.revenue} format={(v) => formatKRWCompact(v)} />} sub={`주문 ${d.thisMonth.orders}건 · 주문 기준`} icon={<Wallet className="h-4 w-4 text-g-growth" />} onClick={() => router.push(href('requests?tab=orders'))} testId="kpi-revenue" tone="primary" />
+        )}
+        <Kpi label="진행 중 주문" value={<CountUp value={d.activeOrders.length} />} sub={`작업지시 ${d.activeWo.length}건 진행`} icon={<Factory className="h-4 w-4 text-g-ops" />} onClick={() => router.push(href('planning'))} testId="kpi-active-orders" />
+        <Kpi label="납기 위험" value={<CountUp value={d.risks.length} format={(v) => `${Math.round(v)}건`} />} sub={d.risks[0] ? `최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음'} tone={d.risks.length ? 'danger' : 'success'} icon={<AlertTriangle className="h-4 w-4 text-danger" />} onClick={() => router.push(href('planning'))} testId="kpi-late" />
+        <Kpi label="원재료 부족" value={<CountUp value={critical.length} format={(v) => `${Math.round(v)}종`} />} sub={`발주 검토 ${d.reorder.length}종`} tone={critical.length ? 'warning' : 'success'} icon={<Boxes className="h-4 w-4 text-warning" />} onClick={() => router.push(href('inventory'))} testId="kpi-shortage" />
+        {can('cost.read') ? (
+          <Kpi label="불량·재작업 손실(30일)" value={<CountUp value={d.copq.total} format={(v) => formatKRWCompact(v)} />} sub={d.pareto[0] ? `주원인: ${d.pareto[0].cause}` : '기록 없음'} icon={<TrendingDown className="h-4 w-4 text-danger" />} onClick={() => router.push(href('quality'))} testId="kpi-copq" />
+        ) : (
+          <Kpi label="품질검사 대기" value={<CountUp value={d.pendingIns.length} format={(v) => `${Math.round(v)}건`} />} sub="검사 후 출하 가능" icon={<ShieldCheck className="h-4 w-4 text-g-ax" />} onClick={() => router.push(href('quality'))} testId="kpi-inspections" />
+        )}
+        {isA ? (
+          <Kpi label="검토 대기 실험" value={<CountUp value={expReview.length} format={(v) => `${Math.round(v)}건`} />} sub={`진행 과제 ${projects.filter((p) => ['intake', 'design', 'testing', 'approved'].includes(p.status)).length}건`} icon={<FlaskConical className="h-4 w-4 text-g-ax" />} onClick={() => router.push(href('experiments'))} testId="kpi-experiments" tone={expReview.length ? 'warning' : 'neutral'} />
+        ) : (
+          <Kpi label="견적 처리 대기" value={<CountUp value={d.waitingReq + d.pendingQuotes} format={(v) => `${Math.round(v)}건`} />} sub={`접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`} icon={<Inbox className="h-4 w-4 text-g-growth" />} onClick={() => router.push(href('requests'))} testId="kpi-quotes" tone={d.waitingReq ? 'warning' : 'neutral'} />
+        )}
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-3">
+        {/* Late risks */}
+        <Card className="xl:col-span-2">
+          <CardHeader title="납기 위험 주문" sub="공정 부하·원재료 부족을 반영한 예상 출하일 기준" action={<AxLink to="planning">생산계획</AxLink>} icon={<AlertTriangle className="h-5 w-5 text-danger" />} />
+          <div className="px-5 pb-5 pt-3">
+            {d.risks.length === 0 ? (
+              <p className="text-[0.86rem] text-muted">모든 진행 주문이 약속 납기 안에 출하될 것으로 계산됩니다.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {d.risks.slice(0, 5).map((r) => (
+                  <li key={r.orderId} className="row-hover flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <AxLink to={`orders/${r.orderId}`} className="font-bold">{ds.orders[r.orderId]?.code}</AxLink> <span className="text-[0.84rem] text-ink-2">{names.customer(r.customerId)}</span>
+                      <div className="text-[0.78rem] text-muted">{r.cause}</div>
+                    </div>
+                    <div className="num shrink-0 text-[0.84rem]">약속 {r.promisedDate} → 예상 {r.projectedShip ?? '미정'} <Badge tone="danger">+{r.lateDays}일</Badge></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Card>
+
+        {/* Revenue trend */}
+        {can('quotes.read') ? (
+          <Card>
+            <CardHeader title="월별 수주금액" sub="최근 6개월 · 주문 기준(시연 데이터)" icon={<LineChart className="h-5 w-5 text-g-growth" />} />
+            <div className="px-5 pb-5 pt-3">
+              <BarChart ariaLabel="월별 수주금액" data={d.rev.map((r, i) => ({ label: `${Number(r.month.slice(5))}월`, value: r.revenue, tone: i === d.rev.length - 1 ? 'accent' : 'primary' }))} format={(v) => `${(v / 1e8).toFixed(1)}억`} height={150} />
+            </div>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader title="오늘 진행 중 작업" sub="현장 작업지시" icon={<Factory className="h-5 w-5 text-g-ops" />} />
+            <ul className="divide-y divide-line px-5 pb-4 pt-2">
+              {d.activeWo.slice(0, 6).map((w) => (
+                <li key={w.id} className="flex items-center justify-between py-2 text-[0.86rem]">
+                  <AxLink to={`work-orders/${w.id}`}>{w.code}</AxLink>
+                  <span className="text-ink-2">{names.product(w.productId)}</span>
+                  <Status machine="workOrder" status={w.status} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {/* Low margin & price impact */}
+        {can('cost.read') && (
+          <Card>
+            <CardHeader title="이익률 낮은 제품" sub="수주 시점 예상원가 기준" action={<AxLink to="costs">원가·손익</AxLink>} />
+            <div className="px-5 pb-5 pt-3">
+              <HBar items={d.prof.slice(0, 4).map((p) => ({ label: names.product(p.productId), value: Math.max(0, p.marginBp ?? 0), tone: (p.marginBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'primary', right: bpToPct(p.marginBp) }))} max={5000} />
+              <DemoNote>최소 마진 기준 {bpToPct(ds.settings.minMarginBp, 0)} 미만은 빨간색으로 표시합니다.</DemoNote>
+            </div>
+          </Card>
+        )}
+        {can('cost.read') && (
+          <Card>
+            <CardHeader title="원재료 가격 상승 영향" sub="최근 60일 단가 변경 반영 · 월 영향액" action={<AiReady feature="원가 영향 브리핑" reads={['원재료 단가 변경 이력', '제품별 배합·구성표', '최근 출하량']} does="단가 변경이 어떤 제품 마진에 얼마나 영향을 주는지 자연어로 요약합니다." why="여러 제품·원료를 동시에 비교해야 해 놓치기 쉽습니다." />} />
+            <div className="px-5 pb-5 pt-3">
+              <ul className="mb-3 space-y-1 text-[0.82rem]">
+                {d.recentChanges.slice(0, 3).map((c) => (
+                  <li key={c.id} className="flex justify-between gap-2">
+                    <span className="text-ink-2">{names.material(c.materialId)} <span className="text-muted">({c.effectiveDate})</span></span>
+                    <span className="num font-medium">{c.previousPrice.toLocaleString('ko-KR')} → {c.newPrice.toLocaleString('ko-KR')}원 <Badge tone={c.newPrice > c.previousPrice ? 'warning' : 'success'}>{c.newPrice > c.previousPrice ? '+' : ''}{(((c.newPrice - c.previousPrice) / c.previousPrice) * 100).toFixed(1)}%</Badge></span>
+                  </li>
+                ))}
+              </ul>
+              <div className="text-[0.76rem] text-muted">현재 단가 기준 제품별 월 원가 영향(최근 3개월 평균 출하량)</div>
+              <ul className="mt-1 space-y-1 text-[0.82rem]">
+                {d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)).slice(0, 3).map((r) => (
+                  <li key={r.productId} className="flex justify-between gap-2">
+                    <span className="truncate">{r.productName}</span>
+                    <span className="num">정가 마진 {bpToPct(r.marginAfterBp)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Card>
+        )}
+
+        {/* Inventory */}
+        <Card>
+          <CardHeader title="재고 부족 · 과잉 · 장기재고" action={<AxLink to="inventory">원재료·재고</AxLink>} icon={<Boxes className="h-5 w-5 text-warning" />} />
+          <div className="space-y-3 px-5 pb-5 pt-3 text-[0.84rem]">
+            {critical.map((r) => (
+              <div key={r.materialId} className="flex items-center justify-between gap-2 rounded-xl bg-danger/5 px-3 py-2">
+                <span><b>{r.materialName}</b> <span className="text-muted">계획 수요 대비 부족</span></span>
+                <Badge tone="danger">발주 필요</Badge>
+              </div>
+            ))}
+            {d.excess.slice(0, 2).map((x) => (
+              <div key={x.m.id} className="flex items-center justify-between gap-2 rounded-xl bg-warning/5 px-3 py-2">
+                <span><b>{x.m.name}</b> <span className="text-muted">현재 사용량으로 {x.cover}일분</span></span>
+                <Badge tone="warning">과잉재고</Badge>
+              </div>
+            ))}
+            {d.aged.slice(0, 2).map((a) => (
+              <div key={a.lotNo} className="flex items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2">
+                <span><b>{a.name}</b> <span className="text-muted">LOT {a.lotNo} · {a.ageDays}일 경과</span></span>
+                <Badge tone={a.reason === 'aged' ? 'neutral' : 'warning'}>{a.reason === 'expired' ? '유효기간 경과' : a.reason === 'expiring' ? `유효 ${a.expiresInDays}일 남음` : '장기재고'}</Badge>
+              </div>
+            ))}
+            {!critical.length && !d.excess.length && !d.aged.length && <p className="text-muted">특이 재고가 없습니다.</p>}
+          </div>
+        </Card>
+
+        {/* Quality */}
+        <Card>
+          <CardHeader title="불량 및 재작업" sub="최근 30일 공정 실적·품질검사" action={<AxLink to="quality">품질</AxLink>} icon={<ShieldCheck className="h-5 w-5 text-g-ax" />} />
+          <div className="px-5 pb-5 pt-3">
+            {can('cost.read') && <div className="num mb-2 text-[1.4rem] font-bold">{formatKRW(d.copq.total)}</div>}
+            <HBar items={d.pareto.slice(0, 4).map((p) => ({ label: p.cause, value: p.qty, tone: 'warning', right: `${p.qty.toLocaleString('ko-KR')}개 · ${bpToPct(p.shareBp, 0)}` }))} />
+            {d.pendingIns.length > 0 && <Notice tone="warning" title={`품질검사 대기 ${d.pendingIns.length}건`}>검사가 끝나야 출하할 수 있습니다.</Notice>}
+          </div>
+        </Card>
+
+        {/* Customers */}
+        {can('quotes.read') && (
+          <Card>
+            <CardHeader title="우선관리 거래처" sub="주문 주기·미주문 기간 기반" action={<AxLink to="customers">거래처</AxLink>} />
+            <ul className="divide-y divide-line px-5 pb-4 pt-2">
+              {priority.length === 0 && <li className="py-2 text-[0.84rem] text-muted">특이 거래처가 없습니다.</li>}
+              {priority.map((c) => (
+                <li key={c.customerId} className="row-hover py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <AxLink to={`customers/${c.customerId}`} className="font-bold">{c.name}</AxLink>
+                    <Badge tone={c.status === 'dormant' ? 'neutral' : c.status === 'overdue' ? 'danger' : 'warning'}>{c.status === 'dormant' ? '장기 미주문' : c.status === 'overdue' ? '주문 예상일 경과' : '재주문 시점'}</Badge>
+                  </div>
+                  <p className="text-[0.78rem] text-muted">{c.reasons[0]}</p>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {/* R&D pipeline (TYPE A) */}
+        {isA && (
+          <Card className="xl:col-span-2">
+            <CardHeader title="신규 소재 사업화 진척" sub="개발 과제 단계별 현황 · 고객 요청과 연결" action={<AxLink to="rnd">연구개발 과제</AxLink>} icon={<FlaskConical className="h-5 w-5 text-g-ax" />} />
+            <div className="grid grid-cols-2 gap-3 px-5 pb-5 pt-3 md:grid-cols-5">
+              {(['intake', 'design', 'testing', 'approved', 'transferred'] as const).map((st) => (
+                <div key={st} className="rounded-xl bg-canvas p-3">
+                  <Status machine="project" status={st} />
+                  <div className="num mt-1.5 text-[1.5rem] font-bold">{projects.filter((p) => p.status === st).length}</div>
+                  <ul className="mt-1 space-y-0.5 text-[0.74rem] text-ink-2">
+                    {projects.filter((p) => p.status === st).slice(0, 2).map((p) => <li key={p.id} className="truncate"><AxLink to={`rnd/${p.id}`}>{p.title}</AxLink></li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+      </div>
+      <Section className="mt-8">
+        <DemoNote>모든 수치는 시연용 가상 데이터로 계산한 값이며 실제 기업의 실적이 아닙니다. 계산 방식은 각 화면의 “계산 근거”에서 확인할 수 있습니다.</DemoNote>
+      </Section>
+    </div>
+  );
+}

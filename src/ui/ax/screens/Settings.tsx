@@ -1,0 +1,275 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
+import { useCommand, useTenant } from '../../data/TenantProvider';
+import { usePrefs, type FontScale } from '../../prefs';
+import { THEMES } from '@/config/themes';
+import { Badge, Button, Card, CardHeader, DemoBadge, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Segmented, Select, Tabs, cx } from '../../components/ui';
+import { Modal, useToast } from '../../components/overlay';
+import { DataTable } from '../../components/table';
+import { CAPABILITIES, COMMAND_PERMISSIONS, ROLE_LABEL } from '@/domain/permissions';
+import type { AuditEntry, DataSet, ProcessStepConfig, Role } from '@/domain/types';
+import { formatDateTime } from '@/domain/calendar';
+import { startTour } from '../../guide/Tour';
+import { useAxHref } from '../common';
+
+type TabKey = 'display' | 'roles' | 'data' | 'process' | 'rules' | 'ai' | 'assets' | 'audit';
+const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
+const MATRIX_ROWS: { label: string; check: (r: Role) => 'Y' | 'P' | 'N' }[] = [
+  { label: '전체 매출·마진 보기', check: (r) => (CAPABILITIES[r].includes('margin.read') ? 'Y' : 'N') },
+  { label: '원가 보기', check: (r) => (CAPABILITIES[r].includes('cost.read') ? 'Y' : 'N') },
+  { label: '원재료 단가 보기', check: (r) => (CAPABILITIES[r].includes('materialPrice.read') ? 'Y' : 'N') },
+  { label: '배합비(구성표) 보기', check: (r) => (CAPABILITIES[r].includes('formulaLines.read') ? 'Y' : 'N') },
+  { label: '견적 승인(저마진)', check: (r) => (COMMAND_PERMISSIONS['quote.approve'].includes(r) ? 'Y' : 'N') },
+  { label: '견적 작성·발송', check: (r) => (COMMAND_PERMISSIONS['quote.send'].includes(r) ? 'Y' : 'N') },
+  { label: '공정 실적 입력', check: (r) => (COMMAND_PERMISSIONS['workOrder.recordStep'].includes(r) ? 'Y' : 'N') },
+  { label: '품질 판정', check: (r) => (COMMAND_PERMISSIONS['inspection.record'].includes(r) ? 'Y' : 'N') },
+  { label: '배합 승인', check: (r) => (COMMAND_PERMISSIONS['formulation.approve'].includes(r) ? 'P' : 'N') },
+  { label: '구매 발주', check: (r) => (COMMAND_PERMISSIONS['purchase.order'].includes(r) ? 'Y' : 'N') },
+  { label: '감사 이력', check: (r) => (CAPABILITIES[r].includes('audit.read') ? 'Y' : 'N') },
+  { label: '본인 거래처 요청·주문', check: (r) => (r === 'customer' ? 'P' : 'Y') },
+];
+
+function csvParse(text: string): Record<string, string>[] {
+  const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.trim());
+  if (lines.length < 2) return [];
+  const head = lines[0].split(',').map((h) => h.trim());
+  return lines.slice(1).map((l) => {
+    const cells = l.split(',');
+    return Object.fromEntries(head.map((h, i) => [h, (cells[i] ?? '').trim()]));
+  });
+}
+
+export function SettingsScreen() {
+  const { ds, profile, mode, canRun, can, staff, member, setMember, reset, rawForExport, replaceAll } = useTenant();
+  const prefs = usePrefs();
+  const sp = useSearchParams();
+  const router = useRouter();
+  const href = useAxHref();
+  const toast = useToast();
+  const { run, pending, error, clearError } = useCommand();
+  const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || 'display');
+  const [steps, setSteps] = useState<ProcessStepConfig[]>(ds.settings.processSteps);
+  const [rules, setRules] = useState({ minMarginBp: ds.settings.minMarginBp, targetMarginBp: ds.settings.targetMarginBp, requestSlaHours: ds.settings.requestSlaHours, quoteValidityDays: ds.settings.quoteValidityDays, agedStockDays: ds.settings.agedStockDays, dormantCustomerDays: ds.settings.dormantCustomerDays, reworkCostPerUnit: ds.settings.reworkCostPerUnit });
+  const [csv, setCsv] = useState<{ collection: 'customers' | 'materials'; rows: Record<string, string>[] } | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const backupRef = useRef<HTMLInputElement>(null);
+  const move = (i: number, d: -1 | 1) => setSteps((s) => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
+
+  function downloadBackup() {
+    const data = rawForExport();
+    const blob = new Blob([JSON.stringify({ format: 'gmx-backup', version: 1, exportedAt: new Date().toISOString(), data }, null, 0)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `gmx-${profile.slug}-demo-backup.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('백업 파일을 내려받았습니다.');
+  }
+  async function restoreBackup(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text()) as { format?: string; data?: DataSet };
+      if (parsed.format !== 'gmx-backup' || !parsed.data?.meta) throw new Error('백업 파일 형식이 아닙니다.');
+      replaceAll(parsed.data);
+      toast(`복원했습니다 (요청 ${Object.keys(parsed.data.requests).length}건 · 주문 ${Object.keys(parsed.data.orders).length}건).`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '복원에 실패했습니다.', 'danger');
+    }
+  }
+
+  return (
+    <div>
+      <PageHeader title="설정" desc="화면·권한·데이터·공정·운영 기준을 관리합니다. 보이는 모든 선택지는 실제로 동작합니다." />
+      <ErrorBox error={error} onDismiss={clearError} />
+      <Tabs
+        value={tab}
+        onChange={(v) => { setTab(v); router.replace(href(`settings?tab=${v}`)); }}
+        tabs={[
+          { value: 'display', label: '화면' },
+          { value: 'roles', label: '사용자·권한' },
+          { value: 'data', label: '데모·데이터' },
+          { value: 'process', label: '공정 설정' },
+          { value: 'rules', label: '운영 기준' },
+          { value: 'ai', label: 'AI 상태' },
+          { value: 'assets', label: '기술·사업화 자산' },
+          ...(can('audit.read') ? [{ value: 'audit' as TabKey, label: '감사 이력', count: ds.audit.length }] : []),
+        ]}
+      />
+      {tab === 'display' && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card className="p-5 lg:col-span-2">
+            <div className="mb-3 font-bold">테마 (7가지 공식 테마)</div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" role="radiogroup" aria-label="테마">
+              {THEMES.map((t) => (
+                <button key={t.id} role="radio" aria-checked={prefs.theme === t.id} onClick={() => prefs.set({ theme: t.id })} className={cx('hover-lift press rounded-2xl border p-3 text-left', prefs.theme === t.id ? 'border-primary ring-2 ring-primary/25' : 'border-line')} data-testid={`theme-${t.id}`}>
+                  <div className="flex overflow-hidden rounded-lg ring-1 ring-line">{t.swatch.map((c) => <span key={c} className="h-8 flex-1" style={{ background: c }} />)}</div>
+                  <div className="mt-2 text-[0.86rem] font-bold">{t.name}</div>
+                  <div className="text-[0.72rem] text-muted">Shell · Primary · Secondary · Accent · Highlight · Soft</div>
+                </button>
+              ))}
+            </div>
+          </Card>
+          <Card className="p-5">
+            <div className="mb-3 font-bold">글자 크기</div>
+            <Segmented<FontScale> testId="font-scale" value={prefs.font} onChange={(v) => prefs.set({ font: v })} options={[{ value: 'sm', label: '작게' }, { value: 'md', label: '기본' }, { value: 'lg', label: '크게' }]} />
+            <p className="mt-2 text-[0.78rem] text-muted">PC·모바일·미리보기 화면에 같이 적용됩니다.</p>
+          </Card>
+          <Card className="p-5">
+            <div className="mb-3 font-bold">모션</div>
+            <Segmented value={prefs.reducedMotion ? 'reduced' : 'full'} onChange={(v) => prefs.set({ reducedMotion: v === 'reduced' })} options={[{ value: 'full', label: '기본' }, { value: 'reduced', label: '모션 줄이기' }]} />
+            <p className="mt-2 text-[0.78rem] text-muted">장식 애니메이션을 줄이고 상태 변화 표시는 유지합니다.</p>
+            <Button className="mt-4" variant="secondary" size="sm" onClick={() => { router.push(href('')); setTimeout(startTour, 350); }}>튜토리얼 다시 보기</Button>
+          </Card>
+        </div>
+      )}
+      {tab === 'roles' && (
+        <div className="space-y-5">
+          {mode === 'DEMO' && (
+            <Card className="p-5">
+              <div className="flex flex-wrap items-end gap-3">
+                <Field label="시연 역할 전환" htmlFor="role"><Select id="role" value={member.id} onChange={(e) => setMember(e.target.value)} className="w-72">{staff.map((m) => <option key={m.id} value={m.id}>{ROLE_LABEL[m.role]} · {m.name} {m.canApprove && '(승인권자)'}</option>)}</Select></Field>
+                <p className="pb-3 text-[0.78rem] text-muted">시연용 역할 전환은 보안 기능이 아닙니다. 운영(LIVE)에서는 서버가 로그인 계정의 역할로만 권한을 판단하고, 원가·배합비 같은 민감 정보는 권한이 없으면 브라우저로 전송하지 않습니다.</p>
+              </div>
+            </Card>
+          )}
+          <Card>
+            <CardHeader title="역할별 권한표" sub="✓ 허용 · △ 부분(승인권자·본인 데이터만) · × 불가 — 서버 명령 권한과 같은 표에서 생성" />
+            <div className="overflow-x-auto px-5 pb-5 pt-3">
+              <table className="w-full min-w-[760px] text-[0.82rem]" data-testid="permission-matrix">
+                <thead><tr><th className="py-2 text-left text-muted">권한</th>{ROLES.map((r) => <th key={r} className="py-2 text-center text-[0.76rem] text-muted">{ROLE_LABEL[r]}</th>)}</tr></thead>
+                <tbody>
+                  {MATRIX_ROWS.map((row) => (
+                    <tr key={row.label} className="border-t border-line">
+                      <td className="py-2">{row.label}</td>
+                      {ROLES.map((r) => { const v = row.check(r); return <td key={r} className={cx('py-2 text-center font-bold', v === 'Y' ? 'text-success' : v === 'P' ? 'text-warning' : 'text-muted')} aria-label={v === 'Y' ? '허용' : v === 'P' ? '부분' : '불가'}>{v === 'Y' ? '✓' : v === 'P' ? '△' : '×'}</td>; })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+      {tab === 'data' && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card className="p-5">
+            <div className="mb-3 flex items-center gap-2 font-bold">데이터 상태 {mode === 'DEMO' && <DemoBadge />}</div>
+            <KeyValue items={[{ k: '운영 모드', v: mode === 'DEMO' ? 'DEMO (시연 — 브라우저 저장)' : 'LIVE (서버 DB)' }, { k: '데이터 출처', v: mode === 'DEMO' ? '가상 시연 데이터 + 시연 중 입력' : '운영 DB' }, { k: '마지막 업데이트', v: formatDateTime(ds.meta.lastUpdatedAt) }, { k: '데이터 버전', v: `${ds.meta.seedVersion} · rev ${ds.meta.revision}` }, { k: '격리 공간', v: ds.meta.tenantId }]} />
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} onClick={downloadBackup} data-testid="backup-download">백업 내려받기(JSON)</Button>
+              <Button size="sm" variant="secondary" icon={<Upload className="h-4 w-4" />} onClick={() => backupRef.current?.click()}>백업에서 복원</Button>
+              <input ref={backupRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && restoreBackup(e.target.files[0])} />
+              {mode === 'DEMO' && <Button size="sm" variant="danger" onClick={() => setConfirmReset(true)}>시연 데이터 초기화</Button>}
+            </div>
+          </Card>
+          <Card className="p-5">
+            <div className="mb-1 font-bold">CSV 가져오기 (데이터 이관)</div>
+            <p className="mb-3 text-[0.78rem] text-muted">미리보기 → 오류 확인 → 전체 저장(한 행이라도 오류면 아무것도 저장하지 않음).</p>
+            <div className="flex flex-wrap gap-2">
+              <Select className="w-44" defaultValue="customers" id="csvcol" aria-label="가져올 데이터">
+                <option value="customers">거래처</option>
+                <option value="materials">원재료</option>
+              </Select>
+              <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>CSV 파일 선택</Button>
+              <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const col = (document.getElementById('csvcol') as HTMLSelectElement).value as 'customers' | 'materials'; setCsv({ collection: col, rows: csvParse(await f.text()) }); e.target.value = ''; }} />
+              <Button size="sm" variant="ghost" onClick={() => setCsv({ collection: 'customers', rows: csvParse('name,segment,region,grade,contactName,paymentTermsDays\n샘플거래처A(가상),건설자재 유통,경기,B,구매담당,30\n샘플거래처B(가상),인테리어 시공,서울,C,현장소장,45') })}>샘플로 미리보기</Button>
+            </div>
+            <div className="mt-3 rounded-xl bg-canvas p-3 text-[0.74rem] text-ink-2">
+              <div><b>거래처 필드</b> name*, segment, region, grade(A/B/C), contactName, contactPhone, paymentTermsDays</div>
+              <div><b>원재료 필드</b> code*, name*, unit(kg/ea), price*, safetyStock, leadTimeDays, orderMultiple, supplier</div>
+            </div>
+          </Card>
+        </div>
+      )}
+      {tab === 'process' && (
+        <Card className="p-5">
+          <div className="mb-1 font-bold">제조 공정 (다른 업종에 맞게 이름·순서·능력·비용 변경)</div>
+          <p className="mb-4 text-[0.8rem] text-muted">작업 공정 순서: 자재 투입(계량) → 가공(1개 이상) → 품질검사(1개) → 포장. 진행 중인 작업지시가 있으면 순서·구성 변경은 막히고 이름·능력·비용만 바꿀 수 있습니다.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-[0.84rem]" data-testid="process-editor">
+              <thead className="text-left text-[0.74rem] text-muted"><tr><th className="py-1">순서</th><th>공정 이름</th><th>유형</th><th className="text-right">일 처리능력</th><th className="text-right">단위 가공비</th><th className="text-right">셋업비</th><th className="text-center">사용</th></tr></thead>
+              <tbody>
+                {steps.map((s, i) => (
+                  <tr key={s.id} className="border-t border-line">
+                    <td className="py-2"><div className="flex gap-1"><button aria-label="위로" onClick={() => move(i, -1)} className="press rounded p-1 hover:bg-canvas"><ArrowUp className="h-4 w-4" /></button><button aria-label="아래로" onClick={() => move(i, 1)} className="press rounded p-1 hover:bg-canvas"><ArrowDown className="h-4 w-4" /></button></div></td>
+                    <td><Input aria-label="공정 이름" className="h-10 w-40" value={s.name} onChange={(e) => setSteps((x) => x.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} /></td>
+                    <td><Badge>{{ receiving: '입고', material_issue: '자재 투입', process: '가공', inspection: '검사', packing: '포장', shipping: '출하' }[s.kind]}</Badge></td>
+                    <td className="text-right"><Input aria-label="일 처리능력" className="ml-auto h-10 w-28 num text-right" inputMode="numeric" value={s.capacityPerDay} onChange={(e) => setSteps((x) => x.map((y, j) => (j === i ? { ...y, capacityPerDay: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : y)))} /></td>
+                    <td className="text-right"><Input aria-label="단위 가공비" className="ml-auto h-10 w-24 num text-right" inputMode="numeric" value={s.costPerUnit} onChange={(e) => setSteps((x) => x.map((y, j) => (j === i ? { ...y, costPerUnit: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : y)))} /></td>
+                    <td className="text-right"><Input aria-label="셋업비" className="ml-auto h-10 w-28 num text-right" inputMode="numeric" value={s.setupCost} onChange={(e) => setSteps((x) => x.map((y, j) => (j === i ? { ...y, setupCost: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : y)))} /></td>
+                    <td className="text-center"><input type="checkbox" aria-label="사용" checked={s.enabled} onChange={(e) => setSteps((x) => x.map((y, j) => (j === i ? { ...y, enabled: e.target.checked } : y)))} className="h-5 w-5" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {canRun('settings.updateProcessSteps') ? (
+            <div className="mt-4 flex gap-2">
+              <Button loading={pending} onClick={() => run('settings.updateProcessSteps', { steps }).then((r) => r.ok && toast('공정 설정을 저장했습니다. 원가·일정 계산에 즉시 반영됩니다.'))} data-testid="process-save">저장</Button>
+              <Button variant="secondary" onClick={() => setSteps(ds.settings.processSteps)}>되돌리기</Button>
+            </div>
+          ) : <p className="mt-3 text-[0.8rem] text-muted">대표·관리자만 저장할 수 있습니다.</p>}
+        </Card>
+      )}
+      {tab === 'rules' && (
+        <Card className="p-5">
+          <div className="grid gap-4 md:grid-cols-3">
+            {([['minMarginBp', '최소 마진(bp, 100=1%)'], ['targetMarginBp', '목표 마진(bp)'], ['requestSlaHours', '고객 요청 응답 기준(시간)'], ['quoteValidityDays', '견적 유효기간(일)'], ['agedStockDays', '장기재고 기준(일)'], ['dormantCustomerDays', '장기 미주문 기준(일)'], ['reworkCostPerUnit', '재작업 단가(원/개)']] as const).map(([k, l]) => (
+              <Field key={k} label={l} htmlFor={`r-${k}`}><Input id={`r-${k}`} inputMode="numeric" className="num" value={rules[k]} onChange={(e) => setRules((s) => ({ ...s, [k]: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 }))} /></Field>
+            ))}
+          </div>
+          {canRun('settings.update') && <Button className="mt-4" loading={pending} onClick={() => run('settings.update', { patch: rules }).then((r) => r.ok && toast('운영 기준을 저장했습니다.'))} data-testid="rules-save">저장</Button>}
+        </Card>
+      )}
+      {tab === 'ai' && (
+        <Card className="p-5">
+          <Notice tone="info" title="외부 AI API: 연결되지 않음 (AI READY)">현재 모든 판단은 규칙·최적화·통계 계산으로 이뤄지며, 입력값과 계산 근거를 화면에 표시합니다. 외부 AI를 연결하면 서버에서만 호출하고, 키·비용·시간 제한과 실패 시 규칙 기반 결과로 대체하는 구조를 사용합니다.</Notice>
+          <ul className="mt-4 list-disc space-y-1 pl-5 text-[0.86rem] text-ink-2">
+            <li>견적 브리핑 문장 생성 — 계산된 원가·납기 근거를 고객 안내 문구로 요약</li>
+            <li>원가 영향 브리핑 — 단가 변경이 제품 마진에 주는 영향을 자연어로 요약</li>
+            {profile.type === 'materials_rnd' && <li>배합 후보 설명 — 후보별 장단점과 시험 우선순위를 연구원 메모로 정리(물성 예측 없음)</li>}
+          </ul>
+          <p className="mt-3 text-[0.78rem] text-muted">AI가 금전·계약·생산·안전에 관한 결정을 스스로 실행하지 않으며, 모든 실행은 담당자 승인 후 명령으로 기록됩니다.</p>
+        </Card>
+      )}
+      {tab === 'assets' && (
+        <Card className="p-5">
+          <KeyValue items={[{ k: '특허', v: profile.type === 'materials_rnd' ? '확인 필요 — 실제 출원·등록 자료 확인 후 등록' : '해당없음' }, { k: '벤처기업확인', v: '확인 필요' }, { k: '연구개발전담부서/기업부설연구소', v: profile.type === 'materials_rnd' ? '확인 필요' : '해당없음' }, { k: '인증(ISO 등)', v: '확인 필요' }]} />
+          <p className="mt-3 text-[0.8rem] text-muted">시연 샘플에서는 실제 기업의 기술자산을 임의로 표시하지 않습니다. 실제 도입 시 승인된 자료만 등록합니다.</p>
+        </Card>
+      )}
+      {tab === 'audit' && (
+        <DataTable<AuditEntry>
+          testId="audit-table"
+          rows={[...ds.audit].reverse()}
+          rowKey={(a) => a.id}
+          search={(a) => `${a.summary} ${a.commandType} ${a.entityType}`}
+          columns={[
+            { key: 't', header: '시각', primary: true, cell: (a) => formatDateTime(a.at) },
+            { key: 'w', header: '처리자', cell: (a) => `${ROLE_LABEL[a.actorRole]} · ${ds.members[a.actorId]?.name ?? a.actorId}` },
+            { key: 'c', header: '명령', cell: (a) => a.commandType },
+            { key: 's', header: '내용', cell: (a) => `${a.summary} (${a.entityType})` },
+          ]}
+          empty={{ title: '아직 감사 이력이 없습니다', desc: '시연 중 처리한 모든 변경이 누가·언제·무엇을 바꿨는지와 함께 기록됩니다.' }}
+        />
+      )}
+      <Modal open={!!csv} onClose={() => setCsv(null)} title="가져오기 미리보기" size="lg" footer={<><Button variant="secondary" onClick={() => setCsv(null)}>취소</Button><Button loading={pending} disabled={!csv?.rows.length || !canRun('import.records')} onClick={async () => { if (!csv) return; const r = await run<{ imported: number }>('import.records', { collection: csv.collection, rows: csv.rows }); if (r.ok) { setCsv(null); toast(`${r.result.imported}건을 가져왔습니다.`); } }} data-testid="import-save">전체 저장</Button></>}>
+        {csv && (
+          <div>
+            <p className="mb-2 text-[0.84rem]">{csv.rows.length}행 · 대상 {csv.collection === 'customers' ? '거래처' : '원재료'}</p>
+            <div className="max-h-72 overflow-auto rounded-xl border border-line">
+              <table className="w-full text-[0.78rem]"><thead className="bg-canvas"><tr>{Object.keys(csv.rows[0] ?? {}).map((h) => <th key={h} className="px-2 py-1 text-left">{h}</th>)}</tr></thead><tbody>{csv.rows.map((r, i) => <tr key={i} className="border-t border-line">{Object.values(r).map((v, j) => <td key={j} className="px-2 py-1">{v}</td>)}</tr>)}</tbody></table>
+            </div>
+            {error && <p className="mt-2 text-[0.8rem] text-danger">{error.message}</p>}
+          </div>
+        )}
+      </Modal>
+      <Modal open={confirmReset} onClose={() => setConfirmReset(false)} title="시연 데이터 초기화" size="sm" footer={<><Button variant="secondary" onClick={() => setConfirmReset(false)}>취소</Button><Button variant="danger" onClick={() => { reset(); setConfirmReset(false); toast('시연 데이터를 초기화했습니다.'); }}>초기화</Button></>}>
+        <Notice tone="warning" title={`${profile.companyName} 시연 데이터만 초기화됩니다`}>다른 기업 유형의 데이터는 영향을 받지 않습니다.</Notice>
+      </Modal>
+    </div>
+  );
+}

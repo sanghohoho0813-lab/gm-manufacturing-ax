@@ -1,0 +1,176 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowRight, CheckCircle2, Clock, RefreshCw, Sparkles } from 'lucide-react';
+import { useCommand, useTenant } from '../../data/TenantProvider';
+import { Badge, Button, Card, ErrorBox, Field, Notice, PageHeader, Section, Segmented, Textarea } from '../../components/ui';
+import { Modal, useToast } from '../../components/overlay';
+import { coachCandidates, coachReview, missionsForRole, progressOf } from '@/domain/coach';
+import { ROLE_LABEL } from '@/domain/permissions';
+import { Explain, Status, useAxHref } from '../common';
+import type { Recommendation } from '@/domain/types';
+import { formatDateTime } from '@/domain/calendar';
+
+const METHOD = { RULE: 'RULE', OPTIMIZATION: 'OPTIMIZATION', STATISTICAL: 'STATISTICAL' } as const;
+
+export function CoachScreen() {
+  const { ds, now, actor, canRun } = useTenant();
+  const href = useAxHref();
+  const router = useRouter();
+  const toast = useToast();
+  const { run, pending, error, clearError } = useCommand();
+  const [scope, setScope] = useState<'mine' | 'all'>('mine');
+  const [dismiss, setDismiss] = useState<Recommendation | null>(null);
+  const [reason, setReason] = useState('');
+  const candidates = useMemo(() => coachCandidates(ds, now), [ds, now]);
+  const mine = useMemo(() => missionsForRole(candidates, actor.role, 3), [candidates, actor.role]);
+  const recs = useMemo(() => Object.values(ds.recommendations).sort((a, b) => b.exposedAt.localeCompare(a.exposedAt)), [ds.recommendations]);
+  const byKey = useMemo(() => new Map(recs.map((r) => [r.key, r])), [recs]);
+  const autoRefreshed = useRef(false);
+  // persist today's candidates once per visit so exposure → adoption → execution can be tracked
+  useEffect(() => {
+    if (autoRefreshed.current || !canRun('recommendation.refresh')) return;
+    const missing = candidates.some((c) => !byKey.has(c.key));
+    const progressable = recs.some((r) => (r.status === 'adopted' || r.status === 'executed') && (progressOf(ds, r).executed || progressOf(ds, r).resultReady));
+    if (missing || progressable) {
+      autoRefreshed.current = true;
+      void run('recommendation.refresh', { at: now.slice(0, 16) });
+    }
+  }, [candidates, byKey, recs, ds, run, now, canRun]);
+  const review7 = coachReview(ds, now, 7);
+  const review14 = coachReview(ds, now, 14);
+  const list = scope === 'mine' ? mine : candidates;
+
+  async function adopt(r: Recommendation) {
+    const res = await run<{ actionRef: { type: string; id: string } | null }>('recommendation.adopt', { recommendationId: r.id }, { expectedVersions: { [r.id]: r.version } });
+    if (res.ok) {
+      toast('추천을 채택했습니다. 실제 업무 기록이 생기면 실행으로 확인됩니다.');
+      if (res.result.actionRef?.type === 'purchaseOrder') router.push(href('inventory?tab=purchase'));
+      else router.push(href(r.route));
+    }
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="오늘의 AX"
+        desc="실제 업무 기록을 보고 오늘 해야 할 핵심 업무를 최대 3개까지 추천합니다. 버튼만 눌러서는 완료되지 않고, 발주·입고·검사·출하 같은 실제 기록이 생겨야 ‘실행됨’으로 바뀝니다."
+        actions={
+          <Button variant="secondary" size="sm" icon={<RefreshCw className="h-4 w-4" />} loading={pending} onClick={() => run('recommendation.refresh', { at: new Date().toISOString().slice(0, 19) }).then((r) => r.ok && toast(`추천 갱신: 신규 ${(r.result as { created: number }).created}건 · 진행 확인 ${(r.result as { advanced: number }).advanced}건`))} data-testid="coach-refresh">
+            지금 다시 계산
+          </Button>
+        }
+      />
+      <ErrorBox error={error} onDismiss={clearError} />
+      <div className="mb-4 flex items-center justify-between">
+        <Segmented value={scope} onChange={setScope} options={[{ value: 'mine', label: `내 역할(${ROLE_LABEL[actor.role]}) 3개` }, { value: 'all', label: `전체 후보 ${candidates.length}개` }]} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3" data-testid="coach-missions">
+        {list.length === 0 && <Notice tone="success" title="지금 이 역할로 우선 처리할 업무가 없습니다." />}
+        {list.map((c, i) => {
+          const rec = byKey.get(c.key);
+          return (
+            <Card key={c.key} className="flex flex-col p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-bold text-g-ax"><Sparkles className="h-4 w-4" /> {scope === 'mine' ? `오늘 ${i + 1}순위` : `우선순위 ${c.priority}`}</span>
+                {rec ? <Status machine="recommendation" status={rec.status} /> : <Badge>계산됨</Badge>}
+              </div>
+              <h3 className="mt-2 text-[1.05rem] font-bold leading-snug">{c.title}</h3>
+              <p className="mt-1 text-[0.84rem] text-ink-2">{c.reason}</p>
+              <div className="mt-2 rounded-xl bg-g-ax/10 px-3 py-2 text-[0.8rem] text-ink"><b>기대효과</b> {c.expectedEffect}</div>
+              <div className="mt-2 text-[0.76rem] text-muted">담당 역할: {ROLE_LABEL[c.role]}</div>
+              <div className="mt-3">
+                <Explain method={METHOD[c.method]} inputs={c.inputs as Record<string, string | number>} reasons={['추천 → 사용 데이터 → 핵심 근거 → 다음 행동 순서로 판단합니다.', '사람이 채택해야 실행되며, 중요한 금전·생산 결정은 자동 실행하지 않습니다.']} />
+              </div>
+              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                <Button size="sm" variant="secondary" onClick={() => router.push(href(c.route))}>바로 이동 <ArrowRight className="h-4 w-4" /></Button>
+                {rec && (rec.status === 'exposed' || rec.status === 'deferred') && canRun('recommendation.adopt') && (
+                  <>
+                    <Button size="sm" onClick={() => adopt(rec)} data-testid={`adopt-${c.type}`}>채택</Button>
+                    <Button size="sm" variant="ghost" onClick={() => run('recommendation.defer', { recommendationId: rec.id })}>보류</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setDismiss(rec); setReason(''); }}>무시</Button>
+                  </>
+                )}
+              </div>
+              {rec && (rec.status === 'adopted' || rec.status === 'executed' || rec.status === 'result_recorded') && (
+                <p className="mt-2 flex items-start gap-1.5 text-[0.76rem] text-ink-2"><Clock className="mt-0.5 h-3.5 w-3.5" /> {progressOf(ds, rec).evidence}</p>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      <Section className="mt-8" title="추천 실행 추적" desc="노출 → 채택 → 실제 실행 → 결과 확인을 같은 추천 ID로 연결합니다.">
+        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[review7, review14].map((r) => (
+            <Card key={r.windowDays} className="col-span-2 p-4">
+              <div className="text-[0.82rem] font-bold">최근 {r.windowDays}일</div>
+              <div className="mt-2 grid grid-cols-5 gap-2 text-center">
+                {[
+                  ['노출', r.exposed],
+                  ['채택', r.adopted],
+                  ['실행', r.executed],
+                  ['결과', r.results],
+                  ['무시', r.dismissed],
+                ].map(([k, v]) => (
+                  <div key={k as string} className="rounded-lg bg-canvas py-2">
+                    <div className="num text-[1.2rem] font-bold">{v}</div>
+                    <div className="text-[0.7rem] text-muted">{k}</div>
+                  </div>
+                ))}
+              </div>
+              {r.openReasons.length > 0 && <ul className="mt-2 list-disc pl-5 text-[0.74rem] text-muted">{r.openReasons.map((x) => <li key={x}>{x}</li>)}</ul>}
+            </Card>
+          ))}
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-line bg-raised">
+          <ul className="divide-y divide-line">
+            {recs.length === 0 && <li className="p-4 text-[0.84rem] text-muted">아직 기록된 추천이 없습니다.</li>}
+            {recs.slice(0, 20).map((r) => (
+              <li key={r.id} className="row-hover flex flex-col gap-1 px-4 py-3 md:flex-row md:items-center md:justify-between">
+                <div className="min-w-0">
+                  <div className="text-[0.88rem] font-medium">{r.title}</div>
+                  <div className="text-[0.74rem] text-muted">노출 {formatDateTime(r.exposedAt)} {r.adoptedAt && `· 채택 ${formatDateTime(r.adoptedAt)}`} {r.executedAt && `· 실행 확인 ${formatDateTime(r.executedAt)}`} {r.resultNote && `· ${r.resultNote}`}</div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {r.status === 'result_recorded' && <CheckCircle2 className="h-4 w-4 text-success" />}
+                  <Status machine="recommendation" status={r.status} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Section>
+
+      <Modal
+        open={!!dismiss}
+        onClose={() => setDismiss(null)}
+        title="추천 무시 사유"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDismiss(null)}>취소</Button>
+            <Button
+              disabled={reason.trim().length < 2}
+              onClick={async () => {
+                if (!dismiss) return;
+                const r = await run('recommendation.dismiss', { recommendationId: dismiss.id, reason });
+                if (r.ok) {
+                  setDismiss(null);
+                  toast('사유와 함께 기록했습니다.');
+                }
+              }}
+            >
+              기록
+            </Button>
+          </>
+        }
+      >
+        <Field label="왜 이 추천을 따르지 않나요?" hint="사유는 추천 품질 개선과 실증 평가에 사용됩니다." required>
+          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예: 다음 주 대량 입고 예정" />
+        </Field>
+      </Modal>
+    </div>
+  );
+}

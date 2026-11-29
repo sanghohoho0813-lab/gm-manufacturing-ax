@@ -5,7 +5,6 @@ import { coachCandidates, progressOf } from '@/domain/coach';
 import { reorderSuggestions } from '@/domain/engines/inventory';
 import { computeKpi, KPI_CONTRACTS } from '@/domain/kpi';
 import { EXECUTABLE_KINDS } from '@/domain/engines/scheduling';
-import type { Tx } from '../tx';
 import { arr, int, num, obj, oneOf, str } from '../validate';
 import type { Handler } from './sales';
 

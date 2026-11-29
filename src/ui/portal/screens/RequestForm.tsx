@@ -1,0 +1,173 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { CheckCircle2, Paperclip, Plus, Trash2 } from 'lucide-react';
+import { useCommand, useTenant } from '../../data/TenantProvider';
+import { Button, Card, ErrorBox, Field, Input, Notice, Select, Textarea, cx } from '../../components/ui';
+import { Modal } from '../../components/overlay';
+import { useDraft } from '../../hooks/useDraft';
+import { usePortalHref } from '../PortalShell';
+import { PROPERTY_KEYS, PROPERTY_META } from '@/domain/engines/formulation';
+import { addWorkDays, toLocalDate } from '@/domain/calendar';
+import type { PropertyKey, PropertyRange, FileRef } from '@/domain/types';
+
+type ReqType = 'quote' | 'sample' | 'inquiry' | 'development';
+const TITLE: Record<ReqType, [string, string]> = {
+  quote: ['견적 요청', '제품과 수량, 희망 납기를 알려주시면 원가·생산 일정을 확인해 견적을 보내드립니다.'],
+  sample: ['샘플 요청', '평가용 샘플을 요청하세요. 준비·발송 상태를 이 화면에서 확인할 수 있습니다.'],
+  inquiry: ['기술상담·문의', '사용 방법, 사양, 거래 조건 등 궁금한 점을 남겨주세요.'],
+  development: ['맞춤 소재 개발 요청', '용도와 목표 물성을 알려주시면 연구원이 기존 승인 배합과 대체 원료 후보를 검토합니다.'],
+};
+
+interface DraftState {
+  lines: { productId: string; qty: number }[];
+  due: string;
+  message: string;
+  application: string;
+  targets: Partial<Record<PropertyKey, PropertyRange>>;
+  targetPrice: string;
+  volume: string;
+  excludeTin: boolean;
+  attachments: FileRef[];
+}
+
+export function RequestForm({ type }: { type: ReqType }) {
+  const { ds, now, profile, member } = useTenant();
+  const href = usePortalHref();
+  const sp = useSearchParams();
+  const { run, pending, error, clearError } = useCommand();
+  const products = Object.values(ds.products).filter((p) => p.status === 'active');
+  const minDue = addWorkDays(toLocalDate(now), 3, ds.settings.workDays);
+  const draft = useDraft<DraftState>(`portal:${profile.slug}:${member.id}:${type}`, { lines: type === 'inquiry' || type === 'development' ? [] : [{ productId: sp.get('product') ?? products[0]?.id ?? '', qty: type === 'sample' ? 5 : products[0]?.minOrderQty ?? 1000 }], due: addWorkDays(toLocalDate(now), 10, ds.settings.workDays), message: '', application: '전자부품', targets: {}, targetPrice: '', volume: '', excludeTin: false, attachments: [] });
+  const v = draft.value;
+  const [done, setDone] = useState<{ id: string; code: string } | null>(null);
+  const [dup, setDup] = useState(false);
+  useEffect(() => {
+    if (type !== 'development') return;
+    try {
+      const raw = window.sessionStorage.getItem('gmx:finder:req');
+      if (raw) {
+        const f = JSON.parse(raw) as { application: string; targets: Partial<Record<PropertyKey, PropertyRange>> };
+        draft.set((s) => ({ ...s, application: f.application, targets: f.targets }));
+        window.sessionStorage.removeItem('gmx:finder:req');
+      }
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type]);
+  useEffect(() => {
+    const pid = sp.get('product');
+    if (pid && (type === 'quote' || type === 'sample') && ds.products[pid] && !v.lines.some((l) => l.productId === pid)) draft.set((s) => ({ ...s, lines: [{ productId: pid, qty: type === 'sample' ? 5 : ds.products[pid].minOrderQty }] }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp]);
+
+  const payload = (confirmDuplicate = false) => ({
+    type,
+    lines: v.lines.filter((l) => l.productId && l.qty > 0),
+    requestedDueDate: type === 'inquiry' ? null : v.due || null,
+    message: v.message,
+    attachments: v.attachments,
+    confirmDuplicate,
+    ...(type === 'development' ? { requirement: { application: v.application, targets: v.targets, targetPricePerKg: v.targetPrice ? Number(v.targetPrice) : null, annualVolumeKg: v.volume ? Number(v.volume) : null, excludedTags: v.excludeTin ? ['tin'] : [] } } : {}),
+  });
+  async function submit(confirmDuplicate = false) {
+    const r = await run<{ requestId: string; code: string }>('request.submit', payload(confirmDuplicate));
+    if (r.ok) {
+      draft.clear();
+      setDup(false);
+      setDone({ id: r.result.requestId, code: r.result.code });
+    } else if (r.error.code === 'DUPLICATE_SUSPECTED') setDup(true);
+  }
+  if (done) {
+    return (
+      <Card className="mx-auto max-w-xl p-8 text-center" data-testid="request-done">
+        <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
+        <h1 className="mt-3 text-[1.4rem] font-bold">{TITLE[type][0]}이 접수되었습니다</h1>
+        <p className="mt-1 text-[0.9rem] text-ink-2">접수번호 <b className="num">{done.code}</b> · 담당자 업무함에 바로 등록되었습니다. 응답 기준 {ds.settings.requestSlaHours}시간 이내.</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Link href={href(`requests/${done.id}`)} className="press inline-flex h-11 items-center rounded-xl bg-primary px-4 font-bold text-on-primary" data-testid="request-done-status">진행 상태 보기</Link>
+          <Link href={href('')} className="press inline-flex h-11 items-center rounded-xl border border-line px-4">홈으로</Link>
+        </div>
+      </Card>
+    );
+  }
+  const invalidLines = (type === 'quote' || type === 'sample') && (!v.lines.length || v.lines.some((l) => !l.productId || l.qty <= 0));
+  const invalidDev = type === 'development' && Object.keys(v.targets).length === 0;
+  const invalidInquiry = type === 'inquiry' && v.message.trim().length < 2;
+  return (
+    <div className="mx-auto max-w-3xl">
+      <h1 className="text-[1.6rem] font-bold">{TITLE[type][0]}</h1>
+      <p className="mt-1 text-[0.9rem] text-ink-2">{TITLE[type][1]}</p>
+      {draft.restored && <p className="mt-3 rounded-xl bg-info/5 px-3 py-2 text-[0.8rem] text-info">작성 중이던 내용을 불러왔습니다. (브라우저에 임시 보관)</p>}
+      <div className="mt-4"><ErrorBox error={error && error.code !== 'DUPLICATE_SUSPECTED' ? error : null} onRetry={() => submit(false)} onDismiss={clearError} /></div>
+      <Card className="mt-4 space-y-5 p-5 md:p-6" data-testid={`request-form-${type}`}>
+        {(type === 'quote' || type === 'sample') && (
+          <div>
+            <div className="mb-2 text-[0.9rem] font-bold">1. 제품·수량</div>
+            <div className="space-y-2">
+              {v.lines.map((l, i) => (
+                <div key={i} className="grid grid-cols-[1fr_120px_44px] gap-2">
+                  <Select aria-label="제품" value={l.productId} onChange={(e) => draft.set((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, productId: e.target.value } : x)) }))} data-testid={`req-product-${i}`}>
+                    {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
+                  </Select>
+                  <Input aria-label="수량" inputMode="numeric" className="num" value={l.qty} onChange={(e) => draft.set((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)) }))} data-testid={`req-qty-${i}`} />
+                  <Button variant="ghost" aria-label="품목 삭제" onClick={() => draft.set((s) => ({ ...s, lines: s.lines.filter((_, j) => j !== i) }))} disabled={v.lines.length <= 1}><Trash2 className="h-4 w-4" /></Button>
+                </div>
+              ))}
+              {type === 'quote' && v.lines.length < 5 && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => draft.set((s) => ({ ...s, lines: [...s.lines, { productId: products.find((p) => !s.lines.some((x) => x.productId === p.id))?.id ?? '', qty: 1000 }] }))}>품목 추가</Button>}
+              {v.lines.some((l) => ds.products[l.productId] && type === 'quote' && l.qty < ds.products[l.productId].minOrderQty) && <p className="text-[0.78rem] text-warning">최소 주문 수량보다 적은 품목이 있습니다. 담당자가 조건을 안내해 드립니다.</p>}
+            </div>
+          </div>
+        )}
+        {type === 'development' && (
+          <div>
+            <div className="mb-2 text-[0.9rem] font-bold">1. 용도·목표 물성</div>
+            <Field label="용도" htmlFor="dev-app"><Select id="dev-app" value={v.application} onChange={(e) => draft.set((s) => ({ ...s, application: e.target.value }))}>{['건축', '자동차', '전자부품', '태양광', '산업용'].map((a) => <option key={a}>{a}</option>)}</Select></Field>
+            <div className="mt-3 space-y-2">
+              {PROPERTY_KEYS.map((k) => (
+                <div key={k} className="grid grid-cols-[1fr_90px_90px] items-center gap-2 text-[0.84rem]">
+                  <span>{PROPERTY_META[k].label} <span className="text-muted">{PROPERTY_META[k].unit}</span></span>
+                  <Input aria-label={`${PROPERTY_META[k].label} 이상`} className="h-10" inputMode="decimal" placeholder="이상" value={v.targets[k]?.min ?? ''} onChange={(e) => draft.set((s) => { const t = { ...s.targets, [k]: { ...s.targets[k], min: e.target.value === '' ? undefined : Number(e.target.value) } }; if (t[k]?.min === undefined && t[k]?.max === undefined) delete t[k]; return { ...s, targets: t }; })} data-testid={`dev-${k}-min`} />
+                  <Input aria-label={`${PROPERTY_META[k].label} 이하`} className="h-10" inputMode="decimal" placeholder="이하" value={v.targets[k]?.max ?? ''} onChange={(e) => draft.set((s) => { const t = { ...s.targets, [k]: { ...s.targets[k], max: e.target.value === '' ? undefined : Number(e.target.value) } }; if (t[k]?.min === undefined && t[k]?.max === undefined) delete t[k]; return { ...s, targets: t }; })} />
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="희망 단가(원/kg, 선택)"><Input inputMode="numeric" value={v.targetPrice} onChange={(e) => draft.set((s) => ({ ...s, targetPrice: e.target.value.replace(/[^0-9]/g, '') }))} /></Field>
+              <Field label="연간 예상 물량(kg, 선택)"><Input inputMode="numeric" value={v.volume} onChange={(e) => draft.set((s) => ({ ...s, volume: e.target.value.replace(/[^0-9]/g, '') }))} /></Field>
+            </div>
+            <label className="mt-3 inline-flex items-center gap-2 text-[0.86rem]"><input type="checkbox" className="h-5 w-5" checked={v.excludeTin} onChange={(e) => draft.set((s) => ({ ...s, excludeTin: e.target.checked }))} /> 주석(Sn) 촉매 사용 제외</label>
+          </div>
+        )}
+        {type !== 'inquiry' && (
+          <div>
+            <div className="mb-2 text-[0.9rem] font-bold">{type === 'development' ? '2' : '2'}. 희망 일정</div>
+            <Field label={type === 'development' ? '희망 개발 완료일' : '희망 납기'} htmlFor="due" hint={`가장 빠른 선택 가능일 ${minDue} (영업일 기준)`}>
+              <Input id="due" type="date" min={toLocalDate(now)} value={v.due} onChange={(e) => draft.set((s) => ({ ...s, due: e.target.value }))} data-testid="req-due" />
+            </Field>
+          </div>
+        )}
+        <div>
+          <div className="mb-2 text-[0.9rem] font-bold">{type === 'inquiry' ? '1' : '3'}. 요청 내용</div>
+          <Textarea value={v.message} onChange={(e) => draft.set((s) => ({ ...s, message: e.target.value }))} placeholder={type === 'inquiry' ? '문의 내용을 적어주세요' : '현장 조건, 포장, 배송지 등 (선택)'} aria-label="요청 내용" data-testid="req-message" />
+          <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-[0.82rem] text-primary">
+            <Paperclip className="h-4 w-4" /> 파일 첨부(도면·사양서)
+            <input type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20_000_000) return; draft.set((s) => ({ ...s, attachments: [...s.attachments, { fileId: `demo-${Date.now()}`, name: f.name, size: f.size, mime: f.type || 'application/octet-stream' }].slice(0, 5) })); e.target.value = ''; }} />
+          </label>
+          {v.attachments.length > 0 && <ul className="mt-1 text-[0.78rem] text-ink-2">{v.attachments.map((a) => <li key={a.fileId}>{a.name} ({Math.round(a.size / 1024)}KB) — 시연에서는 파일 이름·크기만 기록합니다</li>)}</ul>}
+        </div>
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
+          <Button variant="ghost" onClick={() => draft.clear()}>작성 내용 지우기</Button>
+          <Button size="lg" loading={pending} disabled={invalidLines || invalidDev || invalidInquiry} onClick={() => submit(false)} data-testid="req-submit">요청 보내기</Button>
+        </div>
+        {(invalidDev || invalidInquiry) && <p className={cx('text-right text-[0.78rem] text-muted')}>{invalidDev ? '목표 물성을 하나 이상 입력해 주세요.' : '문의 내용을 입력해 주세요.'}</p>}
+      </Card>
+      <Modal open={dup} onClose={() => setDup(false)} title="같은 요청이 방금 접수되었습니다" size="sm" footer={<><Button variant="secondary" onClick={() => setDup(false)}>보내지 않기</Button><Button onClick={() => submit(true)} data-testid="dup-confirm">그래도 다시 보내기</Button></>}>
+        <Notice tone="warning" title={error?.message ?? '중복 요청 확인'}>버튼을 두 번 누르셨다면 보내지 않으셔도 됩니다. 이미 접수된 요청은 ‘내 요청·주문’에서 확인할 수 있습니다.</Notice>
+      </Modal>
+    </div>
+  );
+}

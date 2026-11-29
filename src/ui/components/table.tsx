@@ -1,0 +1,156 @@
+'use client';
+
+import { useMemo, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Search } from 'lucide-react';
+import { cx, EmptyState, Input } from './ui';
+
+export interface Column<T> {
+  key: string;
+  header: ReactNode;
+  cell: (row: T) => ReactNode;
+  sort?: (row: T) => number | string;
+  align?: 'left' | 'right' | 'center';
+  className?: string;
+  /** Hide on mobile card layout */
+  hideOnMobile?: boolean;
+  /** Primary text on mobile card */
+  primary?: boolean;
+}
+
+/**
+ * Data table: sortable, searchable, row click → detail. On narrow screens it re-arranges into
+ * cards (same data, nothing removed).
+ */
+export function DataTable<T>({
+  rows,
+  columns,
+  rowKey,
+  onRowClick,
+  search,
+  empty,
+  testId,
+  dense,
+  initialSort,
+  toolbar,
+}: {
+  rows: T[];
+  columns: Column<T>[];
+  rowKey: (r: T) => string;
+  onRowClick?: (r: T) => void;
+  search?: (r: T) => string;
+  empty?: { title: string; desc?: string; action?: ReactNode };
+  testId?: string;
+  dense?: boolean;
+  initialSort?: { key: string; dir: 'asc' | 'desc' };
+  toolbar?: ReactNode;
+}) {
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
+  const filtered = useMemo(() => {
+    let r = rows;
+    if (q && search) {
+      const needle = q.toLowerCase();
+      r = r.filter((x) => search(x).toLowerCase().includes(needle));
+    }
+    if (sort) {
+      const col = columns.find((c) => c.key === sort.key);
+      if (col?.sort) {
+        const f = col.sort;
+        r = [...r].sort((a, b) => {
+          const va = f(a);
+          const vb = f(b);
+          const c = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'ko');
+          return sort.dir === 'asc' ? c : -c;
+        });
+      }
+    }
+    return r;
+  }, [rows, q, search, sort, columns]);
+
+  return (
+    <div data-testid={testId}>
+      {(search || toolbar) && (
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          {search && (
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" className="h-10 pl-9 text-[0.86rem]" aria-label="목록 검색" />
+            </div>
+          )}
+          {toolbar}
+        </div>
+      )}
+      {filtered.length === 0 ? (
+        <EmptyState title={empty?.title ?? '표시할 항목이 없습니다'} desc={empty?.desc} action={empty?.action} />
+      ) : (
+        <>
+          <div className="hidden overflow-hidden rounded-2xl border border-line bg-raised shadow-card md:block">
+            <div className="scrollbar-thin overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left">
+                <thead className="bg-canvas/80 text-[0.78rem] text-muted">
+                  <tr>
+                    {columns.map((c) => (
+                      <th key={c.key} className={cx('whitespace-nowrap px-4 py-3 font-medium', c.align === 'right' && 'text-right', c.align === 'center' && 'text-center')}>
+                        {c.sort ? (
+                          <button className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setSort((s) => (s?.key === c.key ? { key: c.key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' }))}>
+                            {c.header}
+                            {sort?.key === c.key && (sort.dir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+                          </button>
+                        ) : (
+                          c.header
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="text-[0.88rem]">
+                  {filtered.map((r) => (
+                    <tr
+                      key={rowKey(r)}
+                      onClick={onRowClick ? () => onRowClick(r) : undefined}
+                      onKeyDown={onRowClick ? (e) => e.key === 'Enter' && onRowClick(r) : undefined}
+                      tabIndex={onRowClick ? 0 : undefined}
+                      className={cx('row-hover border-t border-line/80', onRowClick && 'cursor-pointer')}
+                    >
+                      {columns.map((c) => (
+                        <td key={c.key} className={cx(dense ? 'px-4 py-2' : 'px-4 py-3', 'align-middle', c.align === 'right' && 'num text-right', c.align === 'center' && 'text-center', c.className)}>
+                          {c.cell(r)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2 md:hidden">
+            {filtered.map((r) => {
+              const primary = columns.find((c) => c.primary) ?? columns[0];
+              return (
+                <div
+                  key={rowKey(r)}
+                  onClick={onRowClick ? () => onRowClick(r) : undefined}
+                  role={onRowClick ? 'button' : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  className={cx('press rounded-2xl border border-line bg-raised p-4 shadow-card', onRowClick && 'active:bg-soft/50')}
+                >
+                  <div className="mb-2 text-[0.95rem] font-bold text-ink">{primary.cell(r)}</div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    {columns
+                      .filter((c) => c !== primary && !c.hideOnMobile)
+                      .map((c) => (
+                        <div key={c.key} className="min-w-0">
+                          <dt className="text-[0.72rem] text-muted">{c.header}</dt>
+                          <dd className="num truncate text-[0.84rem] text-ink">{c.cell(r)}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
