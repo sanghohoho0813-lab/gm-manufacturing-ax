@@ -73,7 +73,7 @@
 |---|---|---|
 | `pending` | 검사 대기 | `passed`, `failed`, `cancelled` |
 | `passed` | 합격 | — (종료 상태) |
-| `failed` | 불합격 | `dispositioned` |
+| `failed` | 불합격 | `dispositioned`, `cancelled` |
 | `dispositioned` | 처리 완료 | — (종료 상태) |
 | `cancelled` | 취소(작업지시 취소) | — (종료 상태) |
 

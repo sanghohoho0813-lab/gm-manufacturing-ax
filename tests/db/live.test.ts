@@ -90,6 +90,9 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     const body = { setupCode: SETUP_CODE, slug: 'sme-live', type: 'general_mfg', companyName: '테스트 실란트(주)', ownerName: '테스트 대표' };
     expect((await handleLive(deps, { method: 'POST', path: ['setup'], query: {}, authorization: null, clientKey: 's1', body })).status).toBe(401);
     expect((await owner.req('POST', 'setup', { ...body, setupCode: 'wrong-code-000000' })).status).toBe(403);
+    // no login → 401 for ANY code (the setup code cannot be probed anonymously)
+    expect((await handleLive(deps, { method: 'POST', path: ['setup'], query: {}, authorization: null, clientKey: 's9', body: { ...body, setupCode: SETUP_CODE } })).status).toBe(401);
+    expect((await handleLive(deps, { method: 'POST', path: ['restore'], query: {}, authorization: null, clientKey: 's10', body: { setupCode: 'guess-guess-guess', backup: {}, newSlug: 'x-co' } })).status).toBe(401);
     expect((await handleLive({ ...deps, setupCode: undefined }, { method: 'POST', path: ['setup'], query: {}, authorization: null, clientKey: 's2', body })).status).toBe(503);
     const expired = await tokenFor(owner.userId, { expiresIn: '-1m' });
     expect((await handleLive(deps, { method: 'POST', path: ['setup'], query: {}, authorization: `Bearer ${expired}`, clientKey: 's3', body })).status).toBe(401);
@@ -154,6 +157,8 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect((await owner.req('POST', 'members', { tenant: 'sme-live', userId: randomUUID(), role: 'owner', name: 'x' })).status).toBe(400);
     // customer member must be bound to an existing customer
     expect((await owner.req('POST', 'members', { tenant: 'sme-live', userId: randomUUID(), role: 'customer', customerId: 'nope', name: 'x' })).status).toBe(404);
+    // a TYPE B company has no researcher role (the production gate depends on it)
+    expect((await owner.req('POST', 'members', { tenant: 'sme-live', userId: randomUUID(), role: 'researcher', name: 'x' })).status).toBe(400);
     // stock in via purchase → receipt
     for (const [m, qty] of [[ids.rm1, 600_000], [ids.rm2, 700_000], [ids.pk, 3000]] as const) {
       const po = await owner.ok<{ purchaseOrderId: string }>('purchase.create', { materialId: m, qty });

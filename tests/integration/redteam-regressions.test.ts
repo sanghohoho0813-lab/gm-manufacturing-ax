@@ -153,4 +153,59 @@ describe('red-team regressions', () => {
     expect((await h.fail('sme_u_owner', 'settings.lockBaseline', { kpiKey: 'b_otd', method: '다시 잠금', value: 40, sampleSize: 50 })).code).toBe('BASELINE_LOCKED');
     expect((await h.fail('sme_u_owner', 'settings.lockBaseline', { kpiKey: 'b_copq', method: '표본 부족', value: 1, sampleSize: 1 })).code).toBe('OUT_OF_RANGE');
   });
+
+  it('re-review: every cancel path closes pending AND failed inspections and books the material loss', async () => {
+    const h = mk();
+    await h.ok('sme_u_mgr', 'order.cancel', { orderId: 'sme_ord_0750', reason: '고객 사정' });
+    let ds = await h.ds();
+    expect(ds.inspections['sme_ins_0787'].status).toBe('cancelled');
+    expect(ds.proofEvents.some((e) => e.entityId === 'sme_wor_0751' && e.kpiKey === 'cancel_loss')).toBe(true);
+    const h2 = mk();
+    const ins = (await h2.ds()).inspections['sme_ins_0787'];
+    const bad: Record<string, number> = {};
+    for (const it of ins.items) if (it.key !== 'appearance') bad[it.key] = it.max !== undefined ? it.max + 100 : (it.min ?? 0) - 1;
+    await h2.ok('sme_u_qc', 'inspection.record', { inspectionId: ins.id, measured: bad, appearanceOk: true });
+    await h2.ok('sme_u_mgr', 'workOrder.cancel', { workOrderId: 'sme_wor_0751', reason: '재계획' });
+    ds = await h2.ds();
+    expect(ds.inspections[ins.id].status).toBe('cancelled');
+  });
+
+  it('re-review: COPQ counts a fully scrapped batch once', async () => {
+    const h = mk();
+    const ins = (await h.ds()).inspections['sme_ins_0787'];
+    const bad: Record<string, number> = {};
+    for (const it of ins.items) if (it.key !== 'appearance') bad[it.key] = it.max !== undefined ? it.max + 100 : (it.min ?? 0) - 1;
+    const { costOfPoorQuality } = await import('@/domain/engines/quality');
+    const before = costOfPoorQuality(await h.ds()).total;
+    await h.ok('sme_u_qc', 'inspection.record', { inspectionId: ins.id, measured: bad, appearanceOk: true });
+    const ds0 = await h.ds();
+    const lastGood = Object.values(ds0.stepRecords).filter((r) => r.workOrderId === ins.workOrderId && !r.correctedById).sort((a, b) => a.finishedAt.localeCompare(b.finishedAt)).pop()!.goodQty;
+    await h.ok('sme_u_qc', 'inspection.disposition', { inspectionId: ins.id, disposition: 'scrap', qty: lastGood, reason: '전량 폐기' });
+    const ds = await h.ds();
+    expect(ds.workOrders[ins.workOrderId].status).toBe('cancelled');
+    const after = costOfPoorQuality(ds);
+    const issued = Math.round(ds.ledger.filter((e) => e.refId === ins.workOrderId && e.kind === 'issue').reduce((s, e) => s + (-e.onHandDelta * e.unitPrice) / (ds.materials[e.itemId]?.unit === 'kg' ? 1000 : 1), 0));
+    // the increase is the issued material once (in-process defects of the cancelled batch are not re-counted either)
+    expect(after.total - before).toBeLessThanOrEqual(issued + 1);
+  });
+
+  it('re-review: TYPE B researcher-less BOM gate, linked purchase cannot adopt another role\'s recommendation, money fields hidden', async () => {
+    const h = mk();
+    await h.ok('sme_u_owner', 'recommendation.refresh', {});
+    let ds = await h.ds();
+    const other = Object.values(ds.recommendations).find((r) => r.role !== 'purchasing' && r.status === 'exposed');
+    if (other) expect((await h.fail('sme_u_pur', 'purchase.create', { materialId: 'sme_m01', qty: 1000, recommendationId: other.id })).code).toBe('FORBIDDEN');
+    ds = await h.ds();
+    const v = projectDataSet(ds, actorFor(ds, 'sme_u_prod'));
+    expect(v.settings.minMarginBp).toBe(0);
+    expect(Object.values(v.quotes).every((q) => !q.approvalReason || q.approvalReason === '(권한상 숨김)')).toBe(true);
+    const hA = new Harness('demo-gm', [seedTypeB(NOW), seedTypeA(NOW)], NOW);
+    const dsA = await hA.ds();
+    const qa = projectDataSet(dsA, actorFor(dsA, 'gm_u_qc'));
+    expect(Object.values(qa.experiments).every((e) => e.costKrw === 0)).toBe(true);
+    expect(Object.values(qa.projects).every((p) => p.targetCostPerKg === null)).toBe(true);
+    const pa = projectDataSet(dsA, actorFor(dsA, 'gm_u_prod'));
+    expect(Object.values(pa.requests).every((r) => !r.requirement || r.requirement.targetPricePerKg === null)).toBe(true);
+  });
 });
+

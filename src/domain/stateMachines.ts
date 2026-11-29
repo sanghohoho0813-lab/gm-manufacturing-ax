@@ -48,7 +48,7 @@ export const TRANSITIONS = {
   inspection: {
     pending: ['passed', 'failed', 'cancelled'],
     passed: [],
-    failed: ['dispositioned'],
+    failed: ['dispositioned', 'cancelled'],
     dispositioned: [],
     cancelled: [],
   },

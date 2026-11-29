@@ -50,6 +50,9 @@ const STATUS_BY_CODE: Record<string, number> = {
 };
 
 const setupLimiter = new RateLimiter(5, 15 * 60_000);
+// global ceiling: client keys can be rotated (forwarded headers), so the admin code also has a
+// per-instance cap across ALL clients and is only checked AFTER a valid login token
+const setupGlobalLimiter = new RateLimiter(20, 15 * 60_000);
 const commandLimiter = new RateLimiter(240, 60_000);
 const readLimiter = new RateLimiter(600, 60_000);
 
@@ -123,12 +126,14 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         return { status: 200, body: { ok: true, userId, email, memberships: ms.map(({ tenantId: _t, ...m }) => m) } };
       }
       case 'POST setup': {
-        setupLimiter.check(`setup:${req.clientKey}`);
         if (!deps.setupCode || deps.setupCode.length < 12) throw new DomainError('NOT_CONFIGURED', '최초 설정 코드(SETUP_CODE, 12자 이상)가 서버에 설정되지 않았습니다.');
         const b = (req.body ?? {}) as Record<string, unknown>;
-        if (!safeEqual(String(b.setupCode ?? ''), deps.setupCode)) throw new DomainError('FORBIDDEN', '최초 설정 코드가 올바르지 않습니다.');
         const token = req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null;
-        const { userId } = await verifyAccessToken(token, deps.auth);
+        const { userId } = await verifyAccessToken(token, deps.auth); // login first: no anonymous code guessing
+        setupLimiter.check(`setup:${userId}`);
+        setupLimiter.check(`setup:${req.clientKey}`);
+        setupGlobalLimiter.check('setup');
+        if (!safeEqual(String(b.setupCode ?? ''), deps.setupCode)) throw new DomainError('FORBIDDEN', '최초 설정 코드가 올바르지 않습니다.');
         const slug = str(b.slug, '회사 주소', 40).toLowerCase();
         if (!SLUG.test(slug)) throw new DomainError('INVALID_INPUT', '회사 주소는 영문 소문자·숫자·하이픈 2~40자입니다.');
         const type = b.type === 'materials_rnd' || b.type === 'general_mfg' ? b.type : null;
@@ -169,10 +174,12 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         return { status: 200, body: await exportTenant(db, actor.tenantId) };
       }
       case 'POST restore': {
-        setupLimiter.check(`restore:${req.clientKey}`);
         const b = (req.body ?? {}) as Record<string, unknown>;
+        const { userId: restorer } = await verifyAccessToken(req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null, deps.auth);
+        setupLimiter.check(`restore:${restorer}`);
+        setupLimiter.check(`restore:${req.clientKey}`);
+        setupGlobalLimiter.check('setup');
         if (!deps.setupCode || !safeEqual(String(b.setupCode ?? ''), deps.setupCode)) throw new DomainError('FORBIDDEN', '복원에는 관리자 설정 코드가 필요합니다.');
-        await verifyAccessToken(req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7) : null, deps.auth);
         const slug = str(b.newSlug, '새 회사 주소', 40).toLowerCase();
         if (!SLUG.test(slug)) throw new DomainError('INVALID_INPUT', '회사 주소 형식이 올바르지 않습니다.');
         await restoreTenant(deps.db, b.backup as BackupFile, slug);
@@ -180,10 +187,11 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
       }
       case 'POST members': {
         const b = (req.body ?? {}) as Record<string, unknown>;
-        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const { db, actor, ms } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
         if (actor.role !== 'owner') throw new DomainError('FORBIDDEN', '구성원 초대는 대표(소유자)만 할 수 있습니다.');
         const role = ROLES.includes(b.role as Role) ? (b.role as Role) : null;
         if (!role || role === 'owner') throw new DomainError('INVALID_INPUT', '역할을 확인해 주세요.');
+        if (role === 'researcher' && ms.type !== 'materials_rnd') throw new DomainError('INVALID_INPUT', '연구원 역할은 연구개발형(TYPE A) 회사에서만 사용합니다.');
         const userId = str(b.userId, '사용자 ID', 36);
         if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new DomainError('INVALID_INPUT', '사용자 ID(Supabase Auth UUID) 형식이 올바르지 않습니다.');
         const memberId = newId('m');

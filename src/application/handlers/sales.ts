@@ -8,6 +8,7 @@ import { assessFeasibility } from '@/domain/engines/scheduling';
 import { PROPERTY_KEYS } from '@/domain/engines/formulation';
 import type { Tx } from '../tx';
 import { arr, bool, date, int, obj, oneOf, str } from '../validate';
+import { cancelLossEvent, closeOpenWork } from './woCleanup';
 
 export type Handler = (tx: Tx, payload: Record<string, unknown>) => unknown;
 
@@ -258,7 +259,8 @@ export const salesHandlers: Record<string, Handler> = {
     assertTransition('quote', q.status, 'approved');
     if (q.status !== 'pending_approval') throw new DomainError('INVALID_TRANSITION', '승인 대기 중인 견적이 아닙니다.');
     // separation of duties: a manager cannot approve the low-margin quote they submitted (the owner may, audited)
-    if (q.submittedBy && q.submittedBy === tx.actor.userId && tx.actor.role !== 'owner') throw new DomainError('FORBIDDEN', '본인이 제출한 저마진 견적은 다른 승인권자(대표)가 승인해야 합니다.');
+    const submitter = q.submittedBy ?? q.updatedBy; // legacy/seeded quotes: the submit was the last update
+    if (submitter === tx.actor.userId && tx.actor.role !== 'owner') throw new DomainError('FORBIDDEN', '본인이 제출한 저마진 견적은 다른 승인권자(대표)가 승인해야 합니다.');
     tx.update('quotes', q.id, { status: 'approved', approvedBy: tx.actor.userId, approvedAt: tx.now }, q.submittedBy === tx.actor.userId ? '대표 승인(본인 제출 — 감사기록)' : '대표 승인');
     for (const t of tx.all('tasks').filter((t) => t.refId === q.id && t.kind === 'approval' && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
     tx.event({ eventType: 'quote.approved', entityType: 'quote', entityId: q.id, decisionMethod: 'HUMAN', humanApproval: `${tx.actor.name} 승인`, why: q.approvalReason ?? '' });
@@ -384,6 +386,8 @@ export const salesHandlers: Record<string, Handler> = {
       } else {
         releaseReservations(tx, wo.id);
         tx.update('workOrders', wo.id, { status: 'cancelled', cancelReason: `주문 취소: ${reason}` }, '작업지시 취소(주문 취소)');
+        closeOpenWork(tx, wo.id, `주문 취소: ${reason}`);
+        cancelLossEvent(tx, wo.id, `주문 취소: ${reason}`);
       }
     }
     tx.update('orders', o.id, { status: 'cancelled', cancelReason: reason }, '주문 취소');

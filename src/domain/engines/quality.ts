@@ -168,8 +168,11 @@ export function costOfPoorQuality(ds: DataSet, from?: LocalDate, to?: LocalDate)
     }
     return unitCostCache.get(productId)!;
   };
+  const lossBooked = (woId: string) => ds.workOrders[woId]?.status === 'cancelled' && ds.ledger.some((e) => e.refId === woId && e.itemType === 'material' && e.kind === 'issue');
   for (const ins of Object.values(ds.inspections)) {
     if (ins.status !== 'dispositioned' || !ins.inspectedAt || !inRange(ds, ins.inspectedAt, from, to)) continue;
+    // cancelled batch: its whole issued material is counted below — don't count the same loss twice
+    if (ins.disposition === 'scrap' && lossBooked(ins.workOrderId)) continue;
     const row = per.get(ins.productId) ?? { productId: ins.productId, reworkCost: 0, scrapCost: 0 };
     if (ins.disposition === 'rework') {
       const c = ins.dispositionQty * ds.settings.reworkCostPerUnit;

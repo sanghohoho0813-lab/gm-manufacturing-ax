@@ -9,6 +9,7 @@ import { CONDITION_META } from '@/domain/conditions';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
+import { cancelLossEvent, closeOpenWork } from './woCleanup';
 
 /** Quantity of a product still to be produced for an order: ordered − (planned in open WOs) − (good output of completed WOs). */
 function remainingForOrder(tx: Tx, orderId: string, productId: string): number {
@@ -54,20 +55,6 @@ function demandByProduct(lines: { productId: string; qty: number }[]): Map<strin
 /** Finished goods already promised to OTHER orders that are waiting for shipment. */
 function promisedToOthers(tx: Tx, productId: string, orderId: string): number {
   return tx.all('orders').filter((o) => o.id !== orderId && o.status === 'ready_to_ship').reduce((s, o) => s + o.lines.filter((l) => l.productId === productId).reduce((a, l) => a + l.qty, 0), 0);
-}
-
-/** Value (KRW) of material already issued to a work order — becomes a loss when it is cancelled. */
-function consumedValue(tx: Tx, workOrderId: string): number {
-  return Math.round(tx.view().ledger.filter((e) => e.refId === workOrderId && e.itemType === 'material' && e.kind === 'issue').reduce((s, e) => {
-    const m = tx.find('materials', e.itemId);
-    return s + (-e.onHandDelta * e.unitPrice) / (m?.unit === 'kg' ? 1000 : 1);
-  }, 0));
-}
-
-/** A cancelled work order leaves no pending inspection or open task behind. */
-function closeOpenWork(tx: Tx, workOrderId: string, reason: string): void {
-  for (const i of tx.all('inspections').filter((i) => i.workOrderId === workOrderId && i.status === 'pending')) tx.update('inspections', i.id, { status: 'cancelled', dispositionReason: `작업지시 취소: ${reason}` }, '검사 취소(작업지시 취소)');
-  for (const t of tx.all('tasks').filter((t) => t.refId === workOrderId && ['open', 'in_progress'].includes(t.status))) tx.update('tasks', t.id, { status: 'cancelled' });
 }
 
 export const productionHandlers: Record<string, Handler> = {
@@ -261,8 +248,7 @@ export const productionHandlers: Record<string, Handler> = {
       const active = tx.all('workOrders').some((w) => w.id !== wo.id && w.status !== 'cancelled' && w.allocations.some((x) => x.orderId === o.id));
       if (!active && o.status === 'in_production') tx.update('orders', o.id, { status: 'confirmed' }, '작업지시 취소로 생산 대기');
     }
-    const lossKrw = consumedValue(tx, wo.id);
-    tx.event({ eventType: 'workOrder.cancelled', entityType: 'workOrder', entityId: wo.id, why: reason, cancelled: true, result: lossKrw > 0 ? `이미 투입된 원재료 ${lossKrw.toLocaleString('ko-KR')}원 손실(품질비용에 반영)` : '예약 원재료 해제', kpiKey: lossKrw > 0 ? 'cancel_loss' : null, kpiValue: lossKrw > 0 ? lossKrw : null });
+    cancelLossEvent(tx, wo.id, reason);
     return { ok: true };
   },
 

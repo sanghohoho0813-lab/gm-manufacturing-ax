@@ -10,6 +10,8 @@ function linkRecommendation(tx: Tx, recommendationId: unknown, actionRef: { type
   if (typeof recommendationId !== 'string' || !recommendationId) return null;
   const rec = tx.find('recommendations', recommendationId);
   if (!rec) return null;
+  // linking adopts the recommendation — same rule as recommendation.adopt (own role, or owner/manager)
+  if (rec.role !== tx.actor.role && !['owner', 'manager'].includes(tx.actor.role)) throw new DomainError('FORBIDDEN', '다른 역할에 배정된 추천은 채택할 수 없습니다.');
   if (rec.status === 'exposed' || rec.status === 'deferred') {
     tx.update('recommendations', rec.id, { status: 'adopted', adoptedAt: tx.now, actionRef }, 'AX 추천 채택');
     tx.event({ eventType: 'recommendation.adopted', entityType: 'recommendation', entityId: rec.id, recommendationId: rec.id, decision: rec.title, decisionMethod: rec.method, why: rec.reason });

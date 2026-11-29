@@ -172,6 +172,11 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     for (const wo of Object.values(out.workOrders)) for (const c of wo.consumedLots) c.unitPrice = 0;
   }
   if (!can(role, 'cost.read')) {
+    for (const q of Object.values(out.quotes)) { q.approvalReason = q.approvalReason ? '(권한상 숨김)' : null; }
+    for (const e of Object.values(out.experiments)) e.costKrw = 0;
+    for (const p of Object.values(out.projects)) p.targetCostPerKg = null;
+    for (const r of Object.values(out.requests)) if (r.requirement) r.requirement = { ...r.requirement, targetPricePerKg: null };
+    out.settings = { ...out.settings, minMarginBp: 0, targetMarginBp: 0, experimentCostKrw: 0, holdingCostRateBpPerYear: 0 };
     for (const q of Object.values(out.quotes)) for (const l of q.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
     for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
     for (const e of out.ledger) e.unitPrice = 0;

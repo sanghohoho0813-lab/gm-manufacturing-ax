@@ -36,6 +36,8 @@ export const masterHandlers: Record<string, Handler> = {
     const member = tx.ds.members[tx.actor.userId];
     const migrateApproved = isRnd && bool(p.existingApproved);
     if (migrateApproved && !(member?.canApprove || tx.actor.role === 'owner')) throw new DomainError('FORBIDDEN', '기존 양산 배합 이관은 승인권자(연구소장)만 할 수 있습니다.');
+    // TYPE B: the approved standard BOM is the owner's/manager's responsibility (production gate)
+    if (!isRnd && !['owner', 'manager'].includes(tx.actor.role)) throw new DomainError('FORBIDDEN', '표준 BOM 등록은 대표·관리자만 할 수 있습니다.');
     const approved = !isRnd || migrateApproved;
     const product = tx.insert('products', {
       code,
