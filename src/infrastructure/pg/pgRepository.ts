@@ -103,7 +103,7 @@ export class PgRepository implements Repository {
     return ds;
   }
 
-  async commit(tenantId: string, record: CommandRecord, cs: ChangeSet): Promise<{ revision: number; replayed: boolean }> {
+  async commit(tenantId: string, record: CommandRecord, cs: ChangeSet): Promise<{ revision: number; replayed: boolean; result?: unknown }> {
     try {
       return await this.db.transaction(async (tx) => {
         // Serialize commits per tenant. A command computed on stale data is re-run by the caller
@@ -112,10 +112,9 @@ export class PgRepository implements Repository {
         if (!lock.rows[0]) throw new DomainError('TENANT_NOT_FOUND', '회사 데이터를 찾을 수 없습니다.');
         const ins = await tx.query('insert into app.commands (tenant_id, command_id, type, payload_hash, actor_id, at, result) values ($1,$2,$3,$4,$5,$6,$7) on conflict (tenant_id, command_id) do nothing returning command_id', [tenantId, record.commandId, record.type, record.payloadHash, record.actorId, record.at, JSON.stringify(record.result ?? null)]);
         if (!ins.rowCount) {
-          const prev = await tx.query<{ payload_hash: string }>('select payload_hash from app.commands where tenant_id = $1 and command_id = $2', [tenantId, record.commandId]);
-          if (prev.rows[0]?.payload_hash === record.payloadHash) {
-            const rev = await tx.query<{ revision: string }>('select revision from app.tenants where id = $1', [tenantId]);
-            return { revision: Number(rev.rows[0].revision), replayed: true };
+          const prev = await tx.query<{ payload_hash: string; actor_id: string; result: unknown }>('select payload_hash, actor_id, result from app.commands where tenant_id = $1 and command_id = $2', [tenantId, record.commandId]);
+          if (prev.rows[0]?.payload_hash === record.payloadHash && prev.rows[0]?.actor_id === record.actorId) {
+            return { revision: Number(lock.rows[0].revision), replayed: true, result: prev.rows[0].result };
           }
           throw new DomainError('IDEMPOTENCY_CONFLICT', '같은 요청 번호로 다른 내용이 전송되었습니다. 화면을 새로고침해 주세요.');
         }

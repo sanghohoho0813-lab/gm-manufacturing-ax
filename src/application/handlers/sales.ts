@@ -98,7 +98,7 @@ export const salesHandlers: Record<string, Handler> = {
       linkedOrderId: null,
       linkedSampleId: null,
       rejectReason: null,
-      attachments: Array.isArray(p.attachments) ? (p.attachments as CustomerRequest['attachments']).slice(0, 5).map((a) => ({ fileId: String(a.fileId).slice(0, 80), name: String(a.name).slice(0, 120), size: Math.max(0, Math.min(Number(a.size) || 0, 20_000_000)), mime: String(a.mime).slice(0, 80) })) : [],
+      attachments: Array.isArray(p.attachments) ? (p.attachments as CustomerRequest['attachments']).filter((a) => !!a && typeof a === 'object').slice(0, 5).map((a) => ({ fileId: String(a.fileId).slice(0, 80), name: String(a.name).slice(0, 120), size: Math.max(0, Math.min(Number(a.size) || 0, 20_000_000)), mime: String(a.mime).slice(0, 80) })) : [],
       receivedAt: null,
       answeredAt: null,
     }, '고객 요청 접수');
@@ -155,7 +155,10 @@ export const salesHandlers: Record<string, Handler> = {
       const existing = tx.find('quotes', r.linkedQuoteId);
       if (existing && !['cancelled', 'superseded', 'declined', 'expired'].includes(existing.status)) throw new DomainError('ALREADY_EXISTS', `이미 진행 중인 견적(${existing.code})이 있습니다.`, { quoteId: existing.id });
     }
+    if (['closed', 'rejected', 'cancelled'].includes(r.status)) throw new DomainError('INVALID_TRANSITION', `${r.status === 'cancelled' ? '고객이 취소한' : '종결된'} 요청으로는 견적을 만들 수 없습니다.`);
     if (r.status === 'submitted') tx.update('requests', r.id, { status: 'received', receivedAt: tx.now, assigneeId: tx.actor.userId });
+    const reqNow = tx.get('requests', r.id);
+    if (reqNow.status !== 'in_progress') assertTransition('request', reqNow.status, 'in_progress');
     const ds = tx.view();
     const reasons: string[] = [];
     let promised: string | null = r.requestedDueDate;
@@ -197,9 +200,12 @@ export const salesHandlers: Record<string, Handler> = {
     if (p.lines !== undefined) {
       const raw = arr<Record<string, unknown>>(p.lines, '견적 품목', { min: 1, max: 20 });
       const ds = tx.view();
+      const seen = new Set<string>();
       patch.lines = raw.map((l, i) => {
         const productId = str(l.productId, `품목 ${i + 1}`);
-        tx.get('products', productId, '제품');
+        const prod = tx.get('products', productId, '제품');
+        if (seen.has(productId)) throw new DomainError('DUPLICATE_LINE', `${prod.name}이(가) 두 번 입력되었습니다. 한 줄로 합쳐 주세요.`);
+        seen.add(productId);
         const qty = int(l.qty, '수량', { min: 1, max: 10_000_000 });
         const unitPrice = int(l.unitPrice, '단가', { min: 1, max: 100_000_000 });
         const cb = costBreakdown(ds, productId, qty);
@@ -219,18 +225,25 @@ export const salesHandlers: Record<string, Handler> = {
     assertTransition('quote', q.status, 'approved');
     if (!q.promisedDate) throw new DomainError('REQUIRED', '약속 납기를 입력해 주세요.');
     const ds = tx.view();
+    // cost is re-computed on CURRENT prices/BOM so a stale snapshot can never skip the margin rule
+    const fresh = q.lines.map((l) => {
+      const cb = costBreakdown(ds, l.productId, l.qty);
+      return { ...l, unitCostSnapshot: cb.unitCost, costDetailSnapshot: { material: cb.unitMaterial, packaging: cb.unitPackaging, conversion: cb.unitConversion, scrap: cb.unitScrap }, formulationIdSnapshot: cb.formulationId };
+    });
+    if (fresh.some((l, i) => l.unitCostSnapshot !== q.lines[i].unitCostSnapshot)) tx.update('quotes', q.id, { lines: fresh }, '제출 시점 원가 재계산');
     // delivery conflict check (unless the user explicitly accepts the risk)
     if (!bool(p.acceptDueRisk)) {
       for (const l of q.lines) {
         const f = assessFeasibility(ds, l.productId, l.qty, q.promisedDate, tx.now);
+        if (!f.shipDate) throw new DomainError('DUE_CONFLICT', '계획 범위(180일) 안에서 생산 일정을 잡을 수 없는 수량입니다. 분할 납품을 협의하거나 위험을 인지하고 제출해 주세요.', { productId: l.productId, shipDate: null, expediteShipDate: null, slipped: 0 });
         if (f.meetsRequest === false) {
           throw new DomainError('DUE_CONFLICT', `약속 납기(${q.promisedDate})보다 예상 출하일(${f.shipDate})이 늦습니다.`, { productId: l.productId, shipDate: f.shipDate, expediteShipDate: f.expedite?.shipDate ?? null, slipped: f.expedite?.slipped.length ?? 0 });
         }
       }
     }
-    const low = q.lines.map((l) => ({ l, m: marginBp(l.unitPrice, l.unitCostSnapshot) })).filter((x) => x.m === null || x.m < tx.ds.settings.minMarginBp);
+    const low = fresh.map((l) => ({ l, m: marginBp(l.unitPrice, l.unitCostSnapshot) })).filter((x) => x.m === null || x.m < tx.ds.settings.minMarginBp);
     if (low.length) {
-      tx.update('quotes', q.id, { status: 'pending_approval', approvalReason: `마진 ${low.map((x) => ((x.m ?? 0) / 100).toFixed(1) + '%').join(', ')} < 기준 ${(tx.ds.settings.minMarginBp / 100).toFixed(0)}%`, internalNote: bool(p.acceptDueRisk) ? `${q.internalNote} [납기 위험 인지 후 제출]`.trim() : q.internalNote }, '대표 승인 요청');
+      tx.update('quotes', q.id, { submittedBy: tx.actor.userId, status: 'pending_approval', approvalReason: `마진 ${low.map((x) => ((x.m ?? 0) / 100).toFixed(1) + '%').join(', ')} < 기준 ${(tx.ds.settings.minMarginBp / 100).toFixed(0)}%`, internalNote: bool(p.acceptDueRisk) ? `${q.internalNote} [납기 위험 인지 후 제출]`.trim() : q.internalNote }, '대표 승인 요청');
       tx.insert('tasks', { title: `저마진 견적 승인: ${q.code}`, kind: 'approval', assigneeRole: 'owner', assigneeId: null, refType: 'quote', refId: q.id, dueAt: null, status: 'open', completedAt: null });
       tx.event({ eventType: 'quote.submitted', entityType: 'quote', entityId: q.id, decision: '대표 승인 필요', decisionMethod: 'RULE', why: '최소 마진 기준 미달' });
       return { status: 'pending_approval' };
@@ -244,7 +257,9 @@ export const salesHandlers: Record<string, Handler> = {
     const q = tx.get('quotes', str(p.quoteId, '견적'), '견적');
     assertTransition('quote', q.status, 'approved');
     if (q.status !== 'pending_approval') throw new DomainError('INVALID_TRANSITION', '승인 대기 중인 견적이 아닙니다.');
-    tx.update('quotes', q.id, { status: 'approved', approvedBy: tx.actor.userId, approvedAt: tx.now }, '대표 승인');
+    // separation of duties: a manager cannot approve the low-margin quote they submitted (the owner may, audited)
+    if (q.submittedBy && q.submittedBy === tx.actor.userId && tx.actor.role !== 'owner') throw new DomainError('FORBIDDEN', '본인이 제출한 저마진 견적은 다른 승인권자(대표)가 승인해야 합니다.');
+    tx.update('quotes', q.id, { status: 'approved', approvedBy: tx.actor.userId, approvedAt: tx.now }, q.submittedBy === tx.actor.userId ? '대표 승인(본인 제출 — 감사기록)' : '대표 승인');
     for (const t of tx.all('tasks').filter((t) => t.refId === q.id && t.kind === 'approval' && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
     tx.event({ eventType: 'quote.approved', entityType: 'quote', entityId: q.id, decisionMethod: 'HUMAN', humanApproval: `${tx.actor.name} 승인`, why: q.approvalReason ?? '' });
     return { ok: true };
@@ -278,7 +293,12 @@ export const salesHandlers: Record<string, Handler> = {
   'quote.revise': (tx, p) => {
     const q = tx.get('quotes', str(p.quoteId, '견적'), '견적');
     if (!['sent', 'declined', 'expired'].includes(q.status)) throw new DomainError('INVALID_TRANSITION', '발송·거절·만료된 견적만 개정할 수 있습니다.');
-    const next = tx.insert('quotes', { ...q, id: undefined as unknown as string, code: `${q.code.split('-R')[0]}-R${q.revision + 1}`, revision: q.revision + 1, previousQuoteId: q.id, status: 'draft', approvedBy: null, approvedAt: null, sentAt: null, decidedAt: null, declineReason: null, rejectNote: null, validUntil: addDays(tx.today, tx.ds.settings.quoteValidityDays), approvalReason: null } as never, '개정 견적 작성');
+    const dsNow = tx.view();
+    const lines = q.lines.map((l) => {
+      const cb = costBreakdown(dsNow, l.productId, l.qty);
+      return { ...l, unitCostSnapshot: cb.unitCost, costDetailSnapshot: { material: cb.unitMaterial, packaging: cb.unitPackaging, conversion: cb.unitConversion, scrap: cb.unitScrap }, formulationIdSnapshot: cb.formulationId };
+    });
+    const next = tx.insert('quotes', { ...q, lines, submittedBy: null, id: undefined as unknown as string, code: `${q.code.split('-R')[0]}-R${q.revision + 1}`, revision: q.revision + 1, previousQuoteId: q.id, status: 'draft', approvedBy: null, approvedAt: null, sentAt: null, decidedAt: null, declineReason: null, rejectNote: null, validUntil: addDays(tx.today, tx.ds.settings.quoteValidityDays), approvalReason: null } as never, '개정 견적 작성');
     assertTransition('quote', q.status, 'superseded');
     tx.update('quotes', q.id, { status: 'superseded' }, '개정으로 대체');
     if (q.requestId) {
@@ -358,7 +378,9 @@ export const salesHandlers: Record<string, Handler> = {
     for (const wo of tx.all('workOrders').filter((w) => w.allocations.some((a) => a.orderId === o.id) && !['completed', 'cancelled'].includes(w.status))) {
       const others = wo.allocations.filter((a) => a.orderId !== o.id);
       if (others.length) {
-        tx.update('workOrders', wo.id, { allocations: others, note: `${wo.note} [${o.code} 취소로 배정 해제]`.trim() });
+        if (wo.status !== 'planned') throw new DomainError('MERGED_WO_ACTIVE', `${wo.code}은(는) 다른 주문과 통합 생산 중입니다. 생산 관리자가 작업지시 수량을 먼저 조정(취소 후 재계획)해야 주문을 취소할 수 있습니다.`, { workOrderId: wo.id });
+        const mine = wo.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
+        tx.update('workOrders', wo.id, { allocations: others, qty: Math.max(1, wo.qty - mine), note: `${wo.note} [${o.code} 취소로 ${mine.toLocaleString('ko-KR')}개 감량]`.trim() });
       } else {
         releaseReservations(tx, wo.id);
         tx.update('workOrders', wo.id, { status: 'cancelled', cancelReason: `주문 취소: ${reason}` }, '작업지시 취소(주문 취소)');

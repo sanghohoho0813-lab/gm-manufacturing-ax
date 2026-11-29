@@ -1,4 +1,4 @@
-import type { DataSet, LocalDate } from '../types';
+import type { DataSet, LocalDate, Quote } from '../types';
 import { addDays, diffDays, toLocalDate, dayNumber } from '../calendar';
 import { marginBp, roundHalfUp } from '../money';
 
@@ -123,13 +123,67 @@ export function customerInsights(ds: DataSet, nowIso: string): CustomerInsight[]
   return out.sort((a, b) => b.revenue - a.revenue);
 }
 
-export function quoteConversion(ds: DataSet, from?: LocalDate, to?: LocalDate): { rateBp: number | null; accepted: number; decided: number } {
-  const decided = Object.values(ds.quotes).filter((q) => {
-    if (!['accepted', 'declined', 'expired'].includes(q.status) || !q.decidedAt) return false;
-    const d = toLocalDate(q.decidedAt, ds.settings.timezone);
+export interface QuoteChain {
+  rootId: string;
+  quoteIds: string[];
+  customerId: string;
+  outcome: 'accepted' | 'declined' | 'expired' | null;
+  decidedAt: string | null;
+  source: Quote['source'];
+}
+
+/**
+ * One negotiation = one chain of revisions (previousQuoteId). Its outcome is ACCEPTED if any
+ * revision was accepted; otherwise DECLINED if any revision was declined (even if a new revision
+ * is being drafted), EXPIRED if a sent quote passed its validity date; otherwise undecided.
+ * This prevents "revise the declined quote" from removing a loss from the conversion rate.
+ */
+export function quoteChains(ds: DataSet, nowIso?: string): QuoteChain[] {
+  const today = nowIso ? toLocalDate(nowIso, ds.settings.timezone) : null;
+  const all = Object.values(ds.quotes);
+  const rootOf = (q: Quote): Quote => {
+    let cur = q;
+    for (let i = 0; i < 50 && cur.previousQuoteId && ds.quotes[cur.previousQuoteId]; i++) cur = ds.quotes[cur.previousQuoteId];
+    return cur;
+  };
+  const groups = new Map<string, Quote[]>();
+  for (const q of all) {
+    const r = rootOf(q).id;
+    groups.set(r, [...(groups.get(r) ?? []), q]);
+  }
+  const out: QuoteChain[] = [];
+  for (const [rootId, qs] of groups) {
+    const acc = qs.find((q) => q.status === 'accepted');
+    const declined = qs.filter((q) => q.status === 'declined' || (q.status === 'superseded' && !!q.declineReason)).sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''))[0];
+    const expired = qs.filter((q) => q.status === 'expired' || (today !== null && q.status === 'sent' && q.validUntil < today)).sort((a, b) => b.validUntil.localeCompare(a.validUntil))[0];
+    const active = qs.some((q) => ['draft', 'pending_approval', 'approved'].includes(q.status) || (q.status === 'sent' && (today === null || q.validUntil >= today)));
+    let outcome: QuoteChain['outcome'] = null;
+    let decidedAt: string | null = null;
+    if (acc) {
+      outcome = 'accepted';
+      decidedAt = acc.decidedAt;
+    } else if (declined) {
+      // conservative: a decline counts until a later revision is actually ACCEPTED, so drafting a
+      // revision can never remove a loss from the conversion rate
+      outcome = 'declined';
+      decidedAt = declined.decidedAt;
+    } else if (expired && !active) {
+      outcome = 'expired';
+      decidedAt = expired.decidedAt ?? new Date(`${expired.validUntil}T23:59:59+09:00`).toISOString();
+    }
+    if (qs.every((q) => q.status === 'cancelled')) outcome = null;
+    out.push({ rootId, quoteIds: qs.map((q) => q.id), customerId: qs[0].customerId, outcome, decidedAt, source: rootOf(qs[0]).source });
+  }
+  return out;
+}
+
+export function quoteConversion(ds: DataSet, from?: LocalDate, to?: LocalDate, nowIso?: string): { rateBp: number | null; accepted: number; decided: number } {
+  const decided = quoteChains(ds, nowIso).filter((c) => {
+    if (!c.outcome || !c.decidedAt) return false;
+    const d = toLocalDate(c.decidedAt, ds.settings.timezone);
     return (!from || d >= from) && (!to || d <= to);
   });
-  const accepted = decided.filter((q) => q.status === 'accepted').length;
+  const accepted = decided.filter((c) => c.outcome === 'accepted').length;
   return { rateBp: decided.length ? roundHalfUp((accepted / decided.length) * 10000) : null, accepted, decided: decided.length };
 }
 

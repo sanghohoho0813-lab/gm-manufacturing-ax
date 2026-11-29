@@ -338,6 +338,11 @@ export interface RecommendationProgress {
  * Inspect real records to see whether an adopted recommendation was executed and has a result.
  * Never trusts a manual "done" flag.
  */
+/** A staff action recorded AFTER adoption — the customer's own behaviour is never "our execution". */
+function staffActed(ds: DataSet, since: string, types: string[], match: (e: DataSet['proofEvents'][number]) => boolean): boolean {
+  return ds.proofEvents.some((e) => e.occurredAt > since && e.actorRole !== 'customer' && types.includes(e.eventType) && match(e));
+}
+
 export function progressOf(ds: DataSet, rec: Recommendation): RecommendationProgress {
   const since = rec.adoptedAt ?? rec.exposedAt;
   switch (rec.type) {
@@ -348,18 +353,21 @@ export function progressOf(ds: DataSet, rec: Recommendation): RecommendationProg
     }
     case 'request_backlog': {
       const r = ds.requests[rec.subjectId];
-      const done = !!r && r.status !== 'submitted';
-      return { executed: done, resultReady: !!r && ['answered', 'closed'].includes(r.status), evidence: r ? `요청 상태: ${r.status}` : '요청 없음' };
+      const done = !!r && staffActed(ds, since, ['request.received', 'request.answered', 'request.rejected', 'quote.created', 'project.created'], (e) => e.entityId === r.id || e.correlationId === r.id);
+      return { executed: done, resultReady: done && !!r && ['answered', 'closed'].includes(r.status), evidence: r ? (done ? `담당자 처리 기록 · 요청 상태: ${r.status}` : r.status === 'cancelled' ? '고객이 요청을 취소함(담당자 처리 기록 없음)' : `요청 상태: ${r.status}`) : '요청 없음' };
     }
     case 'quote_approval':
     case 'quote_followup': {
       const q = ds.quotes[rec.subjectId];
-      const executed = !!q && (rec.type === 'quote_approval' ? q.status !== 'pending_approval' : !!q.decidedAt || q.status !== 'sent');
-      return { executed, resultReady: !!q && ['accepted', 'declined', 'expired'].includes(q.status), evidence: q ? `견적 ${q.code}: ${q.status}` : '견적 없음' };
+      const executed = !!q && (rec.type === 'quote_approval'
+        ? staffActed(ds, since, ['quote.approved', 'quote.returned', 'quote.cancelled'], (e) => e.entityId === q.id)
+        : staffActed(ds, since, ['quote.sent', 'quote.cancelled', 'quote.created', 'request.answered'], (e) => e.entityId === q.id || e.correlationId === q.id || (!!q.requestId && e.correlationId === q.requestId)) || Object.values(ds.quotes).some((x) => x.previousQuoteId === q.id && x.createdAt > since));
+      return { executed, resultReady: executed && !!q && ['accepted', 'declined', 'expired'].includes(q.status), evidence: q ? `견적 ${q.code}: ${q.status}${executed ? '' : ' (담당자 후속 기록 없음)'}` : '견적 없음' };
     }
     case 'late_risk': {
       const o = ds.orders[rec.subjectId];
-      const changed = !!o && (o.updatedAt > since || Object.values(ds.workOrders).some((w) => w.allocations.some((a) => a.orderId === o.id) && w.updatedAt > since));
+      const woIds = new Set(Object.values(ds.workOrders).filter((w) => !!o && w.allocations.some((a) => a.orderId === o.id)).map((w) => w.id));
+      const changed = !!o && staffActed(ds, since, ['workOrder.rescheduled', 'workOrder.created', 'workOrder.released', 'purchase.ordered', 'purchase.received', 'order.readyFromStock'], (e) => woIds.has(e.entityId) || e.entityId === o.id || e.correlationId === o.id || e.eventType.startsWith('purchase.'));
       const shipped = !!o && !!o.shippedAt;
       return { executed: changed, resultReady: shipped, evidence: o ? (shipped ? `출하 ${o.shippedAt?.slice(0, 10)} (약속 ${o.promisedDate})` : '조정 기록 확인 중') : '주문 없음' };
     }
@@ -385,8 +393,8 @@ export function progressOf(ds: DataSet, rec: Recommendation): RecommendationProg
       return { executed: newer || ordered, resultReady: ordered, evidence: ordered ? '신규 주문 발생' : newer ? '견적·요청 발생' : '후속 거래 기록 없음' };
     }
     case 'price_review': {
-      const changed = Object.values(ds.quotes).some((q) => q.createdAt > since && q.lines.some((l) => l.productId === rec.subjectId));
-      return { executed: changed, resultReady: false, evidence: changed ? '해당 제품 신규 견적 작성' : '가격 조정 기록 없음' };
+      const changed = staffActed(ds, since, ['product.priceUpdated'], (e) => e.entityId === rec.subjectId);
+      return { executed: changed, resultReady: false, evidence: changed ? '기준 판매가 변경 기록' : '가격 조정 기록 없음' };
     }
     case 'condition':
       return { executed: false, resultReady: false, evidence: '조건 표준화 이후 공정 실적이 쌓이면 비교합니다.' };

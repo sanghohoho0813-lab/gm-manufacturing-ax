@@ -153,18 +153,14 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
         const repo = new PgRepository(db);
         const cmd = { commandId: String(b.commandId ?? ''), type: String(b.type ?? ''), payload: b.payload as Record<string, unknown>, expectedVersions: (b.expectedVersions ?? undefined) as Record<string, number> | undefined };
-        for (let attempt = 0; attempt < 10; attempt++) {
-          // jittered back-off so commands racing on the same tenant don't collide again
-          if (attempt > 0) await new Promise((r) => setTimeout(r, Math.round((5 + Math.random() * 25) * attempt)));
-          const res = await executeCommand(repo, actor, cmd, { source: 'live' });
-          if (res.ok) return { status: 200, body: { ok: true, result: res.result, replayed: res.replayed, revision: res.revision } };
-          if (res.error.code === 'INTERNAL') {
-            console.error('[live-api] command failed', cmd.type, res.error.details);
-            return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: res.error.message } } };
-          }
-          if (res.error.code !== 'CONFLICT_RETRY') return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+        // executeCommand re-runs a command computed on stale data (CONFLICT_RETRY) on fresh data
+        const res = await executeCommand(repo, actor, cmd, { source: 'live' });
+        if (res.ok) return { status: 200, body: { ok: true, result: res.result, replayed: res.replayed, revision: res.revision } };
+        if (res.error.code === 'INTERNAL') {
+          console.error('[live-api] command failed', cmd.type, res.error.details);
+          return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: res.error.message } } };
         }
-        throw new DomainError('CONFLICT_RETRY', '동시에 처리되는 작업이 많습니다. 잠시 후 다시 시도해 주세요.');
+        return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
       }
       case 'GET export': {
         readLimiter.check(req.clientKey);

@@ -46,10 +46,11 @@ export const TRANSITIONS = {
     cancelled: [],
   },
   inspection: {
-    pending: ['passed', 'failed'],
+    pending: ['passed', 'failed', 'cancelled'],
     passed: [],
     failed: ['dispositioned'],
     dispositioned: [],
+    cancelled: [],
   },
   shipment: {
     prepared: ['shipped', 'cancelled'],
@@ -125,7 +126,7 @@ export const STATUS_LABELS: Record<MachineName, Record<string, string>> = {
   quote: { draft: '작성 중', pending_approval: '대표 승인 대기', approved: '승인됨', sent: '고객 발송', accepted: '수락(발주)', declined: '거절', expired: '유효기간 만료', superseded: '개정됨', cancelled: '취소' },
   order: { placed: '발주 접수', confirmed: '주문 확정', in_production: '생산 중', ready_to_ship: '출하 대기', shipped: '출하 완료', delivered: '납품 완료', closed: '마감', cancelled: '취소' },
   workOrder: { planned: '계획', released: '작업지시(자재 확보)', in_progress: '진행 중', qc_hold: '품질 보류', completed: '완료', cancelled: '취소' },
-  inspection: { pending: '검사 대기', passed: '합격', failed: '불합격', dispositioned: '처리 완료' },
+  inspection: { pending: '검사 대기', passed: '합격', failed: '불합격', dispositioned: '처리 완료', cancelled: '취소(작업지시 취소)' },
   shipment: { prepared: '출하 준비', shipped: '배송 중', delivered: '배송 완료', cancelled: '취소' },
   sample: { requested: '요청 접수', preparing: '샘플 준비', shipped: '샘플 발송', feedback_received: '평가 회신', cancelled: '취소' },
   purchase: { draft: '발주 초안', ordered: '발주 완료', received: '입고 완료', cancelled: '취소' },

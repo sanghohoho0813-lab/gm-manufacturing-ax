@@ -17,7 +17,13 @@ export function toLocalDate(iso: string | Date, timeZone = DEFAULT_TZ): LocalDat
 export function parseLocalDate(date: LocalDate): { y: number; m: number; d: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) throw new Error(`Invalid local date: ${date}`);
-  return { y: Number(match[1]), m: Number(match[2]), d: Number(match[3]) };
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  // round-trip check rejects impossible dates such as 2026-12-45 or 2026-02-30
+  const t = new Date(Date.UTC(y, m - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) throw new Error(`Invalid local date: ${date}`);
+  return { y, m, d };
 }
 
 /** Day index since epoch for a local date (timezone independent arithmetic). */

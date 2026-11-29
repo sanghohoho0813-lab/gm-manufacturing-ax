@@ -3,6 +3,7 @@ import { addDays, diffDays, toLocalDate } from './calendar';
 import { roundHalfUp } from './money';
 import { costOfPoorQuality, firstPassYield } from './engines/quality';
 import { formulationCostPerKg } from './engines/costing';
+import { quoteChains } from './engines/crm';
 import { kpiEligibleSources } from './evidence';
 
 /**
@@ -144,9 +145,10 @@ export function computeKpi(ds: DataSet, key: string, nowIso: string): KpiValue {
     }
     case 'b_quote_conversion': {
       const w = window(ds, nowIso, 90);
-      const decided = Object.values(ds.quotes).filter((q) => eligible(ds, q.source) && ['accepted', 'declined', 'expired'].includes(q.status) && within(ds, q.decidedAt, w));
+      // counted per negotiation (revision chain) so revising a declined quote cannot hide the loss
+      const decided = quoteChains(ds, nowIso).filter((c) => eligible(ds, c.source) && c.outcome !== null && within(ds, c.decidedAt, w));
       n = decided.length;
-      value = n ? roundHalfUp((decided.filter((q) => q.status === 'accepted').length / n) * 10000) / 100 : null;
+      value = n ? roundHalfUp((decided.filter((c) => c.outcome === 'accepted').length / n) * 10000) / 100 : null;
       periodLabel = `${w.from} ~ ${w.to}`;
       break;
     }

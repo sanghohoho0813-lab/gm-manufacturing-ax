@@ -327,6 +327,8 @@ export interface Quote extends BaseEntity {
   rejectNote: string | null;
   customerNote: string;
   internalNote: string;
+  /** Who submitted it for approval (an approver may not approve their own low-margin quote). */
+  submittedBy?: string | null;
 }
 
 export type OrderStatus =
@@ -431,7 +433,7 @@ export interface InspectionItem {
   pass: boolean | null;
 }
 
-export type InspectionStatus = 'pending' | 'passed' | 'failed' | 'dispositioned';
+export type InspectionStatus = 'pending' | 'passed' | 'failed' | 'dispositioned' | 'cancelled';
 export type Disposition = 'rework' | 'scrap' | 'concession' | null;
 
 export interface Inspection extends BaseEntity {

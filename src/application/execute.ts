@@ -57,6 +57,20 @@ export async function executeCommand<R = unknown>(
   cmd: Command,
   opts: { now?: string; source?: RecordSource; preloaded?: DataSet } = {},
 ): Promise<CommandResult<R> | CommandFailure> {
+  // A command computed on stale data is re-run on a fresh snapshot (bounded, jittered back-off).
+  for (let attempt = 0; ; attempt++) {
+    const res = await executeOnce<R>(repo, actor, cmd, attempt === 0 ? opts : { ...opts, preloaded: undefined });
+    if (res.ok || res.error.code !== 'CONFLICT_RETRY' || attempt >= 9) return res;
+    await new Promise((r) => setTimeout(r, Math.round((3 + Math.random() * 20) * (attempt + 1))));
+  }
+}
+
+async function executeOnce<R = unknown>(
+  repo: Repository,
+  actor: Actor,
+  cmd: Command,
+  opts: { now?: string; source?: RecordSource; preloaded?: DataSet },
+): Promise<CommandResult<R> | CommandFailure> {
   try {
     if (!COMMAND_ID.test(cmd.commandId)) throw new DomainError('INVALID_COMMAND_ID', '요청 번호 형식이 올바르지 않습니다.');
     const handler = HANDLERS[cmd.type];
@@ -68,20 +82,22 @@ export async function executeCommand<R = unknown>(
     if (!member || member.status !== 'active' || member.role !== actor.role || (member.customerId ?? null) !== (actor.customerId ?? null)) {
       throw new DomainError('FORBIDDEN', '사용자 권한을 확인할 수 없습니다. 다시 로그인해 주세요.');
     }
+    // permission is checked BEFORE a replay so a replay can never leak another role's result
+    assertCanRun(actor, cmd.type);
     const payloadHash = await hashPayload(cmd.type, cmd.payload);
     const prev = ds.commands[cmd.commandId];
     if (prev) {
-      if (prev.payloadHash === payloadHash) return { ok: true, result: prev.result as R, replayed: true, revision: ds.meta.revision };
+      if (prev.payloadHash === payloadHash && prev.actorId === actor.userId) return { ok: true, result: prev.result as R, replayed: true, revision: ds.meta.revision };
       throw new DomainError('IDEMPOTENCY_CONFLICT', '같은 요청 번호로 다른 내용이 전송되었습니다. 화면을 새로고침해 주세요.');
     }
-    assertCanRun(actor, cmd.type);
     const now = opts.now ?? new Date().toISOString();
     const source: RecordSource = opts.source ?? (ds.meta.mode === 'DEMO' ? 'demo_action' : 'live');
     const tx = new Tx(ds, { actor: { ...actor, name: member.name }, now, source }, cmd);
     const result = handler(tx, cmd.payload as Record<string, unknown>) as R;
     const cs = tx.finish();
     const commit = await repo.commit(actor.tenantId, { commandId: cmd.commandId, type: cmd.type, payloadHash, actorId: actor.userId, at: now, result }, cs);
-    return { ok: true, result, replayed: commit.replayed, revision: commit.revision };
+    // on a concurrent replay the stored result is authoritative (ids in `result` were never saved)
+    return { ok: true, result: (commit.replayed ? commit.result : result) as R, replayed: commit.replayed, revision: commit.revision };
   } catch (e) {
     if (e instanceof DomainError) return { ok: false, error: { code: e.code, message: e.message, details: e.details } };
     const message = e instanceof Error ? e.message : String(e);

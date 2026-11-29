@@ -12,16 +12,20 @@ import { DomainError } from '@/domain/money';
 export interface Repository {
   readonly kind: 'memory' | 'local' | 'postgres';
   load(tenantId: string): Promise<DataSet>;
-  commit(tenantId: string, record: CommandRecord, cs: ChangeSet): Promise<{ revision: number; replayed: boolean }>;
+  /** On replay (same command id + same payload) returns the STORED result of the first commit. */
+  commit(tenantId: string, record: CommandRecord, cs: ChangeSet): Promise<{ revision: number; replayed: boolean; result?: unknown }>;
 }
 
 /** Apply a change set to an in-memory data set (used by memory/local repositories). Throws on conflicts. */
-export function applyChangeSet(ds: DataSet, record: CommandRecord, cs: ChangeSet): { revision: number; replayed: boolean } {
+export function applyChangeSet(ds: DataSet, record: CommandRecord, cs: ChangeSet): { revision: number; replayed: boolean; result?: unknown } {
   const prev = ds.commands[record.commandId];
   if (prev) {
-    if (prev.payloadHash === record.payloadHash) return { revision: ds.meta.revision, replayed: true };
+    if (prev.payloadHash === record.payloadHash && prev.actorId === record.actorId) return { revision: ds.meta.revision, replayed: true, result: prev.result };
     throw new DomainError('IDEMPOTENCY_CONFLICT', '같은 요청 번호로 다른 내용이 전송되었습니다. 화면을 새로고침해 주세요.', { commandId: record.commandId });
   }
+  // Commands are computed on a snapshot. If anything committed since (another tab, device frame or
+  // user), the command is re-run on fresh data — this also covers ledger-only commands and codes.
+  if (cs.baseRevision !== ds.meta.revision) throw new DomainError('CONFLICT_RETRY', '동시에 처리된 작업이 있어 최신 데이터로 다시 계산합니다.');
   for (const ch of cs.changes) {
     const coll = ds[ch.collection] as Record<string, { version: number }>;
     const existing = coll[ch.entity.id];

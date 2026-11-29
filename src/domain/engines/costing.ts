@@ -161,7 +161,9 @@ export function costBreakdown(
     }
   }
   const base = materialCost + packagingCost + conversionCost + setupCost;
-  const withScrap = scrapRateBp >= 10000 ? base : base / (1 - scrapRateBp / 10000);
+  // allowance is capped at 50 % loss so a broken record can never produce absurd or zero allowances
+  const effectiveBp = Math.min(Math.max(scrapRateBp, 0), 5000);
+  const withScrap = base / (1 - effectiveBp / 10000);
   const scrapAllowance = roundHalfUp(withScrap - base);
   const total = base + scrapAllowance;
   return {
@@ -186,21 +188,21 @@ export function costBreakdown(
 }
 
 /** Measured scrap+defect rate for a product from step records; null when fewer than 500 units observed. */
+/**
+ * Measured yield loss of a product = 1 − Σ(final good output) / Σ(planned batch quantity) over
+ * COMPLETED work orders. Losses compound across steps and include QC scrap, so this is the real
+ * "how much of what we start never ships" rate (cancelled batches are booked as quality cost).
+ */
 export function measuredScrapRate(ds: DataSet, productId: string, minUnits = 500): { rateBp: number; units: number } | null {
+  let planned = 0;
   let good = 0;
-  let defect = 0;
-  for (const rec of Object.values(ds.stepRecords)) {
-    if (rec.correctedById) continue;
-    const wo = ds.workOrders[rec.workOrderId];
-    if (!wo || wo.productId !== productId) continue;
-    const step = ds.settings.processSteps.find((s) => s.id === rec.stepId);
-    if (!step || step.kind !== 'process') continue;
-    good += rec.goodQty;
-    defect += rec.defectQty;
+  for (const wo of Object.values(ds.workOrders)) {
+    if (wo.productId !== productId || wo.status !== 'completed' || wo.qty <= 0) continue;
+    planned += wo.qty;
+    good += Math.min(wo.goodQty, wo.qty);
   }
-  const units = good + defect;
-  if (units < minUnits) return null;
-  return { rateBp: roundHalfUp((defect / units) * 10000), units };
+  if (planned < minUnits) return null;
+  return { rateBp: roundHalfUp(((planned - good) / planned) * 10000), units: planned };
 }
 
 export interface PriceImpactRow {

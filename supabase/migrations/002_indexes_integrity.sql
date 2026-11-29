@@ -16,7 +16,7 @@ language sql immutable as $$
     when 'quotes' then p_status in ('draft','pending_approval','approved','sent','accepted','declined','expired','superseded','cancelled')
     when 'orders' then p_status in ('placed','confirmed','in_production','ready_to_ship','shipped','delivered','closed','cancelled')
     when 'workOrders' then p_status in ('planned','released','in_progress','qc_hold','completed','cancelled')
-    when 'inspections' then p_status in ('pending','passed','failed','dispositioned')
+    when 'inspections' then p_status in ('pending','passed','failed','dispositioned','cancelled')
     when 'shipments' then p_status in ('prepared','shipped','delivered','cancelled')
     when 'samples' then p_status in ('requested','preparing','shipped','feedback_received','cancelled')
     when 'purchaseOrders' then p_status in ('draft','ordered','received','cancelled')
@@ -94,6 +94,12 @@ begin
     from app.ledger where tenant_id = new.tenant_id and item_type = new.item_type and item_id = new.item_id;
   if on_hand < 0 then raise exception 'NEGATIVE_STOCK %', new.item_id using errcode = 'check_violation'; end if;
   if reserved < 0 then raise exception 'NEGATIVE_RESERVATION %', new.item_id using errcode = 'check_violation'; end if;
+  -- per-LOT on-hand can never go negative either (FIFO / shipment lots)
+  if new.on_hand_delta < 0 and new.lot_no <> '-' then
+    select coalesce(sum(on_hand_delta),0) into on_hand from app.ledger
+      where tenant_id = new.tenant_id and item_type = new.item_type and item_id = new.item_id and lot_no = new.lot_no;
+    if on_hand < 0 then raise exception 'NEGATIVE_STOCK % lot %', new.item_id, new.lot_no using errcode = 'check_violation'; end if;
+  end if;
   return null;
 end $$;
 drop trigger if exists ledger_nonnegative_trg on app.ledger;

@@ -328,6 +328,7 @@ export function approvalReadiness(ds: DataSet, formulationId: string, targets: R
   const reviewed = Object.values(ds.experiments).filter((e) => e.formulationId === formulationId && e.status === 'reviewed');
   const passed = reviewed.filter((e) => e.outcome === 'pass').length;
   if (!passed) reasons.push('검토 완료된 합격 시험이 없습니다.');
+  if (!Object.keys(targets).length) reasons.push('판정 기준(목표 물성 또는 제품 규격)이 없어 승인할 수 없습니다. 과제 목표나 제품 규격을 먼저 정해 주세요.');
   const checks = checkTargets(ds, formulationId, targets);
   const missing = checks.filter((c) => c.status === 'unverified');
   const failed = checks.filter((c) => c.status === 'fail');

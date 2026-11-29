@@ -1,4 +1,4 @@
-import type { Actor, DataSet, Role } from './types';
+import type { Actor, DataSet, Recommendation, Role } from './types';
 import { DomainError } from './money';
 
 /**
@@ -174,8 +174,38 @@ export function projectDataSet(ds: DataSet, actor: Actor): DataSet {
   }
   if (!can(role, 'internalNote.read')) for (const c of Object.values(out.customers)) c.internalNote = '';
   if (!can(role, 'audit.read')) out.audit = [];
+  if (!can(role, 'rnd.read')) {
+    // R&D is need-to-know: only production BOMs (approved + linked to a product) remain visible
+    out.projects = {};
+    out.experiments = {};
+    out.samples = Object.fromEntries(Object.entries(out.samples).map(([id, s]) => [id, { ...s, formulationId: null }]));
+    out.formulations = Object.fromEntries(Object.entries(out.formulations).filter(([, f]) => f.status === 'approved' && !!f.productId));
+  }
+  const fullFinance = can(role, 'cost.read') && can(role, 'materialPrice.read') && can(role, 'quotes.read');
+  if (!fullFinance) {
+    // proof events / recommendations carry business text; redact money for roles without full finance access
+    for (const e of out.proofEvents) {
+      if (SENSITIVE_EVENT.test(e.eventType) || [e.result, e.decision, e.why, e.trigger].some((t) => MONEY.test(t ?? ''))) {
+        e.result = e.result ? '(권한상 숨김)' : '';
+        e.decision = e.decision ? '(권한상 숨김)' : '';
+        e.why = e.why ? '(권한상 숨김)' : '';
+        e.trigger = e.trigger ? '(권한상 숨김)' : '';
+      }
+      if (e.kpiKey && MONEY_KPI.test(e.kpiKey)) e.kpiValue = null;
+    }
+    out.recommendations = Object.fromEntries(Object.entries(out.recommendations).filter(([, r]) => r.role === role).map(([id, r]) => [id, can(role, 'cost.read') ? r : redactRecommendation(r)]));
+  }
   out.commands = {};
   return out;
+}
+
+const SENSITIVE_EVENT = /^(material\.price|quote\.|purchase\.|recommendation\.|import\.)/;
+const MONEY = /\d[\d,.]*\s*(원|만원|억|천원)|마진|원가|단가|매출/;
+const MONEY_KPI = /cost|loss|krw|margin|price|revenue|value/i;
+
+function redactRecommendation(r: Recommendation): Recommendation {
+  const clean = (t: string) => (MONEY.test(t) ? '(금액 정보는 권한상 숨김)' : t);
+  return { ...r, reason: clean(r.reason), expectedEffect: clean(r.expectedEffect), inputs: Object.fromEntries(Object.entries(r.inputs).filter(([k, v]) => !MONEY_KPI.test(k) && !/금액|원가|단가|매출|가격/.test(k) && !(typeof v === 'string' && MONEY.test(v)))) };
 }
 
 function projectForCustomer(out: DataSet, actor: Actor): DataSet {
@@ -183,7 +213,8 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   if (!cid) throw new DomainError('FORBIDDEN', '거래처 계정 정보가 없습니다.');
   const keep = <T extends { customerId?: string | null }>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([, v]) => v.customerId === cid));
   const me = out.customers[cid];
-  out.customers = me ? { [cid]: { ...me, internalNote: '', salesRepId: null } } : {};
+  out.customers = me ? { [cid]: { ...me, internalNote: '', salesRepId: null, grade: 'B', paymentTermsDays: me.paymentTermsDays } } : {};
+  out.counters = {};
   out.members = Object.fromEntries(Object.entries(out.members).filter(([id]) => id === actor.userId));
   out.requests = keep(out.requests);
   for (const r of Object.values(out.requests)) r.assigneeId = null;
@@ -201,7 +232,12 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   out.workOrders = Object.fromEntries(
     Object.entries(out.workOrders)
       .filter(([, w]) => w.allocations.some((a) => myOrderIds.has(a.orderId)))
-      .map(([id, w]) => [id, { ...w, formulationId: '', consumedLots: [], note: '', allocations: w.allocations.filter((a) => myOrderIds.has(a.orderId)), scrapQty: 0, reworkCount: 0, priority: 0 }]),
+      .map(([id, w]) => {
+        const mine = w.allocations.filter((a) => myOrderIds.has(a.orderId));
+        const myQty = mine.reduce((s, a) => s + a.qty, 0);
+        // a merged batch must not reveal other customers' volumes
+        return [id, { ...w, qty: myQty, goodQty: Math.min(w.goodQty, myQty), formulationId: '', consumedLots: [], note: '', allocations: mine, scrapQty: 0, reworkCount: 0, priority: 0 }];
+      }),
   );
   out.shipments = keep(out.shipments);
   out.samples = keep(out.samples);
@@ -237,6 +273,6 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   out.proofEvents = [];
   out.audit = [];
   out.commands = {};
-  out.settings = { ...out.settings, processSteps: out.settings.processSteps.map((s) => ({ ...s, costPerUnit: 0, setupCost: 0 })), reworkCostPerUnit: 0, minMarginBp: 0, targetMarginBp: 0, experimentCostKrw: 0, holdingCostRateBpPerYear: 0 };
+  out.settings = { ...out.settings, processSteps: out.settings.processSteps.map((s) => ({ ...s, costPerUnit: 0, setupCost: 0, capacityPerDay: 0 })), reworkCostPerUnit: 0, minMarginBp: 0, targetMarginBp: 0, experimentCostKrw: 0, holdingCostRateBpPerYear: 0, baselines: {}, defaultScrapRateBp: 0 };
   return out;
 }

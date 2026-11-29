@@ -44,6 +44,31 @@ function syncOrderStatus(tx: Tx, orderId: string): void {
   }
 }
 
+function demandByProduct(lines: { productId: string; qty: number }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const l of lines) m.set(l.productId, (m.get(l.productId) ?? 0) + l.qty);
+  return m;
+}
+
+/** Finished goods already promised to OTHER orders that are waiting for shipment. */
+function promisedToOthers(tx: Tx, productId: string, orderId: string): number {
+  return tx.all('orders').filter((o) => o.id !== orderId && o.status === 'ready_to_ship').reduce((s, o) => s + o.lines.filter((l) => l.productId === productId).reduce((a, l) => a + l.qty, 0), 0);
+}
+
+/** Value (KRW) of material already issued to a work order — becomes a loss when it is cancelled. */
+function consumedValue(tx: Tx, workOrderId: string): number {
+  return Math.round(tx.view().ledger.filter((e) => e.refId === workOrderId && e.itemType === 'material' && e.kind === 'issue').reduce((s, e) => {
+    const m = tx.find('materials', e.itemId);
+    return s + (-e.onHandDelta * e.unitPrice) / (m?.unit === 'kg' ? 1000 : 1);
+  }, 0));
+}
+
+/** A cancelled work order leaves no pending inspection or open task behind. */
+function closeOpenWork(tx: Tx, workOrderId: string, reason: string): void {
+  for (const i of tx.all('inspections').filter((i) => i.workOrderId === workOrderId && i.status === 'pending')) tx.update('inspections', i.id, { status: 'cancelled', dispositionReason: `작업지시 취소: ${reason}` }, '검사 취소(작업지시 취소)');
+  for (const t of tx.all('tasks').filter((t) => t.refId === workOrderId && ['open', 'in_progress'].includes(t.status))) tx.update('tasks', t.id, { status: 'cancelled' });
+}
+
 export const productionHandlers: Record<string, Handler> = {
   'workOrder.create': (tx, p) => {
     const productId = str(p.productId, '제품');
@@ -52,7 +77,7 @@ export const productionHandlers: Record<string, Handler> = {
     const f = tx.get('formulations', product.formulationId, '배합');
     // PRODUCTION GATE: never produce with an unverified formulation
     if (f.status !== 'approved') throw new DomainError('FORMULATION_NOT_APPROVED', '연구원 승인과 시험을 거친 배합만 생산에 사용할 수 있습니다.', { formulationId: f.id, status: f.status });
-    const orderIds = arr<string>(p.orderIds, '주문', { min: 1, max: 10 });
+    const orderIds = [...new Set(arr<string>(p.orderIds, '주문', { min: 1, max: 10 }).map((x) => String(x)))];
     const allocations = orderIds.map((orderId) => {
       const o = tx.get('orders', orderId, '주문');
       if (o.status !== 'confirmed' && o.status !== 'in_production') throw new DomainError('INVALID_TRANSITION', `${o.code}: 확정된 주문만 작업지시를 만들 수 있습니다.`);
@@ -224,12 +249,14 @@ export const productionHandlers: Record<string, Handler> = {
     assertTransition('workOrder', wo.status, 'cancelled');
     releaseReservations(tx, wo.id);
     tx.update('workOrders', wo.id, { status: 'cancelled', cancelReason: reason }, '작업지시 취소');
+    closeOpenWork(tx, wo.id, reason);
     for (const a of wo.allocations) {
       const o = tx.get('orders', a.orderId);
       const active = tx.all('workOrders').some((w) => w.id !== wo.id && w.status !== 'cancelled' && w.allocations.some((x) => x.orderId === o.id));
       if (!active && o.status === 'in_production') tx.update('orders', o.id, { status: 'confirmed' }, '작업지시 취소로 생산 대기');
     }
-    tx.event({ eventType: 'workOrder.cancelled', entityType: 'workOrder', entityId: wo.id, why: reason, cancelled: true, result: wo.consumedLots.length ? '이미 투입된 원재료는 손실로 기록' : '예약 원재료 해제' });
+    const lossKrw = consumedValue(tx, wo.id);
+    tx.event({ eventType: 'workOrder.cancelled', entityType: 'workOrder', entityId: wo.id, why: reason, cancelled: true, result: lossKrw > 0 ? `이미 투입된 원재료 ${lossKrw.toLocaleString('ko-KR')}원 손실(품질비용에 반영)` : '예약 원재료 해제', kpiKey: lossKrw > 0 ? 'cancel_loss' : null, kpiValue: lossKrw > 0 ? lossKrw : null });
     return { ok: true };
   },
 
@@ -239,6 +266,7 @@ export const productionHandlers: Record<string, Handler> = {
     const patch: Partial<WorkOrder> = {};
     if (p.priority !== undefined) patch.priority = int(p.priority, '우선순위', { min: -100, max: 1000 });
     if (p.plannedStart !== undefined) patch.plannedStart = date(p.plannedStart, '착수일', { notBefore: tx.today })!;
+    if ((patch.priority === undefined || patch.priority === wo.priority) && (patch.plannedStart === undefined || patch.plannedStart === wo.plannedStart)) throw new DomainError('NO_CHANGE', '바뀐 우선순위·착수일이 없습니다.');
     tx.update('workOrders', wo.id, patch, '생산 일정 변경');
     tx.event({ eventType: 'workOrder.rescheduled', entityType: 'workOrder', entityId: wo.id, decisionMethod: 'HUMAN', recommendationId: typeof p.recommendationId === 'string' ? p.recommendationId : null });
     return { ok: true };
@@ -247,6 +275,8 @@ export const productionHandlers: Record<string, Handler> = {
   'inspection.record': (tx, p) => {
     const ins = tx.get('inspections', str(p.inspectionId, '검사'), '품질검사');
     if (ins.status !== 'pending') throw new DomainError('INVALID_TRANSITION', '이미 판정된 검사입니다.');
+    const woCheck = tx.get('workOrders', ins.workOrderId);
+    if (woCheck.status !== 'qc_hold') throw new DomainError('INVALID_TRANSITION', '검사 대기 중인 작업지시가 아닙니다(취소되었거나 이미 처리됨).', { workOrderStatus: woCheck.status });
     const raw = obj(p.measured ?? {}, '측정값');
     const appearanceOk = p.appearanceOk === true;
     const items: InspectionItem[] = ins.items.map((it) => {
@@ -260,6 +290,7 @@ export const productionHandlers: Record<string, Handler> = {
     tx.update('inspections', ins.id, { items, status: pass ? 'passed' : 'failed', inspectorId: tx.actor.userId, inspectedAt: tx.now, coaIssued: pass }, pass ? '검사 합격' : '검사 불합격');
     const wo = tx.get('workOrders', ins.workOrderId);
     if (pass) {
+      assertTransition('workOrder', wo.status, 'in_progress');
       tx.update('workOrders', wo.id, { status: 'in_progress', currentStepIndex: wo.currentStepIndex + 1 }, '검사 합격 → 포장');
     }
     for (const t of tx.all('tasks').filter((t) => t.refId === wo.id && t.kind === 'inspection' && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
@@ -273,6 +304,8 @@ export const productionHandlers: Record<string, Handler> = {
     const disposition = oneOf(p.disposition, '처리 방법', ['rework', 'scrap', 'concession'] as const);
     if (disposition === 'concession' && !['owner', 'manager'].includes(tx.actor.role)) throw new DomainError('FORBIDDEN', '특채(조건부 합격)는 대표·관리자만 승인할 수 있습니다.');
     const wo = tx.get('workOrders', ins.workOrderId);
+    if (wo.status !== 'qc_hold') throw new DomainError('INVALID_TRANSITION', '검사 대기 중인 작업지시가 아닙니다(취소되었거나 이미 처리됨).', { workOrderStatus: wo.status });
+    assertTransition('workOrder', wo.status, 'in_progress');
     const reason = str(p.reason, '처리 사유', { min: 2, max: 300 });
     const lastGood = tx.all('stepRecords').filter((r) => r.workOrderId === wo.id && !r.correctedById).sort((a, b) => a.finishedAt.localeCompare(b.finishedAt)).pop()?.goodQty ?? wo.qty;
     const qty = disposition === 'concession' ? 0 : int(p.qty, '처리 수량', { min: 1, max: lastGood });
@@ -288,7 +321,14 @@ export const productionHandlers: Record<string, Handler> = {
       const qcIndex = steps.findIndex((s) => s.kind === 'inspection');
       tx.update('workOrders', wo.id, { status: 'in_progress', currentStepIndex: qcIndex + 1, scrapQty: wo.scrapQty + qty }, disposition === 'scrap' ? '부분 폐기 후 포장' : '특채 후 포장');
       if (disposition === 'scrap' && qty >= lastGood) {
+        releaseReservations(tx, wo.id);
         tx.update('workOrders', wo.id, { status: 'cancelled', cancelReason: '전량 폐기' });
+        closeOpenWork(tx, wo.id, '전량 폐기');
+        for (const a of wo.allocations) {
+          const o = tx.get('orders', a.orderId);
+          const active = tx.all('workOrders').some((w) => w.id !== wo.id && w.status !== 'cancelled' && w.allocations.some((x) => x.orderId === o.id));
+          if (!active && o.status === 'in_production') tx.update('orders', o.id, { status: 'confirmed' }, '전량 폐기로 재생산 필요');
+        }
       }
       if (disposition === 'scrap') tx.insert('tasks', { title: `폐기 ${qty.toLocaleString('ko-KR')}개 — 부족분 재생산 검토 (${wo.code})`, kind: 'replan', assigneeRole: 'manager', assigneeId: null, refType: 'workOrder', refId: wo.id, dueAt: null, status: 'open', completedAt: null });
     }
@@ -301,9 +341,9 @@ export const productionHandlers: Record<string, Handler> = {
     const o = tx.get('orders', str(p.orderId, '주문'), '주문');
     if (o.status !== 'in_production' && o.status !== 'confirmed') throw new DomainError('INVALID_TRANSITION', '생산 중이거나 확정된 주문만 재고 출하로 전환할 수 있습니다.');
     const ds = tx.view();
-    for (const l of o.lines) {
-      const available = lotBalances(ds, l.productId).reduce((s, x) => s + x.qty, 0);
-      if (available < l.qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', l.productId).name} 완제품 재고가 ${(l.qty - available).toLocaleString('ko-KR')}개 부족합니다. 부족분을 재생산해 주세요.`, { productId: l.productId, short: l.qty - available });
+    for (const [productId, need] of demandByProduct(o.lines)) {
+      const available = lotBalances(ds, productId).reduce((s, x) => s + x.qty, 0) - promisedToOthers(tx, productId, o.id);
+      if (available < need) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name} 완제품 재고가 ${(need - Math.max(0, available)).toLocaleString('ko-KR')}개 부족합니다(다른 출하 대기 주문 몫 제외). 부족분을 재생산해 주세요.`, { productId, short: need - Math.max(0, available) });
     }
     if (o.status === 'confirmed') tx.update('orders', o.id, { status: 'in_production' });
     tx.update('orders', o.id, { status: 'ready_to_ship' }, '완제품 재고로 출하 준비');
@@ -317,8 +357,10 @@ export const productionHandlers: Record<string, Handler> = {
     if (o.status !== 'ready_to_ship') throw new DomainError('INVALID_TRANSITION', '출하 대기 상태의 주문만 출하를 준비할 수 있습니다.');
     if (o.shipmentIds.some((id) => tx.find('shipments', id)?.status === 'prepared')) throw new DomainError('ALREADY_EXISTS', '이미 준비 중인 출하가 있습니다.');
     const ds = tx.view();
+    const used = new Map<string, number>();
+    for (const other of tx.all('shipments').filter((x) => x.status === 'prepared' && x.orderId !== o.id)) for (const l of other.lines) used.set(`${l.productId}|${l.lotNo}`, (used.get(`${l.productId}|${l.lotNo}`) ?? 0) + l.qty);
     const lines = o.lines.map((l) => {
-      const lots = lotBalances(ds, l.productId);
+      const lots = lotBalances(ds, l.productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${l.productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
       const own = tx.all('workOrders').filter((w) => w.status === 'completed' && w.allocations.some((a) => a.orderId === o.id) && w.productId === l.productId).map((w) => w.lotNo);
       const preferred = [...lots.filter((x) => own.includes(x.lotNo)), ...lots.filter((x) => !own.includes(x.lotNo))];
       let remaining = l.qty;
@@ -327,6 +369,8 @@ export const productionHandlers: Record<string, Handler> = {
         if (remaining <= 0) break;
         const take = Math.min(lot.qty, remaining);
         out.push({ productId: l.productId, qty: take, lotNo: lot.lotNo });
+        used.set(`${l.productId}|${lot.lotNo}`, (used.get(`${l.productId}|${lot.lotNo}`) ?? 0) + take);
+        lot.qty -= take;
         remaining -= take;
       }
       if (remaining > 0) throw new DomainError('FG_SHORTAGE', `${tx.get('products', l.productId).name} 완제품 재고가 ${remaining.toLocaleString('ko-KR')}개 부족합니다.`, { productId: l.productId, short: remaining });
@@ -342,9 +386,9 @@ export const productionHandlers: Record<string, Handler> = {
     assertTransition('shipment', sh.status, 'shipped');
     const carrier = str(p.carrier, '운송사', { min: 1, max: 40 });
     const trackingNo = str(p.trackingNo, '송장번호', { min: 3, max: 40 });
-    const ds = tx.view();
     for (const l of sh.lines) {
-      const lot = lotBalances(ds, l.productId).find((x) => x.lotNo === l.lotNo);
+      // fresh view per line: the previous line's ledger entry is already staged in this command
+      const lot = lotBalances(tx.view(), l.productId).find((x) => x.lotNo === l.lotNo);
       if (!lot || lot.qty < l.qty) throw new DomainError('FG_SHORTAGE', `LOT ${l.lotNo} 재고가 부족합니다.`);
       tx.ledger({ itemType: 'product', itemId: l.productId, lotNo: l.lotNo, kind: 'ship', onHandDelta: -l.qty, reservedDelta: 0, unitPrice: lot.unitPrice, refType: 'shipment', refId: sh.id });
     }

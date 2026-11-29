@@ -92,6 +92,7 @@ export const masterHandlers: Record<string, Handler> = {
     }
     if (!Object.keys(patch).length) throw new DomainError('INVALID_INPUT', '변경할 내용이 없습니다.');
     tx.update('products', prod.id, patch, '제품 정보 수정');
+    if (patch.listPrice !== undefined && patch.listPrice !== prod.listPrice) tx.event({ eventType: 'product.priceUpdated', entityType: 'product', entityId: prod.id, decisionMethod: 'HUMAN', result: `기준가 ${prod.listPrice.toLocaleString('ko-KR')} → ${Number(patch.listPrice).toLocaleString('ko-KR')}원`, recommendationId: typeof p.recommendationId === 'string' ? p.recommendationId : null });
     return { productId: prod.id };
   },
 };

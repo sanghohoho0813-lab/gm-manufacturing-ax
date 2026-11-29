@@ -34,6 +34,7 @@ export const rndHandlers: Record<string, Handler> = {
     const req = requestId ? tx.get('requests', requestId, '개발 요청') : null;
     if (req && req.type !== 'development') throw new DomainError('INVALID_INPUT', '개발 요청만 과제로 전환할 수 있습니다.');
     if (req?.linkedProjectId) throw new DomainError('ALREADY_EXISTS', '이미 과제가 생성된 요청입니다.');
+    if (req && ['closed', 'rejected', 'cancelled'].includes(req.status)) throw new DomainError('INVALID_TRANSITION', '취소·반려·종결된 요청으로는 과제를 만들 수 없습니다.');
     const targetsRaw = req?.requirement?.targets ?? (p.targets as Record<string, unknown>);
     const targets: Partial<Record<PropertyKey, { min?: number; max?: number }>> = {};
     for (const [k, v] of Object.entries(obj(targetsRaw ?? {}, '목표 물성'))) {
@@ -293,6 +294,7 @@ export const rndHandlers: Record<string, Handler> = {
   'sample.create': (tx, p) => {
     const r = tx.get('requests', str(p.requestId, '요청'), '샘플 요청');
     if (r.type !== 'sample' && r.type !== 'development') throw new DomainError('INVALID_INPUT', '샘플·개발 요청에서만 샘플을 만들 수 있습니다.');
+    if (['closed', 'rejected', 'cancelled'].includes(r.status)) throw new DomainError('INVALID_TRANSITION', '취소·반려·종결된 요청으로는 샘플을 만들 수 없습니다.');
     if (r.linkedSampleId && tx.find('samples', r.linkedSampleId)?.status !== 'cancelled') throw new DomainError('ALREADY_EXISTS', '이미 샘플이 준비 중입니다.');
     const productId = typeof p.productId === 'string' && p.productId ? p.productId : r.lines[0]?.productId ?? null;
     const formulationId = typeof p.formulationId === 'string' && p.formulationId ? p.formulationId : null;

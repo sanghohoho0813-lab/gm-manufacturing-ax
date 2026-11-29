@@ -1,5 +1,7 @@
 import type { ProcessStepConfig, Recommendation, TenantSettings } from '@/domain/types';
 import { DomainError } from '@/domain/money';
+import { addWorkDays } from '@/domain/calendar';
+import { assertCanRun } from '@/domain/permissions';
 import { assertTransition } from '@/domain/stateMachines';
 import { coachCandidates, progressOf } from '@/domain/coach';
 import { reorderSuggestions } from '@/domain/engines/inventory';
@@ -14,6 +16,9 @@ export const systemHandlers: Record<string, Handler> = {
   'task.complete': (tx, p) => {
     const t = tx.get('tasks', str(p.taskId, '업무'), '업무');
     assertTransition('task', t.status, 'done');
+    // approvals are closed by the approval itself; other tasks by their role (or owner/manager)
+    if (t.kind === 'approval') throw new DomainError('FORBIDDEN', '승인 업무는 승인·반려로만 처리됩니다.');
+    if (!['owner', 'manager'].includes(tx.actor.role) && t.assigneeRole !== tx.actor.role && t.assigneeId !== tx.actor.userId) throw new DomainError('FORBIDDEN', '담당 역할의 업무만 완료 처리할 수 있습니다.');
     tx.update('tasks', t.id, { status: 'done', completedAt: tx.now }, '업무 완료');
     return { ok: true };
   },
@@ -54,10 +59,13 @@ export const systemHandlers: Record<string, Handler> = {
     const r = tx.get('recommendations', str(p.recommendationId, '추천'), 'AX 추천');
     assertTransition('recommendation', r.status, 'adopted');
     let actionRef: Recommendation['actionRef'] = null;
+    // adopting a recommendation never grants more than the underlying command would
+    if (r.role !== tx.actor.role && !['owner', 'manager'].includes(tx.actor.role)) throw new DomainError('FORBIDDEN', '다른 역할에 배정된 추천은 채택할 수 없습니다.');
     if (r.type === 'reorder') {
+      assertCanRun(tx.actor, 'purchase.create');
       const s = reorderSuggestions(tx.view(), tx.now).find((x) => x.materialId === r.subjectId);
       const m = tx.get('materials', r.subjectId);
-      const po = tx.insert('purchaseOrders', { code: tx.nextCode('PO'), materialId: m.id, qty: s?.suggestedQty ?? m.orderMultiple, unitPrice: m.price, supplier: m.supplier, status: 'draft', expectedDate: tx.today, recommendationId: r.id, orderedAt: null, receivedAt: null, receivedLotNo: null }, 'AX 추천으로 발주 초안 생성');
+      const po = tx.insert('purchaseOrders', { code: tx.nextCode('PO'), materialId: m.id, qty: s?.suggestedQty ?? m.orderMultiple, unitPrice: m.price, supplier: m.supplier, status: 'draft', expectedDate: addWorkDays(tx.today, m.leadTimeDays, tx.ds.settings.workDays), recommendationId: r.id, orderedAt: null, receivedAt: null, receivedLotNo: null }, 'AX 추천으로 발주 초안 생성');
       actionRef = { type: 'purchaseOrder', id: po.id };
     }
     tx.update('recommendations', r.id, { status: 'adopted', adoptedAt: tx.now, actionRef }, 'AX 추천 채택');
@@ -137,8 +145,9 @@ export const systemHandlers: Record<string, Handler> = {
     if (kinds[kinds.length - 1] !== 'packing') throw new DomainError('INVALID_PROCESS', '마지막 작업 공정은 포장이어야 합니다.');
     if (kinds.filter((k) => k === 'inspection').length !== 1) throw new DomainError('INVALID_PROCESS', '품질검사 공정은 정확히 1개여야 합니다.');
     if (!kinds.includes('process')) throw new DomainError('INVALID_PROCESS', '가공 공정이 1개 이상 필요합니다.');
-    const before = tx.ds.settings.processSteps.filter((s) => s.enabled && EXECUTABLE_KINDS.includes(s.kind)).map((s) => s.id).join('>');
-    const after = exec.map((s) => s.id).join('>');
+    // structure = order of ids AND their kinds (swapping a kind under the same id breaks running WOs)
+    const before = tx.ds.settings.processSteps.filter((s) => s.enabled && EXECUTABLE_KINDS.includes(s.kind)).map((s) => `${s.id}:${s.kind}`).join('>');
+    const after = exec.map((s) => `${s.id}:${s.kind}`).join('>');
     if (before !== after && tx.all('workOrders').some((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status))) {
       throw new DomainError('PROCESS_IN_USE', '진행 중인 작업지시가 있어 공정 순서·구성을 바꿀 수 없습니다. 이름·능력·비용만 수정할 수 있습니다.');
     }
@@ -151,11 +160,14 @@ export const systemHandlers: Record<string, Handler> = {
     const key = str(p.kpiKey, 'KPI');
     if (!KPI_CONTRACTS.some((k) => k.key === key && k.type === tx.ds.meta.type)) throw new DomainError('NOT_FOUND', '이 기업 유형의 KPI가 아닙니다.');
     const method = str(p.method, '측정 방법', { min: 4, max: 300 });
+    const contract = KPI_CONTRACTS.find((k) => k.key === key)!;
+    // a LOCKED baseline is immutable: re-locking would let anyone move the goalposts
+    if (tx.ds.settings.baselines[key]?.status === 'LOCKED') throw new DomainError('BASELINE_LOCKED', '이미 잠긴 Baseline은 변경할 수 없습니다. 변경이 필요하면 새 KPI 기간으로 관리해 주세요.');
     let value: number;
     let sampleSize: number;
     if (p.value !== undefined && p.value !== '') {
       value = num(p.value, 'Baseline 값');
-      sampleSize = int(p.sampleSize, '표본 수', { min: 1, max: 1_000_000 });
+      sampleSize = int(p.sampleSize, '표본 수', { min: contract.minSample, max: 1_000_000 });
     } else {
       const k = computeKpi(tx.view(), key, tx.now);
       if (k.value === null || !k.sufficient) throw new DomainError('INSUFFICIENT_SAMPLE', '현재 기록의 표본이 부족해 Baseline으로 잠글 수 없습니다.');

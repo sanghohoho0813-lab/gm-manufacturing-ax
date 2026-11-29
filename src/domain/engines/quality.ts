@@ -143,6 +143,9 @@ export interface PoorQualityCost {
   reworkCost: number;
   scrapUnits: number;
   scrapCost: number;
+  /** Material already issued to work orders that were then cancelled (fully lost). */
+  cancelledBatchCost: number;
+  cancelledBatches: number;
   total: number;
   byProduct: { productId: string; reworkCost: number; scrapCost: number }[];
 }
@@ -181,11 +184,25 @@ export function costOfPoorQuality(ds: DataSet, from?: LocalDate, to?: LocalDate)
     }
     per.set(ins.productId, row);
   }
+  // cancelled batches: everything issued is lost (their step defects are not counted twice)
+  let cancelledBatchCost = 0;
+  let cancelledBatches = 0;
+  for (const wo of Object.values(ds.workOrders)) {
+    if (wo.status !== 'cancelled' || !inRange(ds, wo.updatedAt, from, to)) continue;
+    const issued = ds.ledger.filter((e) => e.refId === wo.id && e.itemType === 'material' && e.kind === 'issue');
+    if (!issued.length) continue;
+    const c = Math.round(issued.reduce((s, e) => s + (-e.onHandDelta * e.unitPrice) / (ds.materials[e.itemId]?.unit === 'kg' ? 1000 : 1), 0));
+    cancelledBatchCost += c;
+    cancelledBatches++;
+    const row = per.get(wo.productId) ?? { productId: wo.productId, reworkCost: 0, scrapCost: 0 };
+    row.scrapCost += c;
+    per.set(wo.productId, row);
+  }
   // in-process defects are scrapped at standard cost
   for (const r of validRecords(ds, from, to)) {
     if (r.defectQty <= 0) continue;
     const wo = ds.workOrders[r.workOrderId];
-    if (!wo) continue;
+    if (!wo || wo.status === 'cancelled') continue;
     const row = per.get(wo.productId) ?? { productId: wo.productId, reworkCost: 0, scrapCost: 0 };
     const c = r.defectQty * unitCost(wo.productId, wo.qty);
     scrapUnits += r.defectQty;
@@ -193,7 +210,7 @@ export function costOfPoorQuality(ds: DataSet, from?: LocalDate, to?: LocalDate)
     row.scrapCost += c;
     per.set(wo.productId, row);
   }
-  return { reworkUnits, reworkCost, scrapUnits, scrapCost, total: reworkCost + scrapCost, byProduct: [...per.values()].sort((a, b) => b.reworkCost + b.scrapCost - (a.reworkCost + a.scrapCost)) };
+  return { reworkUnits, reworkCost, scrapUnits, scrapCost, cancelledBatchCost, cancelledBatches, total: reworkCost + scrapCost + cancelledBatchCost, byProduct: [...per.values()].sort((a, b) => b.reworkCost + b.scrapCost - (a.reworkCost + a.scrapCost)) };
 }
 
 export interface LotTrace {
@@ -223,8 +240,16 @@ export function traceLot(ds: DataSet, lotNo: string): LotTrace | null {
 
 /** First-pass yield of inspections in a window (passed without disposition / total decided). */
 export function firstPassYield(ds: DataSet, from?: LocalDate, to?: LocalDate): { rateBp: number | null; n: number } {
-  const decided = Object.values(ds.inspections).filter((i) => i.inspectedAt && i.status !== 'pending' && inRange(ds, i.inspectedAt, from, to));
+  // FIRST inspection per work order only: re-inspections after rework are not first-pass attempts,
+  // and a concession (특채) is a deviation, not a pass.
+  const firstByWo = new Map<string, (typeof ds.inspections)[string]>();
+  for (const i of Object.values(ds.inspections)) {
+    if (!i.inspectedAt || i.status === 'pending' || i.status === 'cancelled') continue;
+    const prev = firstByWo.get(i.workOrderId);
+    if (!prev || i.inspectedAt < prev.inspectedAt!) firstByWo.set(i.workOrderId, i);
+  }
+  const decided = [...firstByWo.values()].filter((i) => inRange(ds, i.inspectedAt!, from, to));
   if (!decided.length) return { rateBp: null, n: 0 };
-  const passed = decided.filter((i) => i.status === 'passed' || (i.status === 'dispositioned' && i.disposition === 'concession')).length;
+  const passed = decided.filter((i) => i.status === 'passed').length;
   return { rateBp: roundHalfUp((passed / decided.length) * 10000), n: decided.length };
 }
