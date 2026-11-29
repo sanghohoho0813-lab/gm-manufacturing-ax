@@ -42,6 +42,8 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'quote.cancel': ['owner', 'manager', 'sales'],
   'order.confirm': ['owner', 'manager', 'sales'],
   'order.cancel': MGMT,
+  'order.close': ['owner', 'manager', 'sales'],
+  'order.readyFromStock': MGMT,
   'customer.create': ['owner', 'manager', 'sales'],
   'customer.update': ['owner', 'manager', 'sales'],
   // production

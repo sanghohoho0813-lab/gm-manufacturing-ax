@@ -19,7 +19,7 @@ function inRange(ds: DataSet, iso: string, from?: LocalDate, to?: LocalDate): bo
 }
 
 function validRecords(ds: DataSet, from?: LocalDate, to?: LocalDate) {
-  return Object.values(ds.stepRecords).filter((r) => !r.isCorrection && !r.correctedById && inRange(ds, r.finishedAt, from, to));
+  return Object.values(ds.stepRecords).filter((r) => !r.correctedById && inRange(ds, r.finishedAt, from, to));
 }
 
 export interface DefectSummary {

@@ -36,7 +36,7 @@ export function workOrderActual(ds: DataSet, wo: WorkOrder): WorkOrderActual {
   let conversion = 0;
   const passesByStep = new Map<string, number>();
   for (const r of Object.values(ds.stepRecords)) {
-    if (r.workOrderId !== wo.id || r.isCorrection || r.correctedById) continue;
+    if (r.workOrderId !== wo.id || r.correctedById) continue;
     const step = ds.settings.processSteps.find((s) => s.id === r.stepId);
     if (!step) continue;
     conversion += step.costPerUnit * r.inputQty;

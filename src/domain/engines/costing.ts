@@ -190,7 +190,7 @@ export function measuredScrapRate(ds: DataSet, productId: string, minUnits = 500
   let good = 0;
   let defect = 0;
   for (const rec of Object.values(ds.stepRecords)) {
-    if (rec.isCorrection || rec.correctedById) continue;
+    if (rec.correctedById) continue;
     const wo = ds.workOrders[rec.workOrderId];
     if (!wo || wo.productId !== productId) continue;
     const step = ds.settings.processSteps.find((s) => s.id === rec.stepId);

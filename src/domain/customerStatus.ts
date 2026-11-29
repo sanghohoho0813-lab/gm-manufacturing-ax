@@ -44,6 +44,11 @@ export function requestCustomerStatus(ds: DataSet, r: CustomerRequest): Customer
       return { label: '검토 중', tone: 'progress', detail: '담당자가 처리하고 있습니다.', progress: 40, nextAction: null };
     }
     case 'answered':
+      if (r.type === 'development' && r.linkedProjectId && ds.projects[r.linkedProjectId]) {
+        const st = ds.projects[r.linkedProjectId].status;
+        if (st === 'transferred') return { label: '양산 가능', tone: 'done', detail: r.answer || '양산 제품으로 등록되었습니다.', progress: 100, nextAction: '견적을 요청하세요.' };
+        if (st === 'dropped') return { label: '개발 중단', tone: 'stopped', detail: r.answer, progress: 100, nextAction: null };
+      }
       if (r.type === 'quote' && r.linkedQuoteId) {
         const q = ds.quotes[r.linkedQuoteId];
         if (q) return quoteCustomerStatus(q);

@@ -124,9 +124,19 @@ export interface RuleViolation {
   detail: string;
 }
 
+/** Thermal-interface compounds (≥30 % thermal filler) follow a separate DEMO bound set. */
+export const THERMAL_BOUNDS: typeof CATEGORY_BOUNDS = CATEGORY_BOUNDS.map((b) =>
+  b.label === '베이스 폴리머' ? { ...b, minBp: 1000 } : b.label === '충전제 합계' ? { ...b, maxBp: 8500 } : b,
+);
+
+export function boundsFor(ds: DataSet, lines: FormulationLine[]): typeof CATEGORY_BOUNDS {
+  const thermal = lines.filter((l) => ds.materials[l.materialId]?.category === 'filler_thermal').reduce((s, l) => s + l.bp, 0);
+  return thermal >= 3000 ? THERMAL_BOUNDS : CATEGORY_BOUNDS;
+}
+
 export function ruleViolations(ds: DataSet, lines: FormulationLine[], excludedTags: string[]): RuleViolation[] {
   const v: RuleViolation[] = [];
-  for (const b of CATEGORY_BOUNDS) {
+  for (const b of boundsFor(ds, lines)) {
     const total = lines.filter((l) => b.categories.includes(ds.materials[l.materialId]?.category as MaterialCategory)).reduce((s, l) => s + l.bp, 0);
     if (total < b.minBp || total > b.maxBp) {
       v.push({ rule: `${b.label} 비율`, detail: `${(total / 100).toFixed(2)}% (허용 ${(b.minBp / 100).toFixed(2)}~${(b.maxBp / 100).toFixed(2)}%, 시연용 규칙)` });
