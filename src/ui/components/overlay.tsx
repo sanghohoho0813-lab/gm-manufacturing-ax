@@ -137,6 +137,7 @@ export function useBackToClose(open: boolean, onClose: () => void) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const pending = useRef<(() => void) | null>(null);
+  const inFlight = useRef(false); // a Back is already on its way (double click on X must not go back twice)
   const ours = () => (window.history.state as { gmxOverlay?: string } | null)?.gmxOverlay === id;
   useEffect(() => {
     if (!open) return;
@@ -147,6 +148,7 @@ export function useBackToClose(open: boolean, onClose: () => void) {
       pushed.current = false;
     }
     const onPop = () => {
+      inFlight.current = false;
       if (!pushed.current) return;
       pushed.current = false;
       const then = pending.current;
@@ -160,13 +162,19 @@ export function useBackToClose(open: boolean, onClose: () => void) {
       // closed by X / Esc / backdrop / code: take our entry off the history again
       if (pushed.current) {
         pushed.current = false;
-        if (ours()) window.history.back();
+        if (ours() && !inFlight.current) window.history.back();
       }
+      inFlight.current = false;
     };
   }, [open, id]); // eslint-disable-line react-hooks/exhaustive-deps -- `ours` reads only refs/history
   return useCallback((then?: () => void) => {
+    if (inFlight.current) {
+      if (then) pending.current = then; // already closing: just remember what to do next
+      return;
+    }
     if (pushed.current && ours()) {
       pending.current = then ?? null;
+      inFlight.current = true;
       window.history.back(); // onPop closes, then runs `then`
     } else {
       closeRef.current();

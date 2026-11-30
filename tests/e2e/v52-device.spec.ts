@@ -168,3 +168,54 @@ test('red team P2: switching 모바일 → PC+모바일 keeps the frame (no relo
   await expect(page.getByTestId('mobile-stage')).toBeVisible();
   await expect(page.getByTestId('course-runner')).toBeVisible();
 });
+
+test('re-review P1: buttons in the shared settings panel really navigate (close first, then go); one Back returns', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.goto('/sme/ax/inventory');
+  await page.getByTestId('open-settings').click();
+  await page.getByTestId('settings-drawer').getByRole('button', { name: '시연·도입 가이드' }).click();
+  await expect(page).toHaveURL(/\/sme\/ax\/guide$/);
+  await expect(page.getByTestId('settings-drawer')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sme\/ax\/inventory$/);
+  await page.getByTestId('open-settings').click();
+  await page.getByTestId('ss-tour').click();
+  await expect(page).toHaveURL(/\/sme\/ax$/);
+  await expect(page.getByTestId('tour')).toHaveCount(1); // the tour container itself has no box; its steps are fixed children
+  await expect(page.getByTestId('tour')).toContainText('업무 순서대로 묶은 메뉴');
+  await page.keyboard.press('Escape');
+  await page.goto('/sme/portal/products');
+  await page.getByTestId('portal-settings').click();
+  await page.getByTestId('settings-drawer').getByRole('button', { name: '담당자에게 문의' }).click();
+  await expect(page).toHaveURL(/\/sme\/portal\/request\/inquiry$/);
+});
+
+test('re-review N2/N3: double-click on X goes back only once; switching AX ↔ portal INSIDE a preview frame sticks', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/ax/inventory');
+  await page.goto('/gm/ax/planning');
+  await page.getByTestId('open-settings').click();
+  await expect(page.getByTestId('settings-drawer')).toBeVisible();
+  await page.getByTestId('settings-drawer').getByLabel('닫기').dblclick();
+  await expect(page.getByTestId('settings-drawer')).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await expect(page).toHaveURL(/\/gm\/ax\/planning$/);
+  // surface switch inside the 390px frame
+  await page.getByTestId('device-switch-mobile').click();
+  const frame = page.frameLocator('[data-testid="device-frame"]');
+  await frame.getByTestId('mobile-more').click();
+  await frame.getByTestId('drawer-to-portal').click();
+  await expect(page).toHaveURL(/\/gm\/portal$/);
+  await expect(frame.getByTestId('portal-header')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/gm\/portal$/);
+  await frame.getByTestId('portal-more').click();
+  await frame.getByTestId('drawer-to-ax').click();
+  await expect(page).toHaveURL(/\/gm\/ax$/);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/gm\/ax$/);
+  // closing the preview gives focus back to the page
+  await page.getByTestId('device-exit').click();
+  await expect(page.locator('#main')).toBeFocused();
+});

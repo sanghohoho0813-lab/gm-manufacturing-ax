@@ -58,13 +58,18 @@ export interface SettingsIds {
 }
 const DRAWER_IDS: SettingsIds = { view: 'ss-view-toggle', device: 'ss-device-switch', font: 'ss-font-scale', motion: 'ss-motion', themePrefix: 'ss-theme-' };
 
-export function ScreenSettingsPanel({ surface, ids = DRAWER_IDS, onDone }: { surface: 'ax' | 'portal'; ids?: SettingsIds; onDone?: () => void }) {
+/**
+ * `onDone(then)`: the panel's host closes itself FIRST and then runs `then` (navigation, tour…). The
+ * host's Back-to-close removes a history entry asynchronously — navigating before that would be undone.
+ */
+export function ScreenSettingsPanel({ surface, ids = DRAWER_IDS, onDone }: { surface: 'ax' | 'portal'; ids?: SettingsIds; onDone?: (then?: () => void) => void }) {
   const prefs = usePrefs();
   const { mode, member, base } = useTenant();
   const router = useRouter();
   const { desktop, inFrame } = useDevice();
   // existing LIVE limit kept: real customers do not get device previews (only the screen that fits the device)
   const devicePreviewAllowed = !(mode === 'LIVE' && member.role === 'customer');
+  const go = (then: () => void) => (onDone ? onDone(then) : then());
   return (
     <div className="space-y-5" data-testid="screen-settings">
       <section aria-labelledby={`${ids.view}-h`}>
@@ -115,14 +120,14 @@ export function ScreenSettingsPanel({ surface, ids = DRAWER_IDS, onDone }: { sur
         <div className="flex flex-wrap gap-2">
           {surface === 'ax' ? (
             <>
-              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax`); setTimeout(startTour, 400); }} data-testid="ss-tour">화면 안내 시작</button>
-              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax/guide`); }}>{mode === 'DEMO' ? '시연·도입 가이드' : '도입 가이드'}</button>
-              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax/settings`); }}>전체 설정 화면</button>
+              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => go(() => { router.push(`${base}/ax`); setTimeout(startTour, 400); })} data-testid="ss-tour">화면 안내 시작</button>
+              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => go(() => router.push(`${base}/ax/guide`))}>{mode === 'DEMO' ? '시연·도입 가이드' : '도입 가이드'}</button>
+              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => go(() => router.push(`${base}/ax/settings`))}>전체 설정 화면</button>
             </>
           ) : (
             <>
-              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/portal/request/inquiry`); }}>담당자에게 문의</button>
-              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); window.dispatchEvent(new Event('gmx:open-future')); }}>향후 확장 기능 보기</button>
+              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => go(() => router.push(`${base}/portal/request/inquiry`))}>담당자에게 문의</button>
+              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => go(() => window.dispatchEvent(new Event('gmx:open-future')))}>향후 확장 기능 보기</button>
             </>
           )}
         </div>
@@ -153,7 +158,7 @@ export function ScreenSettingsHost({ surface }: { surface: 'ax' | 'portal' }) {
   const closeThen = useBackToClose(open, () => setOpen(false));
   return (
     <Drawer open={open} onClose={() => closeThen()} title={<span className="inline-flex items-center gap-2"><Settings2 className="h-5 w-5" aria-hidden /> 화면 설정</span>} testId="settings-drawer">
-      <ScreenSettingsPanel surface={surface} onDone={() => closeThen()} />
+      <ScreenSettingsPanel surface={surface} onDone={(then) => closeThen(then)} />
     </Drawer>
   );
 }

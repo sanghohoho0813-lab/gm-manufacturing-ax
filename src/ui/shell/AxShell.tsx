@@ -182,7 +182,7 @@ export function RoleSwitch({ size = 'md' }: { size?: 'md' | 'lg' }) {
     <label className="inline-flex items-center gap-1.5" data-tour="role">
       <UserRound className="h-4 w-4 text-muted" aria-hidden />
       <span className="sr-only">시연 역할 전환</span>
-      <select value={member.id} onChange={(e) => setMember(e.target.value)} className={cx('rounded-lg border border-line bg-raised px-2 text-ink', size === 'lg' ? 'h-11 min-w-0 flex-1 text-[0.86rem]' : 'h-9 max-w-[124px] text-[0.78rem] min-[1700px]:max-w-[170px]')} data-testid="role-switch">
+      <select value={member.id} onChange={(e) => setMember(e.target.value)} className={cx('rounded-lg border border-line bg-raised px-2 text-ink', size === 'lg' ? 'h-11 min-w-0 flex-1 text-[0.86rem]' : 'h-9 max-w-[160px] text-[0.78rem] min-[1700px]:max-w-[190px]')} data-testid="role-switch">
         {staff.map((m) => (
           <option key={m.id} value={m.id}>
             {ROLE_LABEL[m.role]} · {m.name}
@@ -368,7 +368,7 @@ export function AxShell({ children }: { children: ReactNode }) {
           <DesktopHeader compact={dual} />
           <MobileHeader onMenu={() => setMenu(true)} />
           {storageWarning && <div className="bg-warning/10 px-4 py-2 text-center text-[0.78rem] text-warning">{storageWarning}</div>}
-          <main id="main" className="mx-auto w-full max-w-[1640px] flex-1 px-4 pb-28 pt-5 md:px-6 lg:px-8 lg:pb-12 lg:pt-7">
+          <main id="main" tabIndex={-1} style={{ outline: 'none' }} className="mx-auto w-full max-w-[1640px] flex-1 px-4 pb-28 pt-5 md:px-6 lg:px-8 lg:pb-12 lg:pt-7">
             <Breadcrumb />
             {children}
             {!inFrame && <Watermark />}

@@ -164,7 +164,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main id="main" className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:px-6 md:pb-16">{children}</main>
+        <main id="main" tabIndex={-1} style={{ outline: 'none' }} className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:px-6 md:pb-16">{children}</main>
         <footer className="border-t border-line bg-raised pb-20 md:pb-0">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-1 px-4 py-6 text-[0.76rem] text-muted md:flex-row md:justify-between md:px-6">
             <span>{profile.companyName} 고객 플랫폼{mode === 'DEMO' ? ' · 제안·시연용 샘플' : ''}</span>

@@ -93,7 +93,7 @@ export function DeviceSwitch({ variant = 'header', testId = 'device-switch' }: {
             aria-label={DEVICE_LABEL[v]}
             title={DEVICE_LABEL[v]}
             onClick={() => choose(v)}
-            className={cx('press inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] font-medium', active ? 'bg-raised text-ink shadow-card ring-1 ring-line' : 'text-muted hover:text-ink')}
+            className={cx('press inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] font-medium', variant === 'host' ? 'h-11 min-w-[44px] justify-center md:h-8 md:min-w-0' : 'h-8', active ? 'bg-raised text-ink shadow-card ring-1 ring-line' : 'text-muted hover:text-ink')}
             data-testid={`${testId}-${v}`}
           >
             {DEVICE_ICON[v]}
@@ -213,6 +213,8 @@ function PcFrame({ reloadKey, availHeight }: { reloadKey: number; availHeight: n
   );
 }
 
+let frameAnnounced = false;
+
 /** Inside a frame: say "ready", report the frame's own navigations, and FOLLOW host navigation with replace. */
 export function FrameSync() {
   const inFrame = useInFrame();
@@ -221,12 +223,13 @@ export function FrameSync() {
   const router = useRouter();
   const path = currentPath(pathname, search);
   const following = useRef<string | null>(null);
-  const announced = useRef(false);
   useEffect(() => {
     if (!inFrame) return;
-    if (!announced.current) {
-      // first render: do NOT report the (possibly stale) initial URL — ask the host instead
-      announced.current = true;
+    if (!frameAnnounced) {
+      // first render of THIS frame document: do NOT report the (possibly stale) initial URL — ask the host.
+      // Module-level flag: switching AX ↔ portal inside the frame remounts this component but must not
+      // ask again (the host would answer with its old path and undo the switch).
+      frameAnnounced = true;
       window.parent.postMessage({ type: MSG_READY }, window.location.origin);
       return;
     }
@@ -259,7 +262,7 @@ function DeviceHostBar({ layout, extra, onRetry, barRef }: { layout: DeviceLayou
   const { choose } = useDevice();
   const label = layout === 'mobileFrame' ? '모바일 보기 미리보기 (390px)' : layout === 'pcFrame' ? 'PC 보기 미리보기 (1280px)' : layout === 'compare' ? 'PC+모바일 비교 (탭으로 번갈아 보기)' : 'PC+모바일 보기';
   return (
-    <div ref={barRef} tabIndex={-1} className="sticky top-0 z-40 border-b border-line bg-raised/95 px-3 py-1.5 outline-none backdrop-blur md:px-6 md:py-2" data-testid="device-host-bar" aria-label={`${label} — 기기 보기 제어`}>
+    <div ref={barRef} tabIndex={-1} style={{ outline: 'none' }} className="sticky top-0 z-40 border-b border-line bg-raised/95 px-3 py-1.5 backdrop-blur md:px-6 md:py-2" data-testid="device-host-bar" aria-label={`${label} — 기기 보기 제어`}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span className="text-[0.8rem] font-bold text-ink" data-testid="device-host-label">{label}</span>
@@ -268,10 +271,10 @@ function DeviceHostBar({ layout, extra, onRetry, barRef }: { layout: DeviceLayou
         <div className="flex flex-wrap items-center gap-1.5">
           {extra}
           <DeviceSwitch variant="host" testId="host-device-switch" />
-          <button type="button" onClick={onRetry} className="press inline-flex h-9 items-center gap-1 rounded-lg border border-line bg-raised px-2.5 text-[0.78rem] text-ink-2" aria-label="미리보기 다시 불러오기" title="미리보기 다시 불러오기" data-testid="device-retry">
+          <button type="button" onClick={onRetry} className="press inline-flex h-11 min-w-[44px] items-center justify-center gap-1 rounded-lg border border-line bg-raised px-2.5 text-[0.78rem] text-ink-2 md:h-9" aria-label="미리보기 다시 불러오기" title="미리보기 다시 불러오기" data-testid="device-retry">
             <RefreshCw className="h-3.5 w-3.5" aria-hidden /><span className="hidden md:inline">다시 불러오기</span>
           </button>
-          <button type="button" onClick={() => choose('auto')} className="press inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-3 text-[0.8rem] font-bold text-on-primary" aria-label="미리보기 종료 — 실제 기기에 맞게 보기" data-testid="device-exit">
+          <button type="button" onClick={() => choose('auto')} className="press inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-3 text-[0.8rem] font-bold text-on-primary md:h-9" aria-label="미리보기 종료 — 실제 기기에 맞게 보기" data-testid="device-exit">
             <X className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">미리보기 </span>종료
           </button>
         </div>
@@ -335,7 +338,7 @@ export function DeviceStage({ children, toolbar, allowPreview = true }: { childr
   const testId = layout === 'mobileFrame' ? 'mobile-stage' : layout === 'pcFrame' ? 'pc-stage' : layout === 'compare' ? 'compare-stage' : layout === 'dual' ? 'dual-view' : undefined;
   // the visible area for a frame: the screen minus the bar, the tab row / caption and some padding
   // the visible area for a frame: screen − preview bar − stage padding − (compare tab row); PcFrame subtracts its caption
-  const avail = Math.max(320, vh - barH - 32 - (layout === 'compare' ? 60 : 0));
+  const avail = Math.max(160, vh - barH - 32 - (layout === 'compare' ? 60 : 0));
   const showPhone = layout === 'mobileFrame' || layout === 'dual' || (layout === 'compare' && tab === 'mobile');
   const showPc = layout === 'pcFrame' || (layout === 'compare' && tab === 'pc');
   // The real app and each preview frame stay mounted at FIXED places in the tree in every mode (only
@@ -367,7 +370,8 @@ export function DeviceStage({ children, toolbar, allowPreview = true }: { childr
           )}
           style={layout === 'dual' ? { top: barH, height: `calc(100dvh - ${barH}px)` } : undefined}
         >
-          {(layout === 'mobileFrame' || layout === 'dual' || layout === 'compare') && <PhoneFrame reloadKey={reloadKey} maxHeight={avail + 110} />}
+          {/* the phone frame's own caption (≈28px) and slot padding (≈32px) are inside `avail` too */}
+          {(layout === 'mobileFrame' || layout === 'dual' || layout === 'compare') && <PhoneFrame reloadKey={reloadKey} maxHeight={layout === 'dual' ? vh - barH + 40 : avail + 40} />}
         </div>
         {/* PC frame slot: the same element for PC 보기 / 비교 (phones) */}
         <div hidden={!showPc} className="p-3">
