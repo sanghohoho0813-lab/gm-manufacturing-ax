@@ -38,6 +38,7 @@ function DocFrame({ title, children }: { title: string; children: React.ReactNod
     <div className="mx-auto max-w-3xl">
       <div className="no-print mb-3 flex justify-between"><button onClick={() => window.history.back()} className="text-[0.84rem] text-primary">← 뒤로</button><Button size="sm" variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>인쇄·PDF 저장</Button></div>
       <Card className="p-8">
+        {/* eslint-disable-next-line no-restricted-syntax -- structural: printed document letterhead rule, not a card accent */}
         <div className="flex items-start justify-between border-b-2 border-ink pb-3">
           <div><div className="text-[0.74rem] font-bold text-muted">{profile.companyName}</div><h1 className="text-[1.4rem] font-bold">{title}</h1></div>
           <div className="rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-[0.7rem] font-bold text-warning">시연용 문서 · 실제 성적서 아님</div>

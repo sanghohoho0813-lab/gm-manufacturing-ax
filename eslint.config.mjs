@@ -18,6 +18,25 @@ export default [
           selector: "Literal[value=/^#(?:DC2626|EF4444|E11D48)$/i]",
           message: 'Hard-coded red accent is banned; use semantic danger token (var(--danger)).',
         },
+        // v5.1 §3 — one-sided accent borders on boxes are permanently banned (any side, any colour).
+        // Structural lines (tab underline, sidebar separator, table rows) must be marked with an
+        // eslint-disable-next-line comment that states why they are structural.
+        {
+          selector: "Literal[value=/(?:^|\\s|:)border-[lrtbse]-(?:[2-9]|\\[|(?!0\\b|line\\b|transparent\\b)[a-z])/]",
+          message: 'One-sided accent border (v5.1 §3): use a uniform 4-side border, icon or status label instead.',
+        },
+        {
+          selector: "TemplateElement[value.raw=/(?:^|\\s|:)border-[lrtbse]-(?:[2-9]|\\[|(?!0\\b|line\\b|transparent\\b)[a-z])/]",
+          message: 'One-sided accent border (v5.1 §3): use a uniform 4-side border, icon or status label instead.',
+        },
+        {
+          selector: "Literal[value=/(?:before|after):(?:w|h)-(?:px|0\\.5|1|1\\.5|2)(?:\\s|$)/]",
+          message: 'Pseudo-element accent strip (v5.1 §3) is banned.',
+        },
+        {
+          selector: "Property[key.name=/^border(?:Left|Right|Top|Bottom)(?:Width|Color)?$/]",
+          message: 'Inline one-sided border style (v5.1 §3) is banned.',
+        },
       ],
     },
   },

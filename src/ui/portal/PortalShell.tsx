@@ -100,7 +100,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
           <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-4 md:px-6">
             <button className="press rounded-lg p-2 md:hidden" onClick={() => setMenu(true)} aria-label="전체 메뉴 열기" data-testid="portal-menu"><Menu className="h-6 w-6" /></button>
             <Link href={href('')} className="flex items-center gap-2" aria-label="고객 플랫폼 홈">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-shell"><span className="text-[0.74rem] font-black text-wordmark">{profile.slug === 'gm' ? 'GM' : 'NS'}</span></span>
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-shell"><span className="text-[0.74rem] font-extrabold text-wordmark">{profile.slug === 'gm' ? 'GM' : 'NS'}</span></span>
               <span className="hidden whitespace-nowrap leading-tight sm:block"><span className="block text-[0.92rem] font-bold">{profile.shortName}</span><span className="hidden text-[0.68rem] text-muted xl:block">{profile.portal.brandLine}</span></span>
             </Link>
             <nav className="ml-2 hidden min-w-0 items-center gap-0.5 md:flex" aria-label="고객 메뉴">

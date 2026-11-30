@@ -1,6 +1,10 @@
+/* FONT CONTRACT (v5.1 §1): Noto Sans KR only, self-hosted WOFF2 (SIL OFL, @fontsource) with Korean +
+   Latin subsets. Every weight the UI uses is loaded for real — no synthesized bold. */
 @import '@fontsource/noto-sans-kr/400.css';
 @import '@fontsource/noto-sans-kr/500.css';
+@import '@fontsource/noto-sans-kr/600.css';
 @import '@fontsource/noto-sans-kr/700.css';
+@import '@fontsource/noto-sans-kr/800.css';
 
 @tailwind base;
 @tailwind components;
@@ -26,6 +30,7 @@
   --info: 47 111 214;
   /* AI spots: one fixed violet→indigo signature across all themes (user request: AI must stand out) */
   --ai: 124 58 237;
+  --font-sans: 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --ai-2: 79 70 229;
   --g-ops: 91 141 239;
   --g-growth: 215 154 67;
@@ -150,6 +155,8 @@
 :root[data-surface='portal'][data-font='lg'] { --font-scale: 20px; }
 
 html {
+  font-family: var(--font-sans);
+  font-synthesis: none;
   font-size: var(--font-scale);
   -webkit-text-size-adjust: 100%;
   background: rgb(var(--canvas));
@@ -159,6 +166,9 @@ body {
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+/* form controls, SVG/chart text and print use the same family (browsers do not inherit by default) */
+button, input, select, textarea { font: inherit; }
+svg text { font-family: var(--font-sans); }
 .num, .tabular { font-variant-numeric: tabular-nums; }
 .break-any { overflow-wrap: anywhere; }
 

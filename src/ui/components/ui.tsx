@@ -48,7 +48,7 @@ export function CardHeader({ title, sub, action, icon }: { title: ReactNode; sub
       <div className="flex min-w-0 items-start gap-3">
         {icon}
         <div className="min-w-0">
-          <h3 className="text-[1.02rem] font-bold leading-snug text-ink">{title}</h3>
+          <h3 className="text-[1.02rem] font-semibold leading-snug text-ink">{title}</h3>
           {sub && <p className="mt-0.5 text-[0.82rem] text-muted">{sub}</p>}
         </div>
       </div>
@@ -384,6 +384,7 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
   return (
     <div className="scrollbar-thin -mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1" role="tablist">
       {tabs.map((t) => (
+        // eslint-disable-next-line no-restricted-syntax -- structural: active tab underline (v5.1 §3.2 allowed)
         <button key={t.value} role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)} className={cx('press relative -mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-[0.88rem] font-medium', value === t.value ? 'border-primary text-ink' : 'border-transparent text-muted hover:text-ink')}>
           {t.label}
           {t.count !== undefined && <span className={cx('num ml-1.5 rounded-full px-1.5 text-[0.72rem]', value === t.value ? 'bg-primary/10 text-primary' : 'bg-canvas text-muted')}>{t.count}</span>}

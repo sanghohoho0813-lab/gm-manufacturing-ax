@@ -58,7 +58,7 @@ function Wordmark({ compact }: { compact?: boolean }) {
   return (
     <div className={cx('flex items-center gap-2.5', compact && 'flex-col gap-1')}>
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-wordmark/15 ring-1 ring-wordmark/40">
-        <span className="text-[0.78rem] font-black tracking-tight text-wordmark">GM</span>
+        <span className="text-[0.78rem] font-extrabold tracking-tight text-wordmark">GM</span>
       </div>
       {!compact && (
         <div className="min-w-0 leading-tight">

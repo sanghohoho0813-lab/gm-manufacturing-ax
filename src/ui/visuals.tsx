@@ -27,7 +27,7 @@ export function CartridgeArt({ color = '#E9EDF2', cap = 'rgb(var(--primary))', l
       <rect x="40" y="44" width="40" height="14" rx="4" fill={cap} />
       <rect x="22" y="56" width="76" height="150" rx="10" fill={`url(#${id}-body)`} stroke="#7d8792" strokeOpacity=".35" />
       <rect x="22" y="96" width="76" height="62" fill="rgb(var(--shell))" opacity=".92" />
-      <text x="60" y="125" textAnchor="middle" fontSize="18" fontWeight="800" fill="rgb(var(--wordmark))" fontFamily="sans-serif">{label}</text>
+      <text x="60" y="125" textAnchor="middle" fontSize="18" fontWeight="800" fill="rgb(var(--wordmark))">{label}</text>
       <rect x="34" y="136" width="52" height="4" rx="2" fill="#ffffff" opacity=".55" />
       <rect x="34" y="145" width="34" height="3" rx="1.5" fill="#ffffff" opacity=".35" />
       <rect x="18" y="198" width="84" height="14" rx="5" fill="#5f6873" />
@@ -50,7 +50,7 @@ export function PailArt({ className, label = 'GM' }: { className?: string; label
       <path d="M22 36 L138 36 L128 160 L32 160 Z" fill="url(#pail)" stroke="#7d8792" strokeOpacity=".4" />
       <rect x="18" y="30" width="124" height="12" rx="4" fill="rgb(var(--primary))" />
       <rect x="40" y="70" width="80" height="50" rx="6" fill="rgb(var(--shell))" />
-      <text x="80" y="101" textAnchor="middle" fontSize="16" fontWeight="800" fill="rgb(var(--wordmark))" fontFamily="sans-serif">{label}</text>
+      <text x="80" y="101" textAnchor="middle" fontSize="16" fontWeight="800" fill="rgb(var(--wordmark))">{label}</text>
     </svg>
   );
 }
@@ -85,8 +85,8 @@ export function LabArt({ className }: { className?: string }) {
       <rect x="204" y="32" width="52" height="10" rx="5" fill="#fff" opacity=".7" />
       <g transform="translate(40 150)">
         <rect width="120" height="56" rx="12" fill="#fff" fillOpacity=".95" />
-        <text x="14" y="22" fontSize="11" fill="rgb(var(--ink-2))" fontFamily="sans-serif">열전도율 목표</text>
-        <text x="14" y="44" fontSize="18" fontWeight="800" fill="rgb(var(--ink))" fontFamily="sans-serif">≥ 2.0 W/m·K</text>
+        <text x="14" y="22" fontSize="11" fill="rgb(var(--ink-2))">열전도율 목표</text>
+        <text x="14" y="44" fontSize="18" fontWeight="800" fill="rgb(var(--ink))">≥ 2.0 W/m·K</text>
       </g>
     </svg>
   );
@@ -104,7 +104,7 @@ export function FactoryLineArt({ className, steps = ['입고', '계량', '배합
           <g key={s}>
             <rect x={x - 34} y={30} width="68" height="58" rx="14" fill={i === 2 || i === 4 ? 'rgb(var(--primary))' : 'rgb(var(--raised))'} stroke="rgb(var(--line))" />
             <circle cx={x} cy={59} r="12" fill={i === 2 || i === 4 ? '#fff' : 'rgb(var(--soft))'} opacity={i === 2 || i === 4 ? 0.25 : 1} />
-            <text x={x} y={128} textAnchor="middle" fontSize="14" fontWeight="700" fill="rgb(var(--ink))" fontFamily="sans-serif">{s}</text>
+            <text x={x} y={128} textAnchor="middle" fontSize="14" fontWeight="700" fill="rgb(var(--ink))">{s}</text>
             {i < steps.length - 1 && <path d={`M${x + 38} 59 L${x + gap - 40} 59`} stroke="rgb(var(--muted))" strokeWidth="2" strokeDasharray="4 4" />}
             <rect x={x - 6} y={92} width="12" height="18" rx="3" fill="rgb(var(--accent))" opacity=".85" />
           </g>

@@ -27,7 +27,7 @@ export function Landing() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 ring-1 ring-[rgb(var(--wordmark))]/50">
-                <span className="text-[0.8rem] font-black text-[rgb(var(--wordmark))]">GM</span>
+                <span className="text-[0.8rem] font-extrabold text-[rgb(var(--wordmark))]">GM</span>
               </div>
               <div className="leading-tight">
                 <div className="text-[0.95rem] font-bold tracking-wide">GM MANUFACTURING INTELLIGENCE</div>
