@@ -2,7 +2,7 @@ import type { Actor, DataSet, Member, Role, TenantType } from '@/domain/types';
 import { DomainError } from '@/domain/money';
 import { projectDataSet } from '@/domain/permissions';
 import { executeCommand } from '@/application/execute';
-import { quoteAnalysisFor, runAiAction, type AiRequest } from '@/domain/ai/actions';
+import { aiPrecheck, quoteAnalysisFor, quotePrecheck, runAiAction, type AiRequest } from '@/domain/ai/actions';
 import { newId } from '@/application/tx';
 import { PgRepository, addMember, createFirstTenant, exportTenant, restoreTenant, setMemberStatus, type BackupFile } from '@/infrastructure/pg/pgRepository';
 import type { SqlClient } from '@/infrastructure/pg/sql';
@@ -56,6 +56,8 @@ const setupLimiter = new RateLimiter(5, 15 * 60_000);
 const setupGlobalLimiter = new RateLimiter(20, 15 * 60_000);
 const commandLimiter = new RateLimiter(240, 60_000);
 const readLimiter = new RateLimiter(600, 60_000);
+/** AI and quote analysis load and compute over the whole company data — a tighter per-member budget. */
+const aiLimiter = new RateLimiter(60, 60_000);
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -172,7 +174,9 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         // AI actions run on the FULL server data; only the role-filtered briefing leaves the server
         readLimiter.check(req.clientKey);
         const b = (req.body ?? {}) as Record<string, unknown>;
-        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const { db, actor, ms } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        aiLimiter.check(`ai:${actor.tenantId}:${actor.userId}`);
+        aiPrecheck(b.request, actor, ms.type); // refuse before loading any company data
         const ds = await new PgRepository(db).load(actor.tenantId);
         return { status: 200, body: { ok: true, briefing: runAiAction(ds, actor, new Date().toISOString(), b.request as AiRequest) } };
       }
@@ -181,9 +185,10 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         readLimiter.check(req.clientKey);
         const b = (req.body ?? {}) as Record<string, unknown>;
         const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        aiLimiter.check(`ai:${actor.tenantId}:${actor.userId}`);
+        quotePrecheck(actor); // refuse before loading any company data
         const ds = await new PgRepository(db).load(actor.tenantId);
-        const requestedDate = typeof b.requestedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.requestedDate) ? b.requestedDate : null;
-        return { status: 200, body: { ok: true, analyses: quoteAnalysisFor(ds, actor, new Date().toISOString(), { lines: b.lines, requestedDate }) } };
+        return { status: 200, body: { ok: true, analyses: quoteAnalysisFor(ds, actor, new Date().toISOString(), { lines: b.lines, requestedDate: b.requestedDate ?? null }) } };
       }
       case 'GET export': {
         readLimiter.check(req.clientKey);

@@ -14,7 +14,7 @@ import { formatDateTime } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { formatKRW } from '@/domain/money';
 
-const TONE: Record<CustomerTone, Tone> = { neutral: 'neutral', progress: 'primary', action: 'accent', done: 'success', stopped: 'neutral' };
+export const TONE: Record<CustomerTone, Tone> = { neutral: 'neutral', progress: 'primary', action: 'accent', done: 'success', stopped: 'neutral' };
 type TabKey = 'requests' | 'quotes' | 'orders' | 'samples';
 
 export function MyPage({ initialTab }: { initialTab?: TabKey }) {
@@ -79,7 +79,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                 <div className="text-[1.05rem] font-bold">진행 중 주문 {running.length}건</div>
                 <ul className="mt-2 space-y-2">
                   {running.length === 0 && <li className="text-[0.9rem] text-ink-2">진행 중인 주문이 없습니다.</li>}
-                  {running.slice(0, 3).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="flex items-center justify-between gap-2 text-[0.92rem] hover:underline"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></Link></li>; })}
+                  {running.slice(0, 3).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="block text-[0.92rem] hover:underline"><span className="flex items-center justify-between gap-2"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span>{st.tone === 'action' && <span className="mt-0.5 block text-[0.8rem] text-warning" data-testid="simple-order-notice">{st.detail}</span>}</Link></li>; })}
                 </ul>
               </div>
             </div>

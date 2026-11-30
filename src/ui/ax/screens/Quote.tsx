@@ -47,7 +47,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
   }, [q?.id, q?.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const request = q?.requestId ? ds.requests[q.requestId] : null;
   // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
-  const analyses = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
+  const { analyses, status: analysisStatus } = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
   if (!q) return <Notice tone="warning" title="견적을 찾을 수 없습니다." />;
   const editable = q.status === 'draft' && canRun('quote.update');
   const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote || custNote !== q.customerNote;
@@ -131,13 +131,13 @@ export function QuoteWorkbench({ id }: { id: string }) {
                   <div className="mt-4 space-y-4">
                     <div>
                       <div className="mb-2 flex items-baseline justify-between text-[0.84rem]"><span className="font-medium">단위원가 {formatKRW(a.cost.unitCost)}</span><span className="text-muted">배치 {a.cost.batchQty.toLocaleString('ko-KR')}개 기준</span></div>
-                      <StackedBar ariaLabel="단위원가 구성" parts={[{ label: '원재료', value: a.cost.unitMaterial, className: 'bg-primary' }, { label: '포장재', value: a.cost.unitPackaging, className: 'bg-secondary' }, { label: '가공·셋업', value: a.cost.unitConversion, className: 'bg-accent' }, { label: '불량 여유', value: a.cost.unitScrap, className: 'bg-warning' }]} />
+                      <StackedBar ariaLabel="단위원가 구성" parts={a.recipeRedacted ? [{ label: '원재료·포장재', value: a.cost.unitMaterial, className: 'bg-primary' }, { label: '가공·셋업', value: a.cost.unitConversion, className: 'bg-accent' }, { label: '불량 여유', value: a.cost.unitScrap, className: 'bg-warning' }] : [{ label: '원재료', value: a.cost.unitMaterial, className: 'bg-primary' }, { label: '포장재', value: a.cost.unitPackaging, className: 'bg-secondary' }, { label: '가공·셋업', value: a.cost.unitConversion, className: 'bg-accent' }, { label: '불량 여유', value: a.cost.unitScrap, className: 'bg-warning' }]} />
                     </div>
                     <div className="grid gap-3 md:grid-cols-3">
                       <div className={`rounded-xl border p-3 ${a.producibleNow >= l.qty ? 'border-success/30 bg-success/5' : 'border-warning/30 bg-warning/5'}`}>
                         <div className="text-[0.76rem] text-muted">현재 재고로 생산 가능</div>
                         <div className="num text-[1.15rem] font-bold">{a.producibleNow.toLocaleString('ko-KR')}개</div>
-                        {a.producibleNow < l.qty && <div className="text-[0.74rem] text-warning">제약 원료: {names.material(a.limitingMaterialId)}</div>}
+                        {a.producibleNow < l.qty && <div className="text-[0.74rem] text-warning">{a.limitingMaterialId ? `제약 원료: ${names.material(a.limitingMaterialId)}` : '부족 원료는 구매 담당 확인'}</div>}
                       </div>
                       <div className={`rounded-xl border p-3 ${a.feasibility.meetsRequest === false ? 'border-danger/30 bg-danger/5' : 'border-line bg-canvas'}`}>
                         <div className="text-[0.76rem] text-muted">예상 출하일</div>
@@ -156,10 +156,15 @@ export function QuoteWorkbench({ id }: { id: string }) {
                         {a.feasibility.shortages.map((s) => `${names.material(s.materialId)} ${s.unit === 'kg' ? `${(s.shortBy / 1000).toFixed(1)}kg` : `${s.shortBy}개`}`).join(', ')} — 입고 후 착수
                       </Notice>
                     )}
-                    <Explain method="OPTIMIZATION" reasons={a.reasons} inputs={{ 수량: l.qty.toLocaleString('ko-KR'), 원재료: formatKRW(a.cost.materialCost), 포장재: formatKRW(a.cost.packagingCost), 가공비: formatKRW(a.cost.conversionCost), 셋업비: formatKRW(a.cost.setupCost), '불량 여유': `${(a.cost.scrapRateBp / 100).toFixed(1)}%` }} />
+                    {a.recipeRedacted && a.materialShort && (
+                      <Notice tone="warning" title="원재료 부족">
+                        이 수량에는 일부 원재료가 부족해 입고 후 착수합니다(자재 준비 예정 {a.feasibility.materialReadyDate}). 품목·수량은 구매 담당 화면에서 확인하세요.
+                      </Notice>
+                    )}
+                    <Explain method="OPTIMIZATION" reasons={a.reasons} inputs={{ 수량: l.qty.toLocaleString('ko-KR'), ...(a.recipeRedacted ? { '원재료·포장재': formatKRW(a.cost.materialCost) } : { 원재료: formatKRW(a.cost.materialCost), 포장재: formatKRW(a.cost.packagingCost) }), 가공비: formatKRW(a.cost.conversionCost), 셋업비: formatKRW(a.cost.setupCost), '불량 여유': `${(a.cost.scrapRateBp / 100).toFixed(1)}%` }} />
                   </div>
                 ) : (
-                  <p className="mt-3 text-[0.8rem] text-muted">{can('cost.read') ? '원가를 계산할 수 없습니다(배합·구성표 확인).' : '이 역할에서는 원가 정보가 표시되지 않습니다.'}</p>
+                  <p className="mt-3 text-[0.8rem] text-muted" data-testid={`quote-analysis-${analysisStatus}`}>{!can('cost.read') ? '이 역할에서는 원가 정보가 표시되지 않습니다.' : analysisStatus === 'loading' ? '바뀐 수량·단가로 원가와 납기를 다시 계산하는 중…' : analysisStatus === 'busy' ? '요청이 많아 계산을 잠시 멈췄습니다. 몇 초 뒤 수량이나 단가를 다시 확인해 주세요.' : analysisStatus === 'error' ? '서버 연결 문제로 계산하지 못했습니다. 새로고침 후 다시 시도해 주세요.' : '원가를 계산할 수 없습니다(배합·구성표 확인).'}</p>
                 )}
               </Card>
             );
@@ -234,7 +239,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
  * the SERVER with full data (debounced), so roles without material-price access still get correct
  * costs and dates — and never receive per-material prices or recipe lines.
  */
-function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): (QuoteLineAnalysis | null)[] {
+type AnalysisStatus = 'ready' | 'loading' | 'busy' | 'error';
+function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } {
   const { mode, engineDs, actor, now, can, ds } = useTenant();
   const norm = lines.map((l) => ({ productId: l.productId, qty: Math.max(1, Math.round(l.qty) || 1), unitPrice: Math.max(0, Math.round(l.unitPrice) || 0) }));
   const key = JSON.stringify([norm, requestedDate]);
@@ -247,16 +253,25 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
       return norm.map(() => null);
     }
   }, [mode, allowed, engineDs, actor, now, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [remote, setRemote] = useState<(QuoteLineAnalysis | null)[]>([]);
+  // the server result is tagged with the inputs it was computed for — a result for OLD inputs is never shown
+  const [remote, setRemote] = useState<{ key: string; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     if (mode !== 'LIVE' || !allowed || !norm.length) return;
     const id = ++seq.current;
     const t = setTimeout(async () => {
-      const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
-      if (id === seq.current) setRemote(r.status === 200 && r.body.ok ? r.body.analyses : norm.map(() => null));
+      try {
+        const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
+        if (id !== seq.current) return;
+        if (r.status === 200 && r.body.ok) setRemote({ key, analyses: r.body.analyses, status: 'ready' });
+        else setRemote({ key, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : 'error' });
+      } catch {
+        if (id === seq.current) setRemote({ key, analyses: norm.map(() => null), status: 'error' });
+      }
     }, 350);
     return () => clearTimeout(t);
   }, [mode, allowed, key, ds.meta.slug, ds.meta.revision]); // eslint-disable-line react-hooks/exhaustive-deps
-  return mode === 'LIVE' ? remote : local;
+  if (mode !== 'LIVE') return { analyses: local, status: 'ready' };
+  if (!remote || remote.key !== key) return { analyses: norm.map(() => null), status: 'loading' };
+  return { analyses: remote.analyses, status: remote.status };
 }

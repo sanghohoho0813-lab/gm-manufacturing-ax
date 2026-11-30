@@ -23,6 +23,14 @@ export interface QuoteLineAnalysis {
   feasibility: FeasibilityResult;
   merge: MergeSuggestion | null;
   reasons: string[];
+  /** True when at least one material (formula or packaging) is short for this quantity. */
+  materialShort: boolean;
+  /**
+   * True when the analysis was built for a role without recipe/material-price access: no
+   * per-material lines, quantities or ids, and material + packaging cost reported as ONE total
+   * (a single packaging item's total would otherwise equal its purchase price).
+   */
+  recipeRedacted: boolean;
 }
 
 export function analyzeQuoteLine(
@@ -32,24 +40,37 @@ export function analyzeQuoteLine(
   proposedPrice: number | null,
   requestedDate: LocalDate | null,
   nowIso: string,
+  opts: { redactRecipe?: boolean } = {},
 ): QuoteLineAnalysis {
-  const cost = costBreakdown(ds, productId, qty);
+  const redact = opts.redactRecipe === true;
+  const full = costBreakdown(ds, productId, qty);
+  const cost = redact
+    ? { ...full, formulationId: '', requirements: [], materialCost: full.materialCost + full.packagingCost, packagingCost: 0, unitMaterial: full.unitMaterial + full.unitPackaging, unitPackaging: 0 }
+    : full;
   const sp = suggestedPrice(cost.unitCost, ds.settings.targetMarginBp);
   const price = proposedPrice && proposedPrice > 0 ? proposedPrice : sp;
   const m = marginBp(price, cost.unitCost);
   const positions = stockPositions(ds, 'material');
   const prod = producibleQty(ds, productId, positions);
-  const feas = assessFeasibility(ds, productId, qty, requestedDate, nowIso);
+  const fullFeas = assessFeasibility(ds, productId, qty, requestedDate, nowIso);
+  const materialShort = fullFeas.shortages.length > 0;
+  // shortage quantities = batch grams per material → they would reveal the recipe ratios
+  const feas = redact ? { ...fullFeas, shortages: [], reasons: fullFeas.reasons.map((r) => r.replace(/원재료 \d+종이 부족/, '원재료 일부가 부족')) } : fullFeas;
   const pending = unplannedOrderLines(ds)[productId] ?? [];
   let merge: MergeSuggestion | null = null;
   if (pending.length) {
     merge = evaluateMerge(ds, productId, [...pending, { orderId: '__quote__', orderCode: '이번 견적', customerId: '', qty, promisedDate: requestedDate ?? feas.shipDate ?? pending[0].promisedDate }], nowIso);
   }
   const reasons: string[] = [];
-  reasons.push(`단위원가 ${cost.unitCost.toLocaleString('ko-KR')}원 = 원재료 ${cost.unitMaterial.toLocaleString('ko-KR')} + 포장재 ${cost.unitPackaging.toLocaleString('ko-KR')} + 가공·셋업 ${cost.unitConversion.toLocaleString('ko-KR')} + 불량 여유 ${cost.unitScrap.toLocaleString('ko-KR')}`);
+  reasons.push(
+    redact
+      ? `단위원가 ${cost.unitCost.toLocaleString('ko-KR')}원 = 원재료·포장재 ${cost.unitMaterial.toLocaleString('ko-KR')} + 가공·셋업 ${cost.unitConversion.toLocaleString('ko-KR')} + 불량 여유 ${cost.unitScrap.toLocaleString('ko-KR')}`
+      : `단위원가 ${cost.unitCost.toLocaleString('ko-KR')}원 = 원재료 ${cost.unitMaterial.toLocaleString('ko-KR')} + 포장재 ${cost.unitPackaging.toLocaleString('ko-KR')} + 가공·셋업 ${cost.unitConversion.toLocaleString('ko-KR')} + 불량 여유 ${cost.unitScrap.toLocaleString('ko-KR')}`,
+  );
   reasons.push(`불량 여유율 ${(cost.scrapRateBp / 100).toFixed(1)}% (${cost.scrapRateSource === 'measured' ? '실제 공정 실적 기준' : '기본 설정값 — 실적 부족'})`);
   if (m !== null && m < ds.settings.minMarginBp) reasons.push(`제안가 마진 ${(m / 100).toFixed(1)}%가 최소 기준 ${(ds.settings.minMarginBp / 100).toFixed(0)}%보다 낮아 대표 승인이 필요합니다.`);
   if (prod.qty >= qty) reasons.push(`현재 가용 원재료로 ${prod.qty.toLocaleString('ko-KR')}개까지 생산할 수 있습니다.`);
+  else if (redact) reasons.push(`현재 가용 원재료로는 ${prod.qty.toLocaleString('ko-KR')}개만 생산할 수 있습니다 (부족 원료는 구매 담당 확인).`);
   else reasons.push(`현재 가용 원재료로는 ${prod.qty.toLocaleString('ko-KR')}개만 생산할 수 있습니다 (제약 원료: ${prod.limitingMaterialId ? ds.materials[prod.limitingMaterialId]?.name : '-'}).`);
   reasons.push(...feas.reasons);
   if (merge?.recommended) reasons.push(`같은 제품의 확정 주문 ${pending.length}건과 함께 생산하면 셋업비 ${merge.setupSavings.toLocaleString('ko-KR')}원을 줄일 수 있습니다.`);
@@ -62,9 +83,11 @@ export function analyzeQuoteLine(
     marginBp: m,
     belowMinMargin: m !== null && m < ds.settings.minMarginBp,
     producibleNow: prod.qty,
-    limitingMaterialId: prod.limitingMaterialId,
+    limitingMaterialId: redact ? null : prod.limitingMaterialId,
     feasibility: feas,
     merge,
     reasons,
+    materialShort,
+    recipeRedacted: redact,
   };
 }

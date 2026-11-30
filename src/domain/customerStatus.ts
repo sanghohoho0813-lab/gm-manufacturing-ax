@@ -86,7 +86,7 @@ export function orderCustomerStatus(ds: DataSet, o: Order): CustomerStatus {
   const base = orderStatusCore(ds, o);
   const n = o.customerNotice;
   if (n && n.lateDays > 0 && ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status)) {
-    return { ...base, tone: 'action', detail: `${base.detail ? `${base.detail} · ` : ''}예상 출하 ${n.expectedShip ?? '확인 중'} (약속 납기보다 ${n.lateDays}일 늦어질 수 있습니다)`, nextAction: '담당자가 일정을 조정해 연락드립니다. 급하시면 문의를 남겨 주세요.' };
+    return { ...base, label: `${base.label} · 지연 예상`, tone: 'action', detail: `${base.detail ? `${base.detail} · ` : ''}예상 출하 ${n.expectedShip ?? '확인 중'} (약속 납기보다 ${n.lateDays}일 늦어질 수 있습니다)`, nextAction: '담당자가 일정을 조정해 연락드립니다. 급하시면 문의를 남겨 주세요.' };
   }
   return base;
 }

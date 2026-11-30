@@ -222,8 +222,13 @@ const SENSITIVE_EVENT = /^(material\.price|quote\.|purchase\.|recommendation\.|i
 const MONEY = /\d[\d,.]*\s*(원|만원|억|천원)|마진|원가|단가|매출/;
 const MONEY_KPI = /cost|loss|krw|margin|price|revenue|value/i;
 
+/** Same money rule the projection applies to stored recommendations — reused by AI briefings. */
+export function redactMoneyText(t: string): string {
+  return MONEY.test(t) ? '(금액 정보는 권한상 숨김)' : t;
+}
+
 function redactRecommendation(r: Recommendation): Recommendation {
-  const clean = (t: string) => (MONEY.test(t) ? '(금액 정보는 권한상 숨김)' : t);
+  const clean = redactMoneyText;
   return { ...r, reason: clean(r.reason), expectedEffect: clean(r.expectedEffect), inputs: Object.fromEntries(Object.entries(r.inputs).filter(([k, v]) => !MONEY_KPI.test(k) && !/금액|원가|단가|매출|가격/.test(k) && !(typeof v === 'string' && MONEY.test(v)))) };
 }
 

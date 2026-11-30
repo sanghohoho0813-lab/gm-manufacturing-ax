@@ -10,7 +10,7 @@
 | B-01 | P0 | 실계정 LIVE 리허설(GO_LIVE B) | 로컬 격리 DB로만 검증 — 실계정 전에는 "운영 가능"이라 할 수 없음 | 고객사 명의 Supabase·Vercel 계정, 비용·배포 승인 | GO_LIVE B 체크리스트 전 항목 + `e2e:live`를 실계정 Preview에서 통과, 백업→새 공간 복원 체크섬 일치 | BLOCKED(계정·승인) |
 | B-02 | P1 | 첨부파일(도면·스펙·성적서) | 고객 요청에 도면을 붙일 수 없음 | 스토리지 버킷(LIVE), 보관 정책 승인 | 비공개 버킷·서명 URL·크기/형식/확장자 검사, 다른 회사·다른 고객 파일 접근 거부 DB 테스트, 포털 업로드 E2E | TODO |
 | B-03 | P1 | 부분 출하·반품 | 부족분 발생 시 재생산 또는 재고 출하만 가능 | 고객 동의 기록 방식 결정 | 주문 1건 2회 출하, 잔량·고객 표시·실제원가 배분 일치, 반품 시 재고 원장·품질 보류 연결, 상태기계 문서 재생성 | TODO |
-| B-04 | P1 | 스크립트 CSP nonce | 현재 `script-src 'self' 'unsafe-inline'`(Next 인라인 부트스트랩) — 외부 스크립트·외부 전송은 차단됨 | Next 미들웨어 nonce 적용 검토 | `'unsafe-inline'` 제거 후 전 경로 E2E 통과, 위반 0 | TODO |
+| B-04 | P1 | 스크립트 CSP nonce + 토큰 보관 방식 | 현재 `script-src 'self' 'unsafe-inline'`(Next 인라인 부트스트랩). fetch·beacon·이미지 외부 전송은 차단되지만, **HTML 주입이 생기면 `location.href`(최상위 이동)로 sessionStorage 토큰이 유출될 수 있음**(레드팀 확인, CSP로는 막을 수 없음). 현재 코드에 사용자 입력을 HTML로 넣는 곳은 없음(React 이스케이프, `dangerouslySetInnerHTML`은 고정 부트 스크립트 1곳) | Next 미들웨어 nonce, 리프레시 토큰을 httpOnly 쿠키로 옮기는 설계 검토 | `'unsafe-inline'` 제거 후 전 경로 E2E 통과·위반 0, 주입 시나리오에서 토큰 미노출 | TODO(실데이터 입력 전 필수) |
 | B-05 | P1 | CI 실행 | `.github/workflows/qa.yml`은 수동 실행 전용이며 실행 기록 없음(NOT RUN) | 사용자 승인 | Actions에서 typecheck·lint·test·test:db(Postgres 서비스)·build·e2e 통과 기록 | BLOCKED(승인) |
 | B-06 | P1 | 오늘의 AX 7·14일 추적 | 채택 후 실제 효과(납기·재고·불량) 확인 루프 없음 | 실증 이벤트 기반 | 채택 이벤트 후 7·14일 시점 지표 재계산, "효과 미확인/개선/악화" 표시, 가상 데이터는 시연 표기 | TODO |
 | B-07 | P2 | 성능 측정 | 회사 단위 스냅샷 로드 — 대용량 응답 시간 미측정 | 합성 데이터 생성기 | 1만·5만 레코드에서 snapshot·command p95 측정 기록, 기준 초과 시 조회 API 분할(R-04) | TODO |

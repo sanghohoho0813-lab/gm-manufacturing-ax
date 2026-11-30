@@ -11,6 +11,7 @@ import { HeroBackdrop, CartridgeArt, PailArt, ProductVisual } from '../../visual
 import { portalBanner, quickActionImage } from '@/config/assets';
 import { usePortalHref } from '../PortalShell';
 import { orderCustomerStatus, requestCustomerStatus, quoteCustomerStatus } from '@/domain/customerStatus';
+import { TONE } from './My';
 
 export function PortalHome() {
   const { profile, ds, member } = useTenant();
@@ -44,7 +45,7 @@ export function PortalHome() {
                 <div className="text-[1.05rem] font-bold">{me.name}님의 진행 현황</div>
                 <ul className="mt-2 space-y-2 text-[0.92rem]">
                   {myQuotes.slice(0, 1).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="flex justify-between gap-2 hover:underline"><span>견적 {q.code}</span><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge></Link></li>)}
-                  {myOrders.slice(0, 2).map((o) => <li key={o.id}><Link href={href(`orders/${o.id}`)} className="flex justify-between gap-2 hover:underline"><span>주문 {o.code}</span><Badge tone="primary">{orderCustomerStatus(ds, o).label}</Badge></Link></li>)}
+                  {myOrders.slice(0, 2).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="block hover:underline"><span className="flex justify-between gap-2"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span>{st.tone === 'action' && <span className="mt-0.5 block text-[0.8rem] text-warning" data-testid="simple-order-notice">{st.detail}</span>}</Link></li>; })}
                 </ul>
               </section>
             )}
@@ -86,7 +87,7 @@ export function PortalHome() {
             <div className="flex items-center justify-between gap-2"><div className="font-bold">{me.name}님의 진행 현황</div><Link href={href('my')} className="text-[0.84rem] text-primary">전체 보기</Link></div>
             <ul className="mt-3 grid gap-2 md:grid-cols-3">
               {myQuotes.slice(0, 2).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="hover-lift press block rounded-xl border border-accent/40 bg-accent/5 p-3"><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge><div className="mt-1 text-[0.86rem] font-medium">견적 {q.code}</div><div className="text-[0.76rem] text-muted">{quoteCustomerStatus(q).nextAction}</div></Link></li>)}
-              {myOrders.slice(0, 2).map((o) => { const s = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone="primary">{s.label}</Badge><div className="mt-1 text-[0.86rem] font-medium">주문 {o.code}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
+              {myOrders.slice(0, 2).map((o) => { const s = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone={TONE[s.tone]}>{s.label}</Badge><div className="mt-1 text-[0.86rem] font-medium">주문 {o.code}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
               {myReq.slice(0, 2).map((r) => { const s = requestCustomerStatus(ds, r); return <li key={r.id}><Link href={href(`requests/${r.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone="info">{s.label}</Badge><div className="mt-1 truncate text-[0.86rem] font-medium">{r.title}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
             </ul>
           </Card>

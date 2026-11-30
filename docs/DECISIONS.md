@@ -27,4 +27,4 @@
 | D-22 | (v5.1) 견적 작업대·배합 엔진에는 간편 요약을 두지 않음 | 원가·마진·검증 상태를 함께 봐야 하는 판단 화면 — 일부만 보이면 오판·미검증 배합 오해 위험 | 현장 피드백 후 재검토 |
 | D-23 | (v5.1) 서체는 **Noto Sans KR 단일**(400·500·600·700·800, self-host WOFF2, OFL), `font-synthesis: none`, 폼·SVG 상속 | 외부 CDN 없이 CSP 유지, 굵기 위계 실제 적용(가짜 굵게 방지) | 번들 크기 증가 → 사용 굵기만 포함 |
 | D-24 | (v5.1) 편측 강조 테두리는 **ESLint 규칙 + 계산 스타일 E2E**로 금지. 예외는 구조선 2곳(탭 밑줄, 문서 레터헤드)만 주석으로 명시 | 사람의 기억이 아니라 도구로 재발 방지 | 새 예외는 DESIGN_SYSTEM에 사유 기록 필수 |
-| D-25 | (v5.1) 운영 CSP는 `script-src 'self' 'unsafe-inline'`, `connect-src 'self' + Supabase` | Next 인라인 부트스트랩·테마 부트 스크립트 때문에 nonce 전환 전까지 inline 허용. 외부 스크립트 로드와 외부 전송은 차단(E2E) | nonce 전환은 B-04 |
+| D-25 | (v5.1) 운영 CSP는 `script-src 'self' 'unsafe-inline'`, `connect-src 'self' + Supabase` | Next 인라인 부트스트랩·테마 부트 스크립트 때문에 nonce 전환 전까지 inline 허용. 외부 스크립트 로드와 fetch·beacon·이미지 외부 전송은 차단(E2E). **최상위 이동(location.href)을 통한 유출은 CSP로 막을 수 없음**(레드팀 확인) | nonce 전환·토큰 보관 재설계는 B-04(실데이터 입력 전 필수) |

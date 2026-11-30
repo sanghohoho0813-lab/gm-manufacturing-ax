@@ -14,6 +14,7 @@ import { agedStock, reorderSuggestions, shortagesFor, stockPositions } from '../
 import { conditionVariance, costOfPoorQuality, defectPareto } from '../engines/quality';
 import { customerInsights, quoteConversion } from '../engines/crm';
 import { coachCandidates, missionsForRole, type CoachCandidate } from '../coach';
+import { redactMoneyText } from '../permissions';
 import type { QuoteLineAnalysis } from '../engines/quoteAnalysis';
 import type { CandidateResult } from '../engines/formulation';
 import { PROPERTY_META, formatRange } from '../engines/formulation';
@@ -87,9 +88,10 @@ export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: b
 }
 
 // ------------------------------------------------------------------------- 오늘의 AX
-export function coachBriefing(ds: DataSet, nowIso: string, role: Role): Briefing {
+export function coachBriefing(ds: DataSet, nowIso: string, role: Role, opts: { money?: boolean } = {}): Briefing {
   const all = coachCandidates(ds, nowIso);
-  const mine: CoachCandidate[] = missionsForRole(all, role, 3);
+  // candidates are built on full data; roles without cost access get the same money redaction as stored recommendations
+  const mine: CoachCandidate[] = missionsForRole(all, role, 3).map((c) => (opts.money === false ? { ...c, title: redactMoneyText(c.title), reason: redactMoneyText(c.reason), expectedEffect: redactMoneyText(c.expectedEffect) } : c));
   const top = mine[0];
   return {
     ...base('coach', 'AI 오늘의 의사결정', nowIso, '추천 후보 우선순위(긴급도·금액·납기) — 외부 AI 미연결'),
@@ -151,7 +153,7 @@ export function quoteBriefing(ds: DataSet, nowIso: string, input: { quoteId: str
     const pos = l.unitPrice >= a.suggestedPrice ? '제안가 이상' : `제안가(${a.suggestedPrice.toLocaleString('ko-KR')}원)보다 ${(a.suggestedPrice - l.unitPrice).toLocaleString('ko-KR')}원 낮음`;
     points.push({ text: `${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개 × ${l.unitPrice.toLocaleString('ko-KR')}원 — 원가 ${a.cost.unitCost.toLocaleString('ko-KR')}원, 마진 ${bpToPct(m)} (${pos})`, tone: m === null || m < ds.settings.minMarginBp ? 'danger' : 'success' });
     if (a.feasibility.meetsRequest === false) issues.push(`${name(ds, 'products', l.productId)}: 요청 납기 불가(예상 출하 ${a.feasibility.shipDate ?? '미정'})`);
-    if (a.producibleNow < l.qty) issues.push(`${name(ds, 'products', l.productId)}: 현재 재고로 ${a.producibleNow.toLocaleString('ko-KR')}개만 생산 가능(${name(ds, 'materials', a.limitingMaterialId)} 조달 필요)`);
+    if (a.producibleNow < l.qty) issues.push(`${name(ds, 'products', l.productId)}: 현재 재고로 ${a.producibleNow.toLocaleString('ko-KR')}개만 생산 가능(${a.limitingMaterialId ? `${name(ds, 'materials', a.limitingMaterialId)} 조달 필요` : '원재료 조달 필요 — 구매 담당 확인'})`);
   });
   for (const t of issues) points.push({ text: t, tone: 'warning' });
   if (cust) points.push({ text: `${cust.name}: 주문 ${cust.orders}건 · 누적 ${formatKRWCompact(cust.revenue)} · 견적 ${cust.quotesSent}건 발송${cust.marginBp !== null ? ` · 평균 마진 ${bpToPct(cust.marginBp)}` : ''}` });
@@ -234,15 +236,17 @@ export function inventoryBriefing(ds: DataSet, nowIso: string, opts: { money?: b
 // ------------------------------------------------------------------------- 배합 (TYPE A)
 export function formulationBriefing(ds: DataSet, nowIso: string, input: { title: string; candidates: CandidateResult[]; targets: Partial<Record<PropertyKey, { min?: number; max?: number }>>; targetCostPerKg: number | null; money?: boolean }): Briefing {
   const showCost = input.money !== false;
-  const ranked = [...input.candidates].filter((c) => c.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? (b.passCount - a.passCount) || a.costPerKg - b.costPerKg : a.verdict === 'verified_match' ? -1 : 1));
-  const cheapestUntested = [...input.candidates].filter((c) => c.verdict === 'needs_test' && c.violations.length === 0).sort((a, b) => a.costPerKg - b.costPerKg)[0];
+  // without cost access the order must not encode cost either: ties break by code, and no "cheapest" pick
+  const tie = (a: CandidateResult, b: CandidateResult) => (showCost ? a.costPerKg - b.costPerKg : a.code.localeCompare(b.code));
+  const ranked = [...input.candidates].filter((c) => c.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? (b.passCount - a.passCount) || tie(a, b) : a.verdict === 'verified_match' ? -1 : 1));
+  const cheapestUntested = showCost ? [...input.candidates].filter((c) => c.verdict === 'needs_test' && c.violations.length === 0).sort((a, b) => a.costPerKg - b.costPerKg)[0] : undefined;
   const points: Briefing['points'] = ranked.slice(0, 3).map((c, i) => {
     const unverified = c.checks.filter((k) => k.status === 'unverified').map((k) => PROPERTY_META[k.key].label);
     return { text: `${i + 1}순위 ${c.code} — ${showCost ? `kg당 ${c.costPerKg.toLocaleString('ko-KR')}원` : '원가 비공개'}${showCost && input.targetCostPerKg ? (c.costPerKg <= input.targetCostPerKg ? ' (목표 원가 충족)' : ` (목표보다 ${(c.costPerKg - input.targetCostPerKg).toLocaleString('ko-KR')}원 높음)`) : ''} · ${c.verdict === 'verified_match' ? '검토 완료 시험으로 목표 충족' : `미검증 항목: ${unverified.join(', ') || '없음'}`}`, tone: c.verdict === 'verified_match' ? 'success' : 'warning' };
   });
   const excluded = input.candidates.filter((c) => c.verdict === 'mismatch').length;
   if (excluded) points.push({ text: `제외 ${excluded}건 — 목표 미달 시험 결과 또는 규칙 위반(용도별 금지 원료·배합 범위)` });
-  points.push({ text: '주의: 이 순위는 검토 완료된 시험값과 원가만으로 계산했습니다. 시험하지 않은 물성은 예측하지 않습니다.', tone: 'neutral' });
+  points.push({ text: showCost ? '주의: 이 순위는 검토 완료된 시험값과 원가만으로 계산했습니다. 시험하지 않은 물성은 예측하지 않습니다.' : '주의: 이 순위는 검토 완료된 시험값만으로 계산했습니다(원가는 권한상 반영·표시하지 않음). 시험하지 않은 물성은 예측하지 않습니다.', tone: 'neutral' });
   const measure = Object.keys(input.targets).map((k) => `${PROPERTY_META[k as PropertyKey].label}(목표 ${formatRange(input.targets[k as PropertyKey], ` ${PROPERTY_META[k as PropertyKey].unit}`)})`);
   const first = ranked[0];
   return {
@@ -252,7 +256,7 @@ export function formulationBriefing(ds: DataSet, nowIso: string, input: { title:
     decisions: ['시험할 후보 선택·시험 계획 등록', '측정 항목 확정', '승인권자 검토 일정'],
     actions: [{ label: '시험 목록', to: 'experiments' }],
     draft: first ? { label: '연구원 메모 초안', text: [`[${input.title}] 시험 계획 메모`, `· 1차 시험: ${first.code}${cheapestUntested && cheapestUntested.code !== first.code ? ` / 원가 후보 ${cheapestUntested.code}` : ''}`, `· 측정 항목: ${measure.join(', ') || '제품 규격 항목'}`, '· 판정: 검토 완료된 결과만 승인 근거로 사용(입력자와 검토자 분리)', '· 미검증 물성은 시험 전 고객에게 약속하지 않음'].join('\n') } : undefined,
-    basis: ['후보별 kg당 원가(현재 단가)', '검토 완료 실험 결과', '목표 물성·제외 조건', '배합 범위 규칙'],
+    basis: [...(showCost ? ['후보별 kg당 원가(현재 단가)'] : []), '검토 완료 실험 결과', '목표 물성·제외 조건', '배합 범위 규칙'],
   };
 }
 

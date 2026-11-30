@@ -266,6 +266,25 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect((await prod.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'dashboard' } })).status).toBe(403);
     expect((await custA.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'reply', requestId: 'x' } })).status).toBe(403);
     expect((await owner.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'nope' } })).status).toBe(400);
+    // red-team regressions (v5.1): extreme quantity must not reveal per-material grams or packaging prices
+    const big = await sales.req('POST', 'analyze/quote', { tenant: 'sme-live', lines: [{ productId: ids.product, qty: 10_000_000, unitPrice: 1 }], requestedDate: null });
+    const ba = (big.body as { analyses: { feasibility: { shortages: unknown[] }; limitingMaterialId: string | null; materialShort: boolean; recipeRedacted: boolean; cost: { packagingCost: number } }[] }).analyses[0];
+    expect(ba.recipeRedacted).toBe(true);
+    expect(ba.materialShort).toBe(true);
+    expect(ba.feasibility.shortages).toEqual([]);
+    expect(ba.limitingMaterialId).toBeNull();
+    expect(ba.cost.packagingCost).toBe(0);
+    // crafted ids / impossible dates → 4xx, never 500
+    for (const request of [{ spot: 'reply', requestId: '__proto__' }, { spot: 'quote', quoteId: 'constructor', lines, promised: null }, { spot: 'formulation', projectId: 'toString' }]) {
+      const r = await owner.req('POST', 'ai', { tenant: 'sme-live', request });
+      expect(r.status, JSON.stringify(request)).toBeGreaterThanOrEqual(400);
+      expect(r.status, JSON.stringify(request)).toBeLessThan(500);
+    }
+    expect((await sales.req('POST', 'analyze/quote', { tenant: 'sme-live', lines, requestedDate: '2026-13-45' })).status).toBe(400);
+    // production's coach briefing carries no amounts
+    const coach = await prod.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'coach' } });
+    expect(coach.status).toBe(200);
+    expect(JSON.stringify(coach.body)).not.toMatch(/\d[\d,.]*\s*(원|만원|억|천원)/);
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {

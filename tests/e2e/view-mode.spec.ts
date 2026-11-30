@@ -143,7 +143,7 @@ test('Q13: Noto Sans KR is really loaded for Korean glyphs in every used weight;
   for (const w of ['400', '500', '600', '700', '800']) expect(r.faces).toContain(w);
 });
 
-test('CSP: pages run without violations and the browser cannot send data to foreign hosts', async ({ page }) => {
+test('CSP: pages run without violations; fetch/beacon/image requests to foreign hosts are blocked (top-level navigation is not covered by CSP — see BACKLOG B-04)', async ({ page }) => {
   const violations: string[] = [];
   page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) violations.push(m.text()); });
   await freshStart(page);
