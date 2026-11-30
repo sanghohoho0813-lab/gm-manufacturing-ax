@@ -4,9 +4,10 @@ import path from 'node:path';
 import { STATUS_LABELS, TRANSITIONS } from '@/domain/stateMachines';
 import { CAPABILITIES, COMMAND_PERMISSIONS, ROLE_LABEL } from '@/domain/permissions';
 import type { Role } from '@/domain/types';
+import { AI_SPOTS } from '@/config/aiSpots';
 
 /**
- * docs/STATE_MACHINE.md and docs/PERMISSION_MATRIX.md contain tables GENERATED from the code.
+ * docs/STATE_MACHINE.md, docs/PERMISSION_MATRIX.md and docs/AI_ACTION_REGISTRY.md contain tables GENERATED from the code.
  * `GEN_DOCS=1 npx vitest run tests/unit/docs-sync.test.ts` rewrites them; the normal test run fails
  * when code and docs drift apart.
  */
@@ -38,6 +39,15 @@ function permissionTables(): string {
   return out.join('\n');
 }
 
+function aiRegistryTable(): string {
+  const TYPE: Record<string, string> = { materials_rnd: 'A 지엠코리아', general_mfg: 'B 누리실링' };
+  const out: string[] = ['| actionId | 버튼 | 화면 | 기업 유형 | 실행 가능 역할 | 방식 | 읽는 데이터 | 결과 | 사람이 결정 | AI 연결 후 |', '|---|---|---|---|---|---|---|---|---|---|'];
+  for (const s of AI_SPOTS) {
+    out.push(`| \`${s.id}\` | ${s.label} | ${s.screen} | ${s.types.map((t) => TYPE[t]).join(', ')} | ${s.roles.map((r) => ROLE_LABEL[r]).join(', ')} | \`${s.method}\` | ${s.reads.join(', ')} | ${s.produces} | ${s.humanDecides} | ${s.next} |`);
+  }
+  return out.join('\n');
+}
+
 function sync(file: string, generated: string) {
   const p = path.join(process.cwd(), 'docs', file);
   const current = existsSync(p) ? readFileSync(p, 'utf8') : '';
@@ -56,4 +66,5 @@ function sync(file: string, generated: string) {
 describe('docs are generated from code', () => {
   it('STATE_MACHINE.md matches stateMachines.ts', () => sync('STATE_MACHINE.md', stateTables()));
   it('PERMISSION_MATRIX.md matches permissions.ts', () => sync('PERMISSION_MATRIX.md', permissionTables()));
+  it('AI_ACTION_REGISTRY.md matches aiSpots.ts', () => sync('AI_ACTION_REGISTRY.md', aiRegistryTable()));
 });

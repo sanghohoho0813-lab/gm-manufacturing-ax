@@ -48,3 +48,22 @@
 | `my` | 내 요청·견적·주문·샘플 | 발주(확인 시트)·거절·재주문 요청 | ✓ | ✓ | ✓ | 빈 목록 | 견적·주문 상태 동기 |
 | `orders/:id`, `requests/:id` | 진행 상태(지연·부족분 정직 표시) | 수령 확인·취소 요청 | ✓ | △ | ✓ | — | 내부 상태 단일 매핑 |
 | `documents` + TDS/COA | 기술자료·성적서 | 인쇄 | ✓ | — | — | 발행된 COA만 | 검사 합격 시 발행 |
+
+## v5.1 — 간편 보기·AI 버튼·위치 표시
+
+| Route | 간편 보기 요약 | AI 버튼(`aiSpots.ts`) | Breadcrumb |
+|---|---|---|---|
+| AX 대시보드 | ✓ TOP3 + 핵심 숫자 | `dashboard` AI 경영 브리핑 | ✓ |
+| `coach` | ✓ 첫 1건 | `coach` AI 오늘의 의사결정 | ✓ |
+| `requests`, `requests/:id` | ✓ 지금 처리할 일 TOP3 | `reply` AI 회신 초안(상세) | ✓ |
+| `quotes/:id` | — (판단 화면, D-22) | `quote` AI 견적 코멘트 | ✓ |
+| `planning` | ✓ 납기 위험·바쁜 공정 | `planning` AI 생산 브리핑 | ✓ |
+| `work-orders/:id` | ✓ 현재 공정 카드 | — | ✓ |
+| `inventory` | — | `inventory` AI 구매 브리핑 | ✓ |
+| `quality` | — | `quality` AI 품질 브리핑 | ✓ |
+| `evidence` | ✓ 지표 3 + 다음 할 일 | — | ✓ |
+| `rnd` (A) | ✓ 진행 중 과제 | — | ✓ |
+| `formulation` (A) | — (D-22) | `formulation` AI 시험 우선순위 | ✓ |
+| 포털 홈 / `my` | ✓ 큰 버튼 3 / 결정할 견적 | — (고객에게 내부 AI 없음) | 포털 헤더 |
+
+상세 계약: `docs/VIEW_MODE_MATRIX.md`, `docs/AI_ACTION_REGISTRY.md`.
