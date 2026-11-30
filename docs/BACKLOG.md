@@ -22,6 +22,9 @@
 | B-13 | P2 | 모듈 경계 점검 | 공통 엔진과 유형별 모듈의 의존 방향 문서화 | — | `domain/engines`가 UI·유형별 화면을 import하지 않음을 lint 규칙으로 강제 | TODO |
 | B-14 | P2 | (A) 실험 200건+ 후 ML 물성 예측 검토 | 데이터 없이 예측 금지 | 실제 실험 데이터·사용 동의 | 규칙 기반 대비 검증 세트 성능 개선 증명 시에만 도입 | BLOCKED(데이터) |
 | B-16 | P1 | AI·견적 분석 호출 감사 로그 | 영업이 예상 출하일 변화로 수량을 바꿔 가며 원료 소요를 추정할 여지(K-6, 레드팀) — 현재는 호출 한도(60회/분)만 | LIVE 운영 | 구성원별 호출 기록(시각·spot·수량 범위), 짧은 시간 다량 호출 경고, 감사 화면 조회, DB 테스트 | TODO |
+| B-17 | P1 | 실제 휴대폰·인앱 브라우저 확인 | 자동 테스트는 모바일 컨텍스트(Chromium, 터치·모바일 UA)까지 — 실제 Android/iOS·Safari·카카오톡 인앱은 미확인 | 기기·담당자 | DEMO_SCRIPT v5.2 휴대폰 시연 4단계 + GO_LIVE v5.2 체크리스트를 실제 기기 2종 이상에서 통과, 캡처 보관 | BLOCKED(기기) |
+| B-18 | P1 | 배포본 일치 확인(Q24) | 배포 승인·계정 없음 — 로컬 프로덕션 빌드까지만 확인 | 배포 승인 | `SMOKE_URL=<배포 URL> EXPECT_SHA=<커밋> npm run smoke` 통과 + 배포본에서 모바일 헤더·왼쪽 메뉴·설정·기기 전환 수동 확인 | BLOCKED(승인) |
+| B-19 | P2 | LIVE 비교 미리보기의 중복 조회 | PC+모바일 비교 시 LIVE 앱 인스턴스마다 30초 조회 → 조회 3배, 미리보기 안 명령 후 바깥 화면은 최대 30초 늦게 갱신 | LIVE 운영 | 같은 탭의 인스턴스 간 갱신 신호 공유(BroadcastChannel) 또는 미리보기 중 바깥 앱 조회 일시정지, 측정 기록 | TODO |
 | B-15 | P2 | LLM 문장 생성 연결 | AI 버튼 문장 품질 향상 | 과금·데이터 전송 승인 | AI_ACTION_REGISTRY §6 절차, 숫자 대조 실패 시 규칙 결과로 대체 테스트 | BLOCKED(승인) |
 
 ## 외부 입력 필요 (대표님·고객사)
@@ -39,4 +42,5 @@
 | D-v51-2 | AI 단일 dispatcher + LIVE 서버 AI | `src/domain/ai/actions.ts`, `tests/unit/ai-actions.test.ts` |
 | D-v51-3 | 기본/간편 보기, Breadcrumb | `tests/e2e/view-mode.spec.ts` |
 | D-v51-4 | Noto Sans KR 서체 계약, 편측 테두리·가장자리 막대 lint 금지, 운영 CSP | `tests/unit/design-guards.test.ts`, view-mode E2E Q13/Q15/CSP |
+| D-v52-1 | v5.2 모바일 기능 동등성·기기 보기 4종·상단 시계·왼쪽 메뉴·공통 화면 설정·보기 색 | `tests/e2e-mobile/mobile.spec.ts`, `tests/e2e/v52-device.spec.ts`, LIVE 모바일 테스트 |
 | D-v51-5 | v5.1 레드팀 2개 + 재검토 수정(배합 역산 차단, 코치 금액, 간편 보기 역할·접기 등) | `tests/unit/ai-redteam-v51.test.ts`, `tests/e2e/ux-redteam-v51.spec.ts`, DB 테스트 |
