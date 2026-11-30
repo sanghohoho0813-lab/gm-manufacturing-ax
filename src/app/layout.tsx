@@ -23,6 +23,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ko" data-theme="t1" data-font="md" suppressHydrationWarning>
       <head>
+        {/* build identity for deploy parity checks (Q24): commit + build time, no secrets */}
+        <meta name="gmx-build" content={`${process.env.NEXT_PUBLIC_BUILD_SHA ?? 'unknown'} ${process.env.NEXT_PUBLIC_BUILD_TIME ?? ''}`} />
         <script dangerouslySetInnerHTML={{ __html: PREFS_BOOT_SCRIPT }} />
       </head>
       <body>

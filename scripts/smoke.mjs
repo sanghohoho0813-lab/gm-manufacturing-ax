@@ -19,5 +19,12 @@ const mode = process.env.SMOKE_MODE ?? 'DEMO';
 const apiOk = mode === 'DEMO' ? api?.status === 404 : api !== null && [200, 503].includes(api.status);
 console.log(`${apiOk ? 'OK  ' : 'FAIL'} ${api?.status ?? '---'} /api/live/status (${mode}: ${mode === 'DEMO' ? 'must be closed' : 'must answer'})`);
 if (!apiOk) failed++;
+// v5.2 Q24: which code is this server running? Compare with the expected commit when given.
+const home = await fetch(base + '/sme/ax').then((r) => r.text()).catch(() => '');
+const build = /<meta name="gmx-build" content="([^"]*)"/.exec(home)?.[1] ?? 'not found';
+const expected = process.env.EXPECT_SHA;
+const buildOk = expected ? build.startsWith(expected.slice(0, 12)) : build !== 'not found';
+console.log(`${buildOk ? 'OK  ' : 'FAIL'} build ${build}${expected ? ` (expected ${expected.slice(0, 12)})` : ''}`);
+if (!buildOk) failed++;
 console.log(failed ? `\n${failed} check(s) failed` : '\nall smoke checks passed');
 process.exit(failed ? 1 : 0);

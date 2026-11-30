@@ -1,5 +1,20 @@
 /** @type {import('next').NextConfig} */
+import { execSync } from 'node:child_process';
+
 const isProd = process.env.NODE_ENV === 'production';
+/**
+ * Build identity (v5.2 Q24): the commit this build was made from, so a deployed copy can be matched
+ * to local code. Vercel provides VERCEL_GIT_COMMIT_SHA; locally we read git. Never secret.
+ */
+const buildSha = (() => {
+  const v = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA;
+  if (v) return v.slice(0, 12);
+  try {
+    return execSync('git rev-parse --short=12 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return 'unknown';
+  }
+})();
 const supabaseOrigin = (() => {
   try {
     return process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : '';
@@ -40,6 +55,7 @@ const securityHeaders = [
 ];
 
 const nextConfig = {
+  env: { NEXT_PUBLIC_BUILD_SHA: buildSha, NEXT_PUBLIC_BUILD_TIME: new Date().toISOString() },
   // separate output folder lets a LIVE build (tests/e2e-live) coexist with the DEMO build
   distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,

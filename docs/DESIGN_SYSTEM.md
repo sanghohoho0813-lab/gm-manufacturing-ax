@@ -52,10 +52,32 @@
 ## 4. 레이아웃·밀도
 
 - 카드 간격·모서리(rounded-xl/2xl) 통일, 그리드 자식 `min-width: 0`(넘침 방지).
-- 390px 모바일에서 가로 넘침 0(E2E), PC/Mobile/PC+Mobile 미리보기는 실제 390px 프레임.
+- 360~768px 모바일에서 가로 넘침 0(실제 모바일 컨텍스트 E2E). 기기 미리보기는 실제 390px(모바일)·1280px(PC) 프레임(DEVICE_VIEW_MATRIX).
 - 기본/간편 보기 계약은 `docs/VIEW_MODE_MATRIX.md`. 간편 보기에서 화면 설명은 2줄로 줄이되(`.page-desc`) 경고·고지는 줄이지 않는다.
 - DEMO 화면에는 "가상 시연 데이터"·"시안 이미지" 표기와 MIRAE AI LAB 워터마크. LIVE에는 데모 배지·시안 이미지 없음.
 
 ## 5. 경쟁 제품
 
 다른 제품의 코드·화면 구성·디자인을 복제하지 않는다. 일반적인 UI 패턴(카드·표·탭·드로어)만 사용한다.
+
+## 6. 헤더·메뉴·설정 계약 (v5.2 — HEADER_NAV_SETTINGS_CONTRACT)
+
+| 항목 | 계약 | 코드 |
+|---|---|---|
+| 헤더 고정 정보 | 회사/서비스명, **실제 데이터 모드**(DEMO · 가상 데이터 / 실제 운영 — 앱 모드에서 유도, 고정 문자열 금지), 날짜·요일·시분초, 전체 메뉴, ⚙ 화면 설정 | `AxShell` DesktopHeader·MobileHeader, `PortalShell` 상태 줄, `DataModeBadge` |
+| 시계 | `YYYY.MM.DD (요일) HH:mm:ss`, Asia/Seoul, 24시간, 1초 갱신, 탭 복귀 즉시 갱신, 마운트 후 렌더(하이드레이션 불일치 없음), 매초 읽어 주는 live region 아님, `tabular-nums` | `HeaderClock`, `useClock` |
+| 좁은 폭 | 모바일: 1줄(☰·회사·모드·⚙) + 2줄(시계). PC 1280px 미만·PC+모바일의 PC 쪽: 시계·모드를 둘째 줄로. 잘림·말줄임·가로 넘침 금지(360px 포함) | Q20 테스트 |
+| 데이터 갱신 시각 | 시계와 별도 필드 — 페이지 하단 제작 표시 옆(모든 기기) | `Freshness` |
+| 전체 메뉴 | 왼쪽 Drawer `NavigationDrawer`(폭 min(88vw, 340px), 전체 높이, safe area), 햄버거 = 하단 `전체`(접근성 이름 "전체 메뉴 열기"), 상단: 회사·데이터 모드·현재 위치·보기 상태·화면 설정·(DEMO) 시연 제어, 가운데: PC와 같은 그룹 메뉴(`NavGroups`), 하단: 개발사 표시. 닫기·바깥·Esc·뒤로가기, 포커스 복귀, 메뉴 선택 후 뒤로가기 1회로 이전 화면 | `overlay.tsx`, `AxShell.tsx`, `PortalShell.tsx` |
+| Bottom Sheet | 전체 메뉴에는 금지. 업무 입력·확인·상세 시트는 허용 | `Drawer`(업무용) |
+| 화면 설정 | 같은 `ScreenSettingsPanel`: 보기 방식 · 기기 보기 · 테마 7 · 글자 크기 · 화면 움직임 · 도움말·시연. PC·모바일·AX·포털·설정 화면 동일 | `ScreenSettings.tsx` |
+| 터치 | 메뉴·전체·설정 등 주요 터치 대상 44px 이상 | Q23 |
+
+### 기본 보기 / 간편하게 보기 색
+
+| 상태 | 배경 | 글자·아이콘 | 아이콘 |
+|---|---|---|---|
+| 기본 보기(선택) | `--view-std-bg` #EAF1FF | `--view-std-fg` #315B9D | 목록(LayoutList) |
+| 간편하게 보기(선택) | `--view-simple-bg` #E5F5EF | `--view-simple-fg` #17654F | 단순 카드(LayoutPanelTop) — AI의 반짝임·보라와 구별 |
+
+선택 상태 = 은은한 전체 배경 + 네 면 같은 링 + 체크 + 이름 + `aria-checked`. 미선택도 아이콘 색으로 구별. 기기 보기(PC/모바일)와 이름·아이콘이 겹치지 않는다.

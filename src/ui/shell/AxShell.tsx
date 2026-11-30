@@ -340,6 +340,7 @@ export function Watermark() {
       <span>MIRAE AI LAB · 미래에이아이랩</span>
       {/* data freshness: a separate field from the live clock, shown on every device (v5.2 §3) */}
       <Freshness />
+      <span className="num font-medium tracking-normal" data-testid="build-id" title="이 화면을 만든 코드 버전(배포본 확인용)">build {process.env.NEXT_PUBLIC_BUILD_SHA ?? 'unknown'}</span>
       <span>{mode === 'DEMO' ? 'DEMO SAMPLE · 제안·시연용' : 'LIVE'}</span>
     </div>
   );
