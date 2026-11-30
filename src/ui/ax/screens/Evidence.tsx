@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import { useMemo, useState } from 'react';
 import { useTenant, useCommand } from '../../data/TenantProvider';
 import { Badge, Button, Card, DemoBadge, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Section, Select, Textarea } from '../../components/ui';
@@ -36,6 +37,32 @@ export function EvidenceScreen() {
       <PageHeader title="실증·성과" badge={mode === 'DEMO' ? <DemoBadge label="시연 데이터 · 실측 아님" /> : undefined} desc="Money KPI 3개의 측정 기준과 현재 값, 그리고 실제 업무 명령에서 생긴 증거 기록(Proof Event)을 보여줍니다. 도입 전 기준값(Baseline)이 잠기기 전에는 개선율을 표시하지 않습니다." />
       <ErrorBox error={error} onDismiss={clearError} />
       {mode === 'DEMO' && <div className="mb-5"><Notice tone="warning" title="이 화면의 값은 시연용 가상 데이터로 계산한 것입니다">실제 고객사의 성과가 아니며, 정책자금·인증 심사 자료로 사용할 수 없습니다. 실제 도입 시 12주 실증 계획에 따라 Baseline을 측정한 뒤 같은 공식으로 비교합니다.</Notice></div>}
+      <ViewSplit
+        storageKey="evidence"
+        more="측정 기준·표본·실증 기록 전체 보기"
+        summary={
+          <section aria-labelledby="ev-simple" className="space-y-3">
+            <h2 id="ev-simple" className="text-[1.2rem] font-bold">돈과 연결된 지표 3가지</h2>
+            <ul className="grid gap-3 sm:grid-cols-3">
+              {kpis.filter((k) => k.contract.category !== 'SUPPORT').map((k) => (
+                <li key={k.contract.key} className="rounded-2xl border border-line bg-raised p-5">
+                  <div className="text-[0.9rem] font-semibold text-ink-2">{k.contract.name}</div>
+                  <div className="num mt-1 text-[1.6rem] font-bold">{fmt(k)}</div>
+                  <div className="mt-1 text-[0.84rem] text-ink-2">{k.baseline.status === 'LOCKED' ? `도입 전 기준값 ${k.baseline.value}` : '도입 전 기준값 없음 → 개선율 표시 안 함'}{!k.sufficient && k.n > 0 ? ' · 표본 부족(참고값)' : ''}</div>
+                </li>
+              ))}
+            </ul>
+            <div className="rounded-2xl border border-line bg-raised p-5 text-[0.92rem]">
+              <div className="font-semibold">다음 할 일</div>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-ink-2">
+                <li>도입 전 실제 기록으로 기준값(Baseline)을 측정해 잠그기</li>
+                <li>운영 데이터가 표본 수를 채울 때까지 같은 공식으로 기록</li>
+                <li>실증 기록은 대표가 확인(검증)한 것만 성과로 사용</li>
+              </ol>
+            </div>
+          </section>
+        }
+      >
       <div className="grid gap-4 lg:grid-cols-3" data-testid="kpi-cards">
         {kpis.filter((k) => k.contract.category !== 'SUPPORT').map((k) => (
           <Card key={k.contract.key} className="flex flex-col p-5">
@@ -100,6 +127,7 @@ export function EvidenceScreen() {
           </div>
         )}
       </Modal>
+      </ViewSplit>
     </div>
   );
 }

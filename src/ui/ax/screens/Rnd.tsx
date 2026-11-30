@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2, FlaskConical, Rocket, XCircle } from 'lucide-react';
@@ -23,6 +24,35 @@ export function RndScreen() {
   return (
     <div>
       <PageHeader title="연구개발 과제" desc="고객 개발 요청과 내부 원가절감 과제를 같은 흐름으로 관리합니다: 접수 → 배합 설계 → 시험·검증 → 승인 → 양산 이관." />
+      <ViewSplit
+        storageKey="rnd"
+        more={`전체 과제 ${rows.length}건 보기 (검색·정렬)`}
+        summary={(() => {
+          // 진행 중 과제와 다음 단계: R&D에서 매일 필요한 질문은 “무엇이 다음 단계를 막고 있나”
+          const NEXT: Record<string, string> = { intake: '과제 착수·기준 배합 선택', design: '후보 배합 저장·시험 계획', testing: '시험 결과 입력·검토', approved: '양산 이관(제품 등록)' };
+          const active = rows.filter((p) => ['intake', 'design', 'testing', 'approved'].includes(p.status));
+          return (
+            <section aria-labelledby="rnd-simple">
+              <h2 id="rnd-simple" className="text-[1.2rem] font-bold">진행 중 과제 {active.length}건 — 다음 단계</h2>
+              <ul className="mt-3 space-y-3">
+                {active.length === 0 && <li className="rounded-2xl border border-line bg-raised p-5 text-ink-2">진행 중인 과제가 없습니다.</li>}
+                {active.slice(0, 4).map((p) => {
+                  const waiting = Object.values(ds.experiments).filter((e) => e.projectId === p.id && e.status === 'result_entered').length;
+                  return (
+                    <li key={p.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[1.02rem] font-bold">{p.title}</div>
+                        <div className="mt-1 text-[0.86rem] text-ink-2">{p.customerId ? names.customer(p.customerId) : '내부 과제'} · 지금 단계: {NEXT[p.status]}{waiting ? ` · 검토 대기 시험 ${waiting}건` : ''}</div>
+                      </div>
+                      <Button onClick={() => router.push(href(`rnd/${p.id}`))} data-testid="simple-rnd">과제 열기</Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })()}
+      >
       <DataTable<RndProject>
         testId="projects-table"
         rows={rows}
@@ -38,6 +68,7 @@ export function RndScreen() {
           { key: 'd', header: '경과일', align: 'right', sort: (p) => p.createdAt, cell: (p) => `${diffDays(toLocalDate(new Date().toISOString()), toLocalDate(p.createdAt))}일` },
         ]}
       />
+      </ViewSplit>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewToggle } from '../../shell/ViewMode';
 import { AI_SPOTS } from '@/config/aiSpots';
 import { useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -118,6 +119,11 @@ export function SettingsScreen() {
             <div className="mb-3 font-bold">글자 크기</div>
             <Segmented<FontScale> testId="font-scale" value={prefs.font} onChange={(v) => prefs.set({ font: v })} options={[{ value: 'sm', label: '작게' }, { value: 'md', label: '기본' }, { value: 'lg', label: '크게' }]} />
             <p className="mt-2 text-[0.78rem] text-muted">PC·모바일·미리보기 화면에 같이 적용됩니다.</p>
+          </Card>
+          <Card className="p-5">
+            <div className="mb-1 font-bold">화면 보기</div>
+            <p className="mb-3 text-[0.8rem] text-ink-2">간편하게 보기는 오늘 할 일과 핵심 숫자를 먼저 보여주고, 상세는 펼쳐서 봅니다. 기능·권한·데이터·계산은 두 보기에서 같습니다.</p>
+            <ViewToggle testId="settings-view-toggle" />
           </Card>
           <Card className="p-5">
             <div className="mb-3 font-bold">모션</div>

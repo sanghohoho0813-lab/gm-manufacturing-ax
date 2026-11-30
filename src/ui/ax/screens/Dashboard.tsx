@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import { AiButton } from '../AiAssist';
 import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -78,6 +79,45 @@ export function Dashboard() {
           </>
         }
       />
+      <ViewSplit
+        storageKey={`dashboard:${profile.slug}`}
+        more="전체 현황 보기 (지표·납기·원가·품질·고객)"
+        summary={
+          <div className="space-y-5">
+            <section aria-labelledby="simple-today">
+              <h2 id="simple-today" className="text-[1.25rem] font-bold">오늘 해야 할 일 {d.missions.length ? `${d.missions.length}가지` : ''}</h2>
+              <ol className="mt-3 space-y-3">
+                {d.missions.length === 0 && <li className="rounded-2xl border border-line bg-raised p-5 text-[0.95rem] text-ink-2">지금 이 역할로 먼저 처리할 일이 없습니다. 오늘 들어오는 요청·작업은 여기에 나타납니다.</li>}
+                {d.missions.map((m, i) => (
+                  <li key={m.key} className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 md:flex-row md:items-center">
+                    <span className="num flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-g-ax text-[1rem] font-bold text-white">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[1.08rem] font-bold leading-snug">{m.title}</div>
+                      <p className="mt-1 text-[0.9rem] text-ink-2">{m.reason}</p>
+                    </div>
+                    <Button onClick={() => router.push(href(m.route))} data-testid={`simple-mission-${i}`}>바로 처리 <ArrowRight className="h-4 w-4" /></Button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+            <section aria-label="핵심 숫자" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {[
+                { label: '납기 위험 주문', value: `${d.risks.length}건`, note: d.risks[0] ? `${d.risks[0].orderCode} 최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음', to: 'planning' },
+                { label: '긴급 발주 필요 원재료', value: `${critical.length}종`, note: critical[0] ? `${critical[0].materialName} 먼저` : '부족 없음', to: 'inventory' },
+                isA
+                  ? { label: '검토 기다리는 시험', value: `${expReview.length}건`, note: expReview.length ? '연구소장 검토 필요' : '대기 없음', to: 'experiments' }
+                  : { label: '처리 기다리는 견적·요청', value: `${d.waitingReq + d.pendingQuotes}건`, note: `접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`, to: 'requests' },
+              ].map((k) => (
+                <button key={k.label} onClick={() => router.push(href(k.to))} className="hover-lift press rounded-2xl border border-ink/[0.14] bg-raised p-5 text-left" data-testid="simple-kpi">
+                  <div className="text-[0.9rem] font-medium text-ink-2">{k.label}</div>
+                  <div className="num mt-1 text-[2rem] font-bold leading-tight">{k.value}</div>
+                  <div className="mt-1 text-[0.84rem] text-ink-2">{k.note}</div>
+                </button>
+              ))}
+            </section>
+          </div>
+        }
+      >
 
       {/* Today */}
       <Card className="mb-6 overflow-hidden" data-tour="coach-card">
@@ -288,6 +328,7 @@ export function Dashboard() {
       <Section className="mt-8">
         <DemoNote>모든 수치는 시연용 가상 데이터로 계산한 값이며 실제 기업의 실적이 아닙니다. 계산 방식은 각 화면의 “계산 근거”에서 확인할 수 있습니다.</DemoNote>
       </Section>
+      </ViewSplit>
     </div>
   );
 }

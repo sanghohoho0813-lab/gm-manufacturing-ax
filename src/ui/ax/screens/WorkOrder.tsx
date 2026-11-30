@@ -3,7 +3,8 @@
 import { CONDITION_META, conditionLabel } from '@/domain/conditions';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, CheckCircle2, CircleDot, ShieldCheck } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, CircleDot, ShieldCheck } from 'lucide-react';
+import { useSimple } from '../../shell/ViewMode';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, NumberStepper, PageHeader, Textarea, cx } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
@@ -33,6 +34,8 @@ export function WorkOrderScreen({ id }: { id: string }) {
   const draft = useDraft(`wo:${id}:${step?.id ?? 'none'}:${wo?.version ?? 0}`, { good: inputQty, defect: 0, cause: '', conditions: {} as Record<string, string>, note: '' });
   const [correct, setCorrect] = useState<{ id: string; good: number; reason: string } | null>(null);
   const [cancel, setCancel] = useState<string | null>(null);
+  const simple = useSimple();
+  const [showDetail, setShowDetail] = useState(false);
   if (!wo) return <Notice tone="warning" title="작업지시를 찾을 수 없습니다." />;
   const f = ds.formulations[wo.formulationId];
   const inspection = Object.values(ds.inspections).filter((i) => i.workOrderId === wo.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -69,8 +72,15 @@ export function WorkOrderScreen({ id }: { id: string }) {
       <ErrorBox error={error} onDismiss={clearError} />
       {error?.code === 'MATERIAL_SHORTAGE' && <div className="mt-2"><Button size="sm" variant="secondary" onClick={() => router.push(href('inventory'))}>원재료·발주 화면으로 이동</Button></div>}
 
-      {/* stepper */}
-      <ol className="scrollbar-thin mb-6 mt-2 flex gap-2 overflow-x-auto pb-1" aria-label="공정 진행">
+      {/* stepper — 간편하게 보기: one clear line (current step / total) */}
+      {simple && (
+        <div className="mb-4 mt-2 rounded-2xl border border-line bg-raised p-4" data-testid="simple-progress">
+          <div className="text-[0.86rem] text-ink-2">공정 진행 {wo.status === 'completed' ? steps.length : Math.min(wo.currentStepIndex + 1, steps.length)}/{steps.length}</div>
+          <div className="mt-0.5 text-[1.25rem] font-bold">{wo.status === 'completed' ? '생산 완료' : wo.status === 'planned' ? '작업 시작 전' : wo.status === 'qc_hold' ? '품질검사 대기' : `지금: ${step?.name ?? '-'}`}</div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(((wo.status === 'completed' ? steps.length : wo.currentStepIndex) / Math.max(1, steps.length)) * 100)}%` }} /></div>
+        </div>
+      )}
+      <ol hidden={simple} className="scrollbar-thin mb-6 mt-2 flex gap-2 overflow-x-auto pb-1" aria-label="공정 진행">
         {steps.map((s, i) => {
           const done = wo.status === 'completed' || i < wo.currentStepIndex;
           const cur = i === wo.currentStepIndex && wo.status !== 'completed';
@@ -155,7 +165,13 @@ export function WorkOrderScreen({ id }: { id: string }) {
             <Notice tone="warning" title={wo.cancelReason ? `취소됨: ${wo.cancelReason}` : '이 역할로는 공정 실적을 입력할 수 없습니다.'} />
           )}
 
-          <Card className="mt-5">
+          {simple && (
+            <button type="button" onClick={() => setShowDetail((v) => !v)} aria-expanded={showDetail} className="press mt-5 flex w-full items-center justify-between rounded-2xl border border-line bg-raised px-5 py-4 text-left text-[0.95rem] font-semibold" data-testid="simple-more">
+              {showDetail ? '작업 상세 접기' : `작업 상세 보기 (실적 기록 ${records.length}건·주문·자재 추적)`}
+              <ChevronDown className={cx('h-5 w-5 text-muted transition-transform', showDetail && 'rotate-180')} aria-hidden />
+            </button>
+          )}
+          <Card className="mt-5" hidden={simple && !showDetail}>
             <CardHeader title="공정 실적 기록" sub="정정은 원본을 지우지 않고 대체 기록을 남깁니다" />
             <ul className="divide-y divide-line px-5 pb-4 pt-2">
               {records.length === 0 && <li className="py-2 text-[0.84rem] text-muted">아직 기록이 없습니다.</li>}
@@ -174,7 +190,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
             </ul>
           </Card>
         </div>
-        <div className="space-y-5">
+        <div className="space-y-5" hidden={simple && !showDetail}>
           <Card>
             <CardHeader title="주문 배정" />
             <ul className="px-5 pb-4 pt-2 text-[0.86rem]">

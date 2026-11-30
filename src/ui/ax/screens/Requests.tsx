@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import { AiButton } from '../AiAssist';
 
 import { useMemo, useState } from 'react';
@@ -30,9 +31,37 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
   const quotes = useMemo(() => Object.values(ds.quotes).filter((q) => q.status !== 'superseded').sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [ds.quotes]);
   const orders = useMemo(() => Object.values(ds.orders).sort((a, b) => b.placedAt.localeCompare(a.placedAt)), [ds.orders]);
   const openReq = requests.filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
+  // 간편하게 보기: the next 3 things to do across requests, quotes and orders (same data as the tables)
+  const todo = [
+    ...requests.filter((r) => r.status === 'submitted').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => ({ key: r.id, score: 3 + hoursBetween(r.createdAt, now) / 24, title: `요청 확인 · ${r.title}`, note: `${names.customer(r.customerId)} · 접수 후 ${Math.round(hoursBetween(r.createdAt, now))}시간`, to: `requests/${r.id}`, cta: '요청 열기' })),
+    ...quotes.filter((q) => q.status === 'pending_approval').map((q) => ({ key: q.id, score: 4, title: `대표 승인 대기 · 견적 ${q.code}`, note: `${names.customer(q.customerId)} · ${q.approvalReason ?? ''}`, to: `quotes/${q.id}`, cta: '견적 열기' })),
+    ...quotes.filter((q) => q.status === 'approved').map((q) => ({ key: q.id, score: 3.5, title: `고객에게 발송 · 견적 ${q.code}`, note: `${names.customer(q.customerId)} · 승인 완료`, to: `quotes/${q.id}`, cta: '발송하러 가기' })),
+    ...orders.filter((o) => o.status === 'placed').map((o) => ({ key: o.id, score: 3.8, title: `주문 확정 · ${o.code}`, note: `${names.customer(o.customerId)} · 약속 납기 ${o.promisedDate}`, to: `orders/${o.id}`, cta: '주문 열기' })),
+  ].sort((a, b) => b.score - a.score);
   return (
     <div>
       <PageHeader title={profile.type === 'materials_rnd' ? '고객 요청·견적·주문' : '견적·주문'} desc="고객 포털에서 들어온 요청이 같은 번호로 이곳에 쌓입니다. 접수 → 견적(원가·납기 자동 계산) → 승인 → 발송 → 주문 확정까지 이어서 처리합니다." />
+      <ViewSplit
+        storageKey="requests"
+        more={`전체 보기 — 요청 ${openReq.length} · 견적 ${quotes.filter((q) => ['draft', 'pending_approval', 'approved', 'sent'].includes(q.status)).length} · 주문 ${orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length}건 (검색·정렬)`}
+        summary={
+          <section aria-labelledby="req-todo">
+            <h2 id="req-todo" className="text-[1.2rem] font-bold">지금 처리할 일 {todo.length ? `(전체 ${todo.length}건 중 ${Math.min(3, todo.length)}건)` : ''}</h2>
+            <ul className="mt-3 space-y-3">
+              {todo.length === 0 && <li className="rounded-2xl border border-line bg-raised p-5 text-[0.95rem] text-ink-2">처리 기다리는 요청·견적·주문이 없습니다.</li>}
+              {todo.slice(0, 3).map((t) => (
+                <li key={t.key} className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 sm:flex-row sm:items-center">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[1.02rem] font-bold leading-snug">{t.title}</div>
+                    <div className="mt-1 text-[0.86rem] text-ink-2">{t.note}</div>
+                  </div>
+                  <Button onClick={() => router.push(href(t.to))} data-testid="simple-todo">{t.cta}</Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        }
+      >
       <Tabs
         value={tab}
         onChange={(v) => {
@@ -99,6 +128,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
           initialSort={{ key: 'due', dir: 'asc' }}
         />
       )}
+      </ViewSplit>
     </div>
   );
 }

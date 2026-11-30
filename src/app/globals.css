@@ -210,3 +210,18 @@ body {
 .grid > * {
   min-width: 0;
 }
+
+/* The HTML `hidden` attribute must always win over utility display classes (flex/grid). Used by
+   간편하게 보기 to keep the full view mounted (state preserved) while collapsed. */
+[hidden] {
+  display: none !important;
+}
+
+/* 간편하게 보기: page explanations shrink to two lines (full text in the title tooltip); warnings,
+   notices and required disclosures are separate components and are never clamped. */
+[data-view='simple'] .page-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

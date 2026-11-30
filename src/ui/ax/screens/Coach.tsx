@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import { AiButton } from '../AiAssist';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -68,6 +69,29 @@ export function CoachScreen() {
         }
       />
       <ErrorBox error={error} onDismiss={clearError} />
+      <ViewSplit
+        storageKey="coach"
+        more={`다른 추천 보기 · 채택/보류/무시 관리 (${list.length}개)`}
+        summary={
+          list[0] ? (
+            <section className="rounded-2xl border border-line bg-raised p-6" aria-labelledby="coach-top1">
+              <div className="text-[0.86rem] font-semibold text-g-ax">가장 먼저 할 일 · {ROLE_LABEL[list[0].role]}</div>
+              <h2 id="coach-top1" className="mt-1 text-[1.35rem] font-bold leading-snug">{list[0].title}</h2>
+              <p className="mt-2 text-[0.95rem] text-ink-2">{list[0].reason}</p>
+              <details className="mt-3 text-[0.88rem] text-ink-2">
+                <summary className="cursor-pointer font-medium text-primary">왜 추천했나요?</summary>
+                <p className="mt-1">기대 효과(가정): {list[0].expectedEffect}</p>
+                <p>계산 방식: {list[0].method === 'RULE' ? '규칙 기반' : list[0].method === 'OPTIMIZATION' ? '일정·부하 계산' : '통계'} · 입력: {Object.entries(list[0].inputs).slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')}</p>
+              </details>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button onClick={() => router.push(href(list[0].route))} data-testid="simple-coach-go">바로 처리</Button>
+              </div>
+            </section>
+          ) : (
+            <Notice tone="success" title="지금 이 역할로 우선 처리할 업무가 없습니다." />
+          )
+        }
+      >
       <div className="mb-4 flex items-center justify-between">
         <Segmented value={scope} onChange={setScope} options={[{ value: 'mine', label: `내 역할(${ROLE_LABEL[actor.role]}) 3개` }, { value: 'all', label: `전체 후보 ${candidates.length}개` }]} />
       </div>
@@ -176,6 +200,7 @@ export function CoachScreen() {
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예: 다음 주 대량 입고 예정" />
         </Field>
       </Modal>
+      </ViewSplit>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import { AiButton } from '../AiAssist';
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -48,6 +49,45 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
     <div>
       <PageHeader title="생산계획·작업" desc="공정별 하루 처리능력으로 작업지시를 순서대로 배정해 예상 출하일을 계산합니다(같은 입력 → 같은 결과). 원재료가 부족한 작업은 입고 예정일 이후로 자동 배치합니다." actions={<AiButton spot="planning" request={{ spot: 'planning' }} />} />
       <ErrorBox error={error} onDismiss={clearError} />
+      <ViewSplit
+        storageKey="planning"
+        openWhen={tab === 'workorders'}
+        more={`전체 계획 보기 — 공정 부하·통합 생산·작업지시 ${wos.filter((w) => w.status !== 'completed').length}건`}
+        summary={(() => {
+          const busiest = d.sched.loads.find((l) => l.stepId === d.sched.bottleneckStepId);
+          const active = wos.filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status));
+          return (
+            <div className="space-y-4">
+              <section aria-labelledby="plan-risk" className="rounded-2xl border border-line bg-raised p-5">
+                <h2 id="plan-risk" className="text-[1.15rem] font-bold">{d.risks.length ? `늦어질 수 있는 주문 ${d.risks.length}건` : '모든 주문이 납기 안에 계산됩니다'}</h2>
+                <ul className="mt-3 space-y-3">
+                  {d.risks.slice(0, 3).map((r) => (
+                    <li key={r.orderId} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[1rem] font-semibold">{r.orderCode} · {names.customer(r.customerId)}</div>
+                        <div className="text-[0.86rem] text-ink-2">약속 {r.promisedDate} → 예상 {r.projectedShip ?? '미정'}{r.lateDays ? ` (${r.lateDays}일 지연)` : ''} · {r.cause}</div>
+                      </div>
+                      <Button size="sm" variant="secondary" onClick={() => router.push(href(`orders/${r.orderId}`))}>주문 보기</Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-line bg-raised p-5">
+                  <div className="text-[0.9rem] text-ink-2">가장 바쁜 공정</div>
+                  <div className="mt-1 text-[1.3rem] font-bold">{busiest ? `${busiest.name} ${Math.round(busiest.utilizationBp / 100)}%` : '—'}</div>
+                  <div className="text-[0.84rem] text-ink-2">{busiest && busiest.utilizationBp >= 8000 ? '병목 — 이 공정이 납기를 결정합니다' : '여유 있음'}</div>
+                </div>
+                <button onClick={() => { setTab('workorders'); router.replace(href('planning?tab=workorders')); }} className="hover-lift press rounded-2xl border border-line bg-raised p-5 text-left">
+                  <div className="text-[0.9rem] text-ink-2">진행 중 작업지시</div>
+                  <div className="num mt-1 text-[1.3rem] font-bold">{active.length}건</div>
+                  <div className="text-[0.84rem] text-primary">작업지시 목록 열기</div>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      >
       <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`planning?tab=${v}`)); }} tabs={[{ value: 'plan', label: '생산계획' }, { value: 'workorders', label: '작업지시 목록', count: wos.filter((w) => w.status !== 'completed').length }]} />
       {tab === 'plan' ? (
         <>
@@ -204,6 +244,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
         />
       )}
       <p className="mt-6 text-[0.74rem] text-muted">계획 기준일 {d.sched.today} · 근무일 월~금 · 출하 리드 {ds.settings.shippingLeadDays}영업일</p>
+      </ViewSplit>
     </div>
   );
 }

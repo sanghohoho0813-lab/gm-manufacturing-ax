@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
@@ -24,6 +25,32 @@ export function PortalHome() {
   const apps = [...new Set(Object.values(ds.products).flatMap((x) => x.applications))].slice(0, 6);
   return (
     <div>
+      <ViewSplit
+        storageKey={`portal-home:${profile.slug}`}
+        more="제품·메뉴 전체 보기"
+        summary={
+          <div className="space-y-4">
+            <section className="rounded-3xl bg-shell p-6 text-on-shell" aria-labelledby="ph-simple">
+              <p className="text-[0.82rem] font-semibold text-wordmark">{p.brandLine}</p>
+              <h1 id="ph-simple" className="mt-1 text-[1.5rem] font-bold leading-snug">{p.heroTitle}</h1>
+              <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                <Link href={href(p.primaryCta.path)} className="press flex h-14 items-center justify-center rounded-2xl bg-white px-4 text-[1rem] font-bold text-[rgb(var(--shell))]" data-testid="simple-portal-primary">{p.primaryCta.label}</Link>
+                <Link href={href('my')} className="press flex h-14 items-center justify-center rounded-2xl border border-white/40 px-4 text-[1rem] font-bold text-white">내 요청·주문 확인</Link>
+                <Link href={href('request/inquiry')} className="press flex h-14 items-center justify-center rounded-2xl border border-white/40 px-4 text-[1rem] font-bold text-white">담당자에게 문의</Link>
+              </div>
+            </section>
+            {me && (myQuotes.length > 0 || myOrders.length > 0 || myReq.length > 0) && (
+              <section className="rounded-2xl border border-line bg-raised p-5">
+                <div className="text-[1.05rem] font-bold">{me.name}님의 진행 현황</div>
+                <ul className="mt-2 space-y-2 text-[0.92rem]">
+                  {myQuotes.slice(0, 1).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="flex justify-between gap-2 hover:underline"><span>견적 {q.code}</span><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge></Link></li>)}
+                  {myOrders.slice(0, 2).map((o) => <li key={o.id}><Link href={href(`orders/${o.id}`)} className="flex justify-between gap-2 hover:underline"><span>주문 {o.code}</span><Badge tone="primary">{orderCustomerStatus(ds, o).label}</Badge></Link></li>)}
+                </ul>
+              </section>
+            )}
+          </div>
+        }
+      >
       <section className="relative -mx-4 overflow-hidden rounded-none text-white md:mx-0 md:rounded-3xl">
         <HeroBackdrop />
         <div className="relative grid items-center gap-6 px-6 py-10 md:grid-cols-[1.3fr_1fr] md:px-10 md:py-14">
@@ -128,6 +155,7 @@ export function PortalHome() {
         ))}
       </section>
       <p className="mt-6 rounded-xl border border-warning/25 bg-warning/5 px-4 py-3 text-[0.78rem] text-ink-2">{profile.portal.benefit} — {profile.disclosure}</p>
+      </ViewSplit>
     </div>
   );
 }

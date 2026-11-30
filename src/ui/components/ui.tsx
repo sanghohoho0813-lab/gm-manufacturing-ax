@@ -94,7 +94,7 @@ export function PageHeader({ title, desc, actions, eyebrow, badge }: { title: Re
           {title}
           {badge}
         </h1>
-        {desc && <p className="mt-1.5 max-w-3xl text-[0.92rem] text-ink-2">{desc}</p>}
+        {desc && <p className="page-desc mt-1.5 max-w-3xl text-[0.92rem] text-ink-2" title={typeof desc === 'string' ? desc : undefined}>{desc}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

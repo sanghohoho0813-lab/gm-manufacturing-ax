@@ -1,5 +1,6 @@
 'use client';
 
+import { Breadcrumb, ViewToggle } from './ViewMode';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -204,6 +205,7 @@ function DesktopHeader({ compact }: { compact: boolean }) {
         {!compact && <Freshness />}
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <ViewToggle compact={compact} />
         <RoleSwitch />
         <HeaderLinks compact={compact} />
         <DeviceSwitch />
@@ -262,6 +264,7 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Drawer open={open} onClose={onClose} title="전체 메뉴" testId="mobile-drawer">
       <div className="mb-4 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2"><span className="text-[0.84rem] font-medium text-ink-2">화면 보기</span><ViewToggle testId="view-toggle-mobile" /></div>
         <DemoClock compact />
         <RoleSwitch />
         <div className={mode === 'LIVE' ? 'hidden' : 'flex flex-wrap gap-2'}>
@@ -325,6 +328,7 @@ export function AxShell({ children }: { children: ReactNode }) {
           <MobileHeader onMenu={() => setMenu(true)} />
           {storageWarning && <div className="bg-warning/10 px-4 py-2 text-center text-[0.78rem] text-warning">{storageWarning}</div>}
           <main id="main" className="mx-auto w-full max-w-[1640px] flex-1 px-4 pb-28 pt-5 md:px-6 lg:px-8 lg:pb-12 lg:pt-7">
+            <Breadcrumb />
             {children}
             {!inFrame && <Watermark />}
           </main>

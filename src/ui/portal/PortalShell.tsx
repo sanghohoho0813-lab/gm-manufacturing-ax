@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewToggle } from '../shell/ViewMode';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -109,6 +110,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
               <button onClick={() => setFuture(true)} className="press hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60 2xl:inline-flex" data-testid="future-open">향후 확장</button>
             </nav>
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              <span className="hidden lg:inline-flex"><ViewToggle compact testId="portal-view-toggle" /></span>
               <Link href={href('products')} className="press hidden shrink-0 rounded-lg p-2 text-ink-2 hover:bg-soft/60 xl:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
               <Link href={href('my')} className="press relative inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[0.84rem] font-medium" data-testid="portal-my">
                 <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap xl:inline">{me?.name ?? '내 계정'}</span>
@@ -146,6 +148,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         <ul className="space-y-1.5">
           {nav.map((n) => <li key={n.path}><Link onClick={() => setMenu(false)} href={href(n.path)} className="press block rounded-xl border border-line px-4 py-3 text-[0.92rem] font-medium">{n.label}</Link></li>)}
           {profile.portal.quickActions.map((q) => <li key={q.label}><Link onClick={() => setMenu(false)} href={href(q.path)} className="press block rounded-xl px-4 py-2.5 text-[0.86rem] text-ink-2">{q.label}</Link></li>)}
+          <li className="flex items-center justify-between gap-2 rounded-xl border border-line px-4 py-3"><span className="text-[0.9rem] font-medium">화면 보기</span><ViewToggle compact testId="portal-view-toggle-mobile" /></li>
           <li><button onClick={() => { setMenu(false); setFuture(true); }} className="press block w-full rounded-xl border border-dashed border-line px-4 py-3 text-left text-[0.86rem] text-muted">향후 확장 기능 보기</button></li>
         </ul>
       </Drawer>

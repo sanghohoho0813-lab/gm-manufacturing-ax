@@ -1,5 +1,6 @@
 'use client';
 
+import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -24,6 +25,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || initialTab || 'requests');
+  const [forceFull, setForceFull] = useState(!!sp.get('tab'));
   const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
   const [confirmQuote, setConfirmQuote] = useState<string | null>(null);
   const [reorderDraft, setReorderDraft] = useState<{ orderId: string; lines: { productId: string; qty: number }[]; due: string } | null>(null);
@@ -50,6 +52,40 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
       <h1 className="text-[1.6rem] font-bold">내 요청·주문</h1>
       <p className="mt-1 text-[0.9rem] text-ink-2">{me?.name} · 진행 상태는 담당자 처리와 동시에 바뀝니다.</p>
       <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
+      <ViewSplit
+        storageKey="portal-my"
+        openWhen={forceFull}
+        more={`전체 내역 보기 — 요청 ${requests.length} · 견적 ${quotes.length} · 주문 ${orders.length} · 샘플 ${samples.length}`}
+        summary={(() => {
+          const decide = quotes.filter((q) => q.status === 'sent');
+          const toReceive = orders.filter((o) => o.status === 'shipped');
+          const running = orders.filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status));
+          const go = (t: TabKey) => { setTab(t); setForceFull(true); router.replace(href(`my?tab=${t}`)); };
+          return (
+            <div className="mt-4 space-y-3">
+              {decide.length > 0 && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 sm:flex-row sm:items-center">
+                  <div className="flex-1"><div className="text-[1.05rem] font-bold">결정할 견적 {decide.length}건</div><div className="text-[0.88rem] text-ink-2">{decide[0].code} · 유효기간 {decide[0].validUntil}</div></div>
+                  <Button onClick={() => go('quotes')} data-testid="simple-my-quotes">견적 확인하기</Button>
+                </div>
+              )}
+              {toReceive.length > 0 && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 sm:flex-row sm:items-center">
+                  <div className="flex-1"><div className="text-[1.05rem] font-bold">배송 중 {toReceive.length}건</div><div className="text-[0.88rem] text-ink-2">도착하면 수령 확인을 눌러 주세요.</div></div>
+                  <Button variant="secondary" onClick={() => router.push(href(`orders/${toReceive[0].id}`))}>주문 보기</Button>
+                </div>
+              )}
+              <div className="rounded-2xl border border-line bg-raised p-5">
+                <div className="text-[1.05rem] font-bold">진행 중 주문 {running.length}건</div>
+                <ul className="mt-2 space-y-2">
+                  {running.length === 0 && <li className="text-[0.9rem] text-ink-2">진행 중인 주문이 없습니다.</li>}
+                  {running.slice(0, 3).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="flex items-center justify-between gap-2 text-[0.92rem] hover:underline"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></Link></li>; })}
+                </ul>
+              </div>
+            </div>
+          );
+        })()}
+      >
       <div className="mt-4">
         <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`my?tab=${v}`)); }} tabs={[{ value: 'requests', label: '요청', count: requests.length }, { value: 'quotes', label: '견적', count: quotes.filter((q) => q.status === 'sent').length }, { value: 'orders', label: '주문·배송', count: orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length }, { value: 'samples', label: '샘플', count: samples.length }]} />
       </div>
@@ -164,6 +200,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
       <Modal open={!!feedback} onClose={() => setFeedback(null)} title="샘플 평가 회신" size="sm" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} onClick={async () => { if (!feedback) return; const r = await run('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note }); if (r.ok) { setFeedback(null); toast('평가 결과를 보냈습니다.'); } }}>보내기</Button></>}>
         {feedback && <Field label="평가 의견(선택)"><Textarea value={feedback.note} onChange={(e) => setFeedback({ ...feedback, note: e.target.value })} /></Field>}
       </Modal>
+      </ViewSplit>
     </div>
   );
 }
