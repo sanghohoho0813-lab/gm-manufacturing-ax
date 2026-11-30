@@ -112,9 +112,9 @@ async function oneSidedBorders(page: Page): Promise<string[]> {
   });
 }
 
-test('Q15: no one-sided accent borders on dashboards, portal and AI panel — themes t1/t4/t7, both views', async ({ page }) => {
+test('Q15: no one-sided accent borders or edge strips on dashboards, portal and AI panel — all 7 themes, both views', async ({ page }) => {
   await freshStart(page);
-  for (const theme of ['t1', 't4', 't7']) {
+  for (const theme of ['t1', 't2', 't3', 't4', 't5', 't6', 't7']) {
     for (const view of ['standard', 'simple']) {
       await page.goto('/');
       await page.evaluate(([t, v]) => localStorage.setItem('gmx:prefs:v1', JSON.stringify({ theme: t, view: v })), [theme, view]);

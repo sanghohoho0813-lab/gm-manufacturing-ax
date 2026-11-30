@@ -12,7 +12,7 @@
 | B-03 | P1 | 부분 출하·반품 | 부족분 발생 시 재생산 또는 재고 출하만 가능 | 고객 동의 기록 방식 결정 | 주문 1건 2회 출하, 잔량·고객 표시·실제원가 배분 일치, 반품 시 재고 원장·품질 보류 연결, 상태기계 문서 재생성 | TODO |
 | B-04 | P1 | 스크립트 CSP nonce + 토큰 보관 방식 | 현재 `script-src 'self' 'unsafe-inline'`(Next 인라인 부트스트랩). fetch·beacon·이미지 외부 전송은 차단되지만, **HTML 주입이 생기면 `location.href`(최상위 이동)로 sessionStorage 토큰이 유출될 수 있음**(레드팀 확인, CSP로는 막을 수 없음). 현재 코드에 사용자 입력을 HTML로 넣는 곳은 없음(React 이스케이프, `dangerouslySetInnerHTML`은 고정 부트 스크립트 1곳) | Next 미들웨어 nonce, 리프레시 토큰을 httpOnly 쿠키로 옮기는 설계 검토 | `'unsafe-inline'` 제거 후 전 경로 E2E 통과·위반 0, 주입 시나리오에서 토큰 미노출 | TODO(실데이터 입력 전 필수) |
 | B-05 | P1 | CI 실행 | `.github/workflows/qa.yml`은 수동 실행 전용이며 실행 기록 없음(NOT RUN) | 사용자 승인 | Actions에서 typecheck·lint·test·test:db(Postgres 서비스)·build·e2e 통과 기록 | BLOCKED(승인) |
-| B-06 | P1 | 오늘의 AX 7·14일 추적 | 채택 후 실제 효과(납기·재고·불량) 확인 루프 없음 | 실증 이벤트 기반 | 채택 이벤트 후 7·14일 시점 지표 재계산, "효과 미확인/개선/악화" 표시, 가상 데이터는 시연 표기 | TODO |
+| B-06 | P1 | 오늘의 AX 채택 후 효과 재측정 | 7·14일 **노출→채택→실행 퍼널**은 있음(`coachReview`). 채택한 추천이 실제 지표(납기·재고·불량)를 바꿨는지 재측정하는 고리는 없음 | 실증 이벤트 기반 | 채택 후 7·14일 시점 관련 지표 재계산, "효과 미확인/개선/악화" 표시(인과 단정 금지), 가상 데이터는 시연 표기 | TODO |
 | B-07 | P2 | 성능 측정 | 회사 단위 스냅샷 로드 — 대용량 응답 시간 미측정 | 합성 데이터 생성기 | 1만·5만 레코드에서 snapshot·command p95 측정 기록, 기준 초과 시 조회 API 분할(R-04) | TODO |
 | B-08 | P2 | 7테마 × 전 경로 시각 QA | 현재 t1/t4/t7 대표 화면만 자동 검사 | — | 7테마 × AX·포털 주요 경로 스크린샷 비교, 대비 4.5:1 검사 | TODO |
 | B-09 | P2 | LIVE 사용자 환경설정 서버 저장 | 보기 모드·테마가 브라우저별 저장 | LIVE 운영 | 구성원별 prefs 저장·복원, 다른 기기 로그인 시 유지 | TODO |
@@ -21,6 +21,7 @@
 | B-12 | P2 | (B) 공정 설정형 템플릿 | 기본 7공정 외 업종 템플릿(조립·가공) | — | 설정에서 공정 템플릿 선택 → 스케줄러·작업 실행 반영, 기존 데이터 영향 없음 | TODO |
 | B-13 | P2 | 모듈 경계 점검 | 공통 엔진과 유형별 모듈의 의존 방향 문서화 | — | `domain/engines`가 UI·유형별 화면을 import하지 않음을 lint 규칙으로 강제 | TODO |
 | B-14 | P2 | (A) 실험 200건+ 후 ML 물성 예측 검토 | 데이터 없이 예측 금지 | 실제 실험 데이터·사용 동의 | 규칙 기반 대비 검증 세트 성능 개선 증명 시에만 도입 | BLOCKED(데이터) |
+| B-16 | P1 | AI·견적 분석 호출 감사 로그 | 영업이 예상 출하일 변화로 수량을 바꿔 가며 원료 소요를 추정할 여지(K-6, 레드팀) — 현재는 호출 한도(60회/분)만 | LIVE 운영 | 구성원별 호출 기록(시각·spot·수량 범위), 짧은 시간 다량 호출 경고, 감사 화면 조회, DB 테스트 | TODO |
 | B-15 | P2 | LLM 문장 생성 연결 | AI 버튼 문장 품질 향상 | 과금·데이터 전송 승인 | AI_ACTION_REGISTRY §6 절차, 숫자 대조 실패 시 규칙 결과로 대체 테스트 | BLOCKED(승인) |
 
 ## 외부 입력 필요 (대표님·고객사)
@@ -37,4 +38,5 @@
 | D-v51-1 | 서버 견적 원가 분석 API(영업이 단가 없이 결과만) | `POST /api/live/analyze/quote`, `tests/db/live.test.ts` |
 | D-v51-2 | AI 단일 dispatcher + LIVE 서버 AI | `src/domain/ai/actions.ts`, `tests/unit/ai-actions.test.ts` |
 | D-v51-3 | 기본/간편 보기, Breadcrumb | `tests/e2e/view-mode.spec.ts` |
-| D-v51-4 | Noto Sans KR 서체 계약, 편측 테두리 lint 금지, 운영 CSP | `tests/unit/design-guards.test.ts`, view-mode E2E Q13/Q15/CSP |
+| D-v51-4 | Noto Sans KR 서체 계약, 편측 테두리·가장자리 막대 lint 금지, 운영 CSP | `tests/unit/design-guards.test.ts`, view-mode E2E Q13/Q15/CSP |
+| D-v51-5 | v5.1 레드팀 2개 + 재검토 수정(배합 역산 차단, 코치 금액, 간편 보기 역할·접기 등) | `tests/unit/ai-redteam-v51.test.ts`, `tests/e2e/ux-redteam-v51.spec.ts`, DB 테스트 |
