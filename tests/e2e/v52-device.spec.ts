@@ -96,3 +96,75 @@ test('Q22: desktop gear opens the shared settings; the AX settings screen render
   const route = await page.locator('[data-testid="screen-settings"] [role="radio"], [data-testid="screen-settings"] [role="tab"]').count();
   expect(route).toBe(drawer);
 });
+
+test('red team P1: Back walks through history in a preview (no ping-pong between host and frame)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/ax');
+  await page.getByTestId('device-switch-mobile').click();
+  const frame = page.frameLocator('[data-testid="device-frame"]');
+  await expect(frame.getByTestId('mobile-menu')).toBeVisible();
+  // navigate INSIDE the frame twice
+  await frame.getByTestId('mobile-more').click();
+  await frame.getByTestId('drawer-nav-planning').click();
+  await expect(page).toHaveURL(/\/gm\/ax\/planning$/);
+  await frame.getByTestId('mobile-more').click();
+  await frame.getByTestId('drawer-nav-coach').click();
+  await expect(page).toHaveURL(/\/gm\/ax\/coach$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/gm\/ax\/planning$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/gm\/ax$/);
+  await expect(frame.getByRole('heading', { name: 'R&D·생산 통합 대시보드' })).toBeVisible();
+  // and the host side: navigate on the host in PC+모바일, back returns, the frame follows
+  await page.getByTestId('host-device-switch-dual').click();
+  await page.getByTestId('nav-inventory').click();
+  await expect(frame.getByRole('heading', { name: '원재료·재고' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/gm\/ax$/);
+  await expect(frame.getByRole('heading', { name: 'R&D·생산 통합 대시보드' })).toBeVisible();
+});
+
+test('red team P1: in PC+모바일 the app header and the phone frame stay BELOW the preview bar after scrolling (1024–1440px)', async ({ browser }) => {
+  for (const width of [1024, 1280, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 860 } });
+    const page = await ctx.newPage();
+    await freshStart(page);
+    await page.goto('/sme/ax/inventory');
+    await page.getByTestId('open-settings').click();
+    await page.getByTestId('ss-device-switch-dual').click();
+    await expect(page.getByTestId('dual-view')).toBeVisible();
+    await page.mouse.move(width / 3, 500);
+    await page.mouse.wheel(0, 900);
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => {
+      const bar = document.querySelector('[data-testid=device-host-bar]')!.getBoundingClientRect();
+      const hdr = document.querySelector('[data-testid=ax-header]')!.getBoundingClientRect();
+      const frame = document.querySelector('[data-testid=device-frame]')!.getBoundingClientRect();
+      const gear = document.querySelector('[data-testid=ax-header] [data-testid=open-settings]')!.getBoundingClientRect();
+      const pane = document.querySelector('[data-dual=true]')!.getBoundingClientRect();
+      return { barBottom: bar.bottom, hdrTop: hdr.top, frameTop: frame.top, gearRight: gear.right, paneRight: pane.right, gearW: gear.width };
+    });
+    expect(m.hdrTop, `${width}: header under bar`).toBeGreaterThanOrEqual(m.barBottom - 1);
+    expect(m.frameTop, `${width}: frame under bar`).toBeGreaterThanOrEqual(m.barBottom - 1);
+    expect(m.gearRight, `${width}: settings gear cut off`).toBeLessThanOrEqual(m.paneRight + 1);
+    expect(m.gearW).toBeGreaterThan(30);
+    await ctx.close();
+  }
+});
+
+test('red team P2: switching 모바일 → PC+모바일 keeps the frame (no reload: input typed inside survives); the demo course stays visible', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/customers');
+  await page.getByTestId('device-switch-mobile').click();
+  const frame = page.frameLocator('[data-testid="device-frame"]');
+  await frame.getByLabel('목록 검색').first().fill('가온');
+  await page.getByTestId('host-device-switch-dual').click();
+  await expect(page.getByTestId('dual-view')).toBeVisible();
+  await expect(frame.getByLabel('목록 검색').first()).toHaveValue('가온');
+  // demo course runner (host level) is visible while previewing
+  await page.evaluate(() => sessionStorage.setItem('gmx:course:v1', JSON.stringify({ slug: 'sme', step: 0 })));
+  await page.getByTestId('host-device-switch-mobile').click();
+  await page.reload();
+  await expect(page.getByTestId('mobile-stage')).toBeVisible();
+  await expect(page.getByTestId('course-runner')).toBeVisible();
+});

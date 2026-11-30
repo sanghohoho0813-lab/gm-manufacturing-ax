@@ -6,7 +6,7 @@ import { Settings2 } from 'lucide-react';
 import { usePrefs, type FontScale } from '../prefs';
 import { THEMES } from '@/config/themes';
 import { Segmented, cx } from '../components/ui';
-import { Drawer } from '../components/overlay';
+import { Drawer, useBackToClose } from '../components/overlay';
 import { useTenant } from '../data/TenantProvider';
 import { ViewToggle } from './ViewMode';
 import { DEVICE_LABEL, DeviceSwitch, useDevice } from './device';
@@ -28,7 +28,7 @@ export function ScreenSettingsButton({ testId = 'open-settings', tone = 'default
     <button
       type="button"
       onClick={openScreenSettings}
-      className={cx('press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', tone === 'shell' ? 'text-on-shell hover:bg-on-shell/10' : 'border border-line bg-raised text-ink-2 hover:text-ink', className)}
+      className={cx('press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg', tone === 'shell' ? 'text-on-shell hover:bg-on-shell/10' : 'border border-line bg-raised text-ink-2 hover:text-ink', className)}
       aria-label="화면 설정 열기"
       title="화면 설정"
       data-testid={testId}
@@ -111,12 +111,12 @@ export function ScreenSettingsPanel({ surface, ids = DRAWER_IDS, onDone }: { sur
         <p className="mt-1 text-[0.74rem] text-muted">장식 애니메이션을 줄이고 상태 변화 표시는 유지합니다. PC·모바일·미리보기에 같이 적용됩니다.</p>
       </section>
       <section>
-        <h3 className="mb-2 text-[0.92rem] font-bold">도움말·시연</h3>
+        <h3 className="mb-2 text-[0.92rem] font-bold">{mode === 'DEMO' ? '도움말·시연' : '도움말'}</h3>
         <div className="flex flex-wrap gap-2">
           {surface === 'ax' ? (
             <>
               <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax`); setTimeout(startTour, 400); }} data-testid="ss-tour">화면 안내 시작</button>
-              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax/guide`); }}>시연·도입 가이드</button>
+              <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax/guide`); }}>{mode === 'DEMO' ? '시연·도입 가이드' : '도입 가이드'}</button>
               <button type="button" className="press rounded-lg border border-line px-3 py-2 text-[0.82rem]" onClick={() => { onDone?.(); router.push(`${base}/ax/settings`); }}>전체 설정 화면</button>
             </>
           ) : (
@@ -149,9 +149,11 @@ export function ScreenSettingsHost({ surface }: { surface: 'ax' | 'portal' }) {
     }
     setOpen(false);
   }, [deviceView]);
+  // the browser Back button closes the settings panel as well (one entry while open)
+  const closeThen = useBackToClose(open, () => setOpen(false));
   return (
-    <Drawer open={open} onClose={() => setOpen(false)} title={<span className="inline-flex items-center gap-2"><Settings2 className="h-5 w-5" aria-hidden /> 화면 설정</span>} testId="settings-drawer">
-      <ScreenSettingsPanel surface={surface} onDone={() => setOpen(false)} />
+    <Drawer open={open} onClose={() => closeThen()} title={<span className="inline-flex items-center gap-2"><Settings2 className="h-5 w-5" aria-hidden /> 화면 설정</span>} testId="settings-drawer">
+      <ScreenSettingsPanel surface={surface} onDone={() => closeThen()} />
     </Drawer>
   );
 }

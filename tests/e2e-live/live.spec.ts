@@ -81,6 +81,18 @@ test('LIVE: customer submits a quote request in the portal; sales sees it; custo
   await sales.close();
 });
 
+test('LIVE: a customer never gets device previews, even with a stored PC+모바일 choice; no demo wording', async ({ page }) => {
+  await as(page, 'customer');
+  await page.addInitScript(() => localStorage.setItem('gmx:prefs:v1', JSON.stringify({ deviceView: 'dual', deviceV: 2 })));
+  await page.goto('/live/portal');
+  await expect(page.getByTestId('portal-header')).toBeVisible();
+  await expect(page.getByTestId('dual-view')).toHaveCount(0);
+  await expect(page.getByTestId('device-host-bar')).toHaveCount(0);
+  await expect(page.locator('footer')).not.toContainText('시연');
+  await page.getByTestId('portal-settings').click();
+  await expect(page.getByTestId('ss-device-switch')).toHaveCount(0);
+});
+
 test('LIVE: a signed-in user without membership and an anonymous visitor see nothing', async ({ browser }) => {
   const s = await browser.newPage();
   await as(s, 'stranger');

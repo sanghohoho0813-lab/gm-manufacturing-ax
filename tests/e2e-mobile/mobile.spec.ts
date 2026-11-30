@@ -297,3 +297,48 @@ test('Q23: 360/390/430/768px with large text and the simple view — no page ove
     }
   }
 });
+
+test('red team: phone PC preview fits the screen (no outer scroll) and its header stays usable', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/inventory');
+  await page.getByTestId('mobile-settings').click();
+  await page.getByTestId('ss-device-switch-pc').click();
+  await expect(page.getByTestId('pc-stage')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(2);
+  const bar = (await page.getByTestId('device-host-bar').boundingBox())!;
+  expect(bar.height, 'compact preview bar on a phone').toBeLessThanOrEqual(140);
+  const frame = page.frameLocator('[data-testid="device-frame-pc"]');
+  await frame.getByTestId('open-settings').click();
+  await expect(frame.getByTestId('ss-device-switch-auto')).toBeVisible();
+});
+
+test('red team: settings opened from the full menu close with ONE Back; touch targets ≥ 44px', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.getByTestId('mobile-more').click();
+  await page.getByTestId('drawer-nav-inventory').click();
+  await expect(page).toHaveURL(/\/sme\/ax\/inventory$/);
+  await page.getByTestId('mobile-menu').click();
+  await page.getByTestId('drawer-settings').click();
+  await expect(page.getByTestId('settings-drawer')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('settings-drawer')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sme\/ax\/inventory$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sme\/ax$/);
+  for (const [url, ids] of [['/sme/ax', ['mobile-menu', 'mobile-settings', 'mobile-more']], ['/sme/portal', ['portal-menu', 'portal-settings', 'portal-more']]] as const) {
+    await page.goto(url);
+    for (const id of ids) {
+      const b = (await page.getByTestId(id).boundingBox())!;
+      expect(Math.min(b.width, b.height), `${url} ${id}`).toBeGreaterThanOrEqual(44);
+    }
+  }
+  // portal: 향후 확장 from the menu also leaves no extra Back step
+  await page.goto('/sme/portal/products');
+  await page.getByTestId('portal-more').click();
+  await page.getByTestId('pdrawer-future').click();
+  await expect(page.getByTestId('future-sheet')).toBeVisible();
+  await page.getByLabel('닫기').last().click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sme\/portal$/);
+});

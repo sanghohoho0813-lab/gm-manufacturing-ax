@@ -126,7 +126,7 @@ function NavGroups({ compact = false, tone, onNavigate }: { compact?: boolean; t
 function Sidebar({ compact }: { compact: boolean }) {
   const { base, mode } = useTenant();
   return (
-    <nav aria-label="주요 메뉴" className={cx('sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r bg-shell lg:flex', compact ? 'w-[92px]' : 'w-[280px]')} style={{ borderColor: 'rgb(var(--shell-border))' }} data-tour="sidebar">
+    <nav aria-label="주요 메뉴" className={cx('sticky top-[var(--device-bar-h,0px)] hidden h-[calc(100dvh_-_var(--device-bar-h,0px))] shrink-0 flex-col border-r bg-shell lg:flex', compact ? 'w-[92px]' : 'w-[280px]')} style={{ borderColor: 'rgb(var(--shell-border))' }} data-tour="sidebar">
       <div className={cx('px-5 pb-4 pt-5', compact && 'px-2')}>
         <Link href={`${base}/ax`} aria-label="대시보드로 이동">
           <Wordmark compact={compact} />
@@ -175,14 +175,14 @@ export function Freshness() {
   );
 }
 
-export function RoleSwitch() {
+export function RoleSwitch({ size = 'md' }: { size?: 'md' | 'lg' }) {
   const { staff, member, setMember, mode } = useTenant();
   if (mode !== 'DEMO') return <span className="text-[0.82rem] text-ink-2">{member.name} · {ROLE_LABEL[member.role]}</span>;
   return (
     <label className="inline-flex items-center gap-1.5" data-tour="role">
       <UserRound className="h-4 w-4 text-muted" aria-hidden />
       <span className="sr-only">시연 역할 전환</span>
-      <select value={member.id} onChange={(e) => setMember(e.target.value)} className="h-9 max-w-[124px] rounded-lg border border-line bg-raised px-2 text-[0.78rem] text-ink min-[1700px]:max-w-[170px]" data-testid="role-switch">
+      <select value={member.id} onChange={(e) => setMember(e.target.value)} className={cx('rounded-lg border border-line bg-raised px-2 text-ink', size === 'lg' ? 'h-11 min-w-0 flex-1 text-[0.86rem]' : 'h-9 max-w-[124px] text-[0.78rem] min-[1700px]:max-w-[170px]')} data-testid="role-switch">
         {staff.map((m) => (
           <option key={m.id} value={m.id}>
             {ROLE_LABEL[m.role]} · {m.name}
@@ -214,12 +214,13 @@ function DesktopHeader({ compact }: { compact: boolean }) {
   // data mode move to a second line instead of being shortened or cut (v5.2 §3)
   const two = compact ? 'w-full order-2 border-t border-line/70 py-1' : 'w-full order-2 border-t border-line/70 py-1 xl:order-1 xl:w-auto xl:border-0 xl:py-0';
   return (
-    <header className="sticky top-0 z-30 hidden flex-wrap items-center justify-between gap-x-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex" data-testid="ax-header">
+    <header className="sticky top-[var(--device-bar-h,0px)] z-30 hidden flex-wrap items-center justify-between gap-x-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex" data-testid="ax-header">
       <div className={cx('flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap', two)} data-testid="ax-header-status">
         <HeaderClock />
         <DataModeBadge />
       </div>
-      <div className={cx('order-1 ml-auto flex h-14 shrink-0 items-center gap-2', !compact && 'xl:order-2 xl:h-16')}>
+      {/* compact (the PC half of PC+모바일): the controls wrap instead of being cut off */}
+      <div className={cx('order-1 ml-auto flex items-center gap-2', compact ? 'min-w-0 flex-wrap justify-end py-2' : 'h-14 shrink-0 xl:order-2 xl:h-16')}>
         <ViewToggle compact={compact} header />
         <RoleSwitch />
         <HeaderLinks compact />
@@ -234,7 +235,7 @@ function DesktopHeader({ compact }: { compact: boolean }) {
 function MobileHeader({ onMenu }: { onMenu: () => void }) {
   const { profile } = useTenant();
   return (
-    <header className="safe-top sticky top-0 z-30 bg-shell lg:hidden" data-testid="ax-mobile-header">
+    <header className="safe-top sticky top-[var(--device-bar-h,0px)] z-30 bg-shell lg:hidden" data-testid="ax-mobile-header">
       <div className="flex h-12 items-center justify-between gap-2 px-2">
         <button onClick={onMenu} className="press flex h-11 w-11 items-center justify-center rounded-lg text-on-shell" aria-label="전체 메뉴 열기" data-testid="mobile-menu" data-tour-fallback>
           <Menu className="h-6 w-6" />
@@ -301,7 +302,7 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
       testId="mobile-drawer"
       footer={<div className="text-[0.7rem] leading-relaxed text-muted"><div className="font-bold text-ink-2">GM MANUFACTURING INTELLIGENCE</div>Developed by 미래에이아이랩 (MIRAE AI LAB)</div>}
     >
-      {(navigate) => (
+      {(navigate, closeThen) => (
         <>
           <div className="mb-4 space-y-2 rounded-2xl border border-line bg-canvas p-3" data-testid="drawer-top">
             <div className="flex items-center justify-between gap-2">
@@ -314,14 +315,14 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
             <div className="text-[0.76rem] text-ink-2" data-testid="drawer-location">현재 위치: <CurrentLocationText /></div>
             <div className="flex items-center justify-between gap-2">
               <ViewStatus />
-              <button type="button" onClick={() => { onClose(); setTimeout(openScreenSettings, 60); }} className="press inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
+              <button type="button" onClick={() => closeThen(openScreenSettings)} className="press inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
             </div>
             {mode === 'DEMO' && (
               <div className="space-y-2 border-t border-line pt-2">
-                <RoleSwitch />
+                <RoleSwitch size="lg" />
                 <div className="flex flex-wrap gap-2">
-                  <Link href={`${base}/portal`} onClick={(e) => { e.preventDefault(); navigate(`${base}/portal`); }} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-portal"><Store className="h-4 w-4 text-g-growth" /> 고객 화면 보기</Link>
-                  <Link href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-select"><LayoutGrid className="h-4 w-4" /> 기업 유형 선택</Link>
+                  <Link href={`${base}/portal`} onClick={(e) => { e.preventDefault(); navigate(`${base}/portal`); }} className="press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-portal"><Store className="h-4 w-4 text-g-growth" /> 고객 화면 보기</Link>
+                  <Link href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-select"><LayoutGrid className="h-4 w-4" /> 기업 유형 선택</Link>
                 </div>
               </div>
             )}
@@ -352,6 +353,7 @@ export function AxShell({ children }: { children: ReactNode }) {
   const inFrame = useInFrame();
   const { storageWarning } = useTenant();
   return (
+    <>
     <DeviceStage
       toolbar={
         <>
@@ -376,8 +378,10 @@ export function AxShell({ children }: { children: ReactNode }) {
       <MobileBottomNav onMore={() => setMenu(true)} />
       <MobileMenu open={menu} onClose={() => setMenu(false)} />
       <ScreenSettingsHost surface="ax" />
-      <CourseRunner />
       <TourOverlay />
     </DeviceStage>
+    {/* the demo course belongs to the HOST: it stays visible in every device preview (not inside the hidden app) */}
+    <CourseRunner />
+    </>
   );
 }

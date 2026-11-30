@@ -49,7 +49,11 @@ export function readPrefs(): Prefs {
     if (!['sm', 'md', 'lg'].includes(p.font)) p.font = 'md';
     if (!['auto', 'pc', 'mobile', 'dual'].includes(p.deviceView)) p.deviceView = 'auto';
     if (p.view !== 'simple' && p.view !== 'standard') p.view = 'standard';
-    return p;
+    p.reducedMotion = p.reducedMotion === true;
+    const td = p.tourDone as unknown;
+    p.tourDone = td && typeof td === 'object' && !Array.isArray(td) ? Object.fromEntries(Object.entries(td as Record<string, unknown>).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean> : {};
+    // only known keys are kept (nothing foreign is written back)
+    return { theme: p.theme, font: p.font, reducedMotion: p.reducedMotion, deviceView: p.deviceView, view: p.view, tourDone: p.tourDone };
   } catch {
     return DEFAULT;
   }

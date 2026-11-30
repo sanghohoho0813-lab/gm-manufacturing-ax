@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '../components/ui';
-import { useInFrame } from '../shell/hooks';
+import { useTenant } from '../data/TenantProvider';
 
 /**
  * 4-step guided tour on the REAL screen. Spotlight = 4 backdrop rectangles around the target so the
@@ -13,13 +13,15 @@ interface TourStep {
   target: string;
   title: string;
   body: string;
+  /** wording for a real (LIVE) workspace — no demo-only controls there */
+  live?: { title: string; body: string };
 }
 
 const STEPS: TourStep[] = [
   { target: 'sidebar', title: '업무 순서대로 묶은 메뉴', body: '운영 · 고객·매출 · AX·성과 · 관리 4개 묶음입니다. 같은 묶음은 같은 색 아이콘을 씁니다.' },
   { target: 'coach-card', title: '오늘의 AX', body: '실제 업무 기록을 보고 오늘 할 일을 최대 3개까지 이유와 함께 추천합니다.' },
-  { target: 'role', title: '역할 바꿔 보기(시연용)', body: '대표·영업·생산·품질·연구원 화면을 바꿔 볼 수 있습니다. 역할마다 보이는 메뉴와 원가 정보가 달라집니다. (실제 보안은 서버 권한으로 처리)' },
-  { target: 'surface', title: '고객 화면과 왕복', body: '거래처가 쓰는 포털로 이동합니다. 고객이 요청하면 이 화면 업무함에 바로 생깁니다.' },
+  { target: 'role', title: '역할 바꿔 보기(시연용)', body: '대표·영업·생산·품질·연구원 화면을 바꿔 볼 수 있습니다. 역할마다 보이는 메뉴와 원가 정보가 달라집니다. (실제 보안은 서버 권한으로 처리)', live: { title: '내 계정과 역할', body: '로그인한 계정의 역할에 맞는 메뉴와 정보만 보입니다. 권한은 서버에서 확인합니다.' } },
+  { target: 'surface', title: '고객 화면과 왕복', body: '거래처가 쓰는 포털로 이동합니다. 고객이 요청하면 이 화면 업무함에 바로 생깁니다.', live: { title: '고객 요청 업무함', body: '거래처가 포털에서 보낸 요청은 이 화면의 고객 요청 업무함에 바로 생깁니다.' } },
 ];
 
 export function startTour() {
@@ -27,7 +29,7 @@ export function startTour() {
 }
 
 export function TourOverlay() {
-  const inFrame = useInFrame();
+  const { mode } = useTenant();
   const [step, setStep] = useState<number | null>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [inMenu, setInMenu] = useState(false);
@@ -65,8 +67,9 @@ export function TourOverlay() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [step]);
-  if (step === null || inFrame) return null;
-  const s = STEPS[step];
+  if (step === null) return null; // runs inside a preview frame too (started from that frame's settings)
+  const raw = STEPS[step];
+  const s = mode === 'LIVE' && raw.live ? { ...raw, ...raw.live } : raw;
   const pad = 6;
   const r = rect ? { x: rect.left - pad, y: rect.top - pad, w: rect.width + pad * 2, h: rect.height + pad * 2 } : null;
   const shade = 'fixed z-[70] bg-ink/45';

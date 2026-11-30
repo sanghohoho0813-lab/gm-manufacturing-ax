@@ -62,13 +62,13 @@ function DemoControls({ onGo }: { onGo: (to: string) => void }) {
     <div className="space-y-2 border-t border-line pt-2" data-testid="drawer-demo">
       <label className="flex items-center gap-2 text-[0.8rem]">
         <span className="shrink-0 text-ink-2">시연 거래처</span>
-        <select value={member.id} onChange={(e) => setMember(e.target.value)} className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-line bg-raised px-2 text-[0.82rem]" data-testid="drawer-customer-switch">
+        <select value={member.id} onChange={(e) => setMember(e.target.value)} className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-line bg-raised px-2 text-[0.82rem]" data-testid="drawer-customer-switch">
           {customers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </label>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => onGo(`${base}/ax`)} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-ax"><Briefcase className="h-4 w-4" /> Business AX 보기</button>
-        <button type="button" onClick={() => onGo('/')} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-portal-to-select"><ArrowLeftRight className="h-4 w-4" /> 기업 유형 선택</button>
+        <button type="button" onClick={() => onGo(`${base}/ax`)} className="press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-ax"><Briefcase className="h-4 w-4" /> Business AX 보기</button>
+        <button type="button" onClick={() => onGo('/')} className="press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-portal-to-select"><ArrowLeftRight className="h-4 w-4" /> 기업 유형 선택</button>
       </div>
     </div>
   );
@@ -96,7 +96,7 @@ function FutureSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
           <Badge tone="neutral">향후 확장 · 현재 미구현</Badge>
           <p className="text-[0.9rem] text-ink-2">{item.summary}</p>
           <ul className="list-disc space-y-1 pl-5 text-[0.86rem]">{item.features.map((x) => <li key={x}>{x}</li>)}</ul>
-          <p className="text-[0.78rem] text-muted">이 기능은 현재 시연 범위에 포함되지 않은 확장 방향입니다. 실제 도입 범위는 계약으로 정합니다.</p>
+          <p className="text-[0.78rem] text-muted">이 기능은 현재 제공 범위에 포함되지 않은 확장 방향입니다. 실제 도입 범위는 계약으로 정합니다.</p>
           <button className="text-[0.84rem] text-primary underline" onClick={() => setSel(null)}>목록으로</button>
         </div>
       )}
@@ -120,21 +120,24 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const pendingActions = Object.values(ds.quotes).filter((q) => q.status === 'sent').length + Object.values(ds.shipments).filter((s) => s.status === 'shipped').length + Object.values(ds.samples).filter((s) => s.status === 'shipped').length;
   const nav = profile.portal.nav;
   const isActive = (p: string) => pathname.startsWith(href(p));
+  // existing LIVE limit kept: real customers get the screen that fits their device (no device previews)
+  const allowPreview = !(mode === 'LIVE' && member.role === 'customer');
   return (
-    <DeviceStage>
+    <>
+    <DeviceStage allowPreview={allowPreview}>
       <div className="min-h-[100dvh] bg-canvas" data-portal>
         <DemoBar />
-        <header className="sticky top-0 z-30 border-b border-line bg-raised/95 backdrop-blur" data-testid="portal-header">
+        <header className="sticky top-[var(--device-bar-h,0px)] z-30 border-b border-line bg-raised/95 backdrop-blur" data-testid="portal-header">
           {/* v5.2 header contract: real data mode + date/weekday/HH:mm:ss + settings, on every width */}
           <div className="border-b border-line/70 bg-canvas/70">
-            <div className="mx-auto flex h-9 max-w-[1240px] items-center justify-between gap-2 px-3 md:px-6">
+            <div className="mx-auto flex h-11 max-w-[1240px] items-center justify-between gap-2 px-3 md:px-6">
               <div className="flex min-w-0 items-center gap-2">
                 <DataModeBadge />
                 <span className="hidden truncate text-[0.72rem] text-muted md:inline">{profile.companyName} 고객 플랫폼</span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <HeaderClock />
-                <ScreenSettingsButton testId="portal-settings" className="h-8 w-8" />
+                <ScreenSettingsButton testId="portal-settings" className="h-11 w-11 border-0 bg-transparent" />
               </div>
             </div>
           </div>
@@ -164,7 +167,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         <main id="main" className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:px-6 md:pb-16">{children}</main>
         <footer className="border-t border-line bg-raised pb-20 md:pb-0">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-1 px-4 py-6 text-[0.76rem] text-muted md:flex-row md:justify-between md:px-6">
-            <span>{profile.companyName} 고객 플랫폼 · 제안·시연용 샘플</span>
+            <span>{profile.companyName} 고객 플랫폼{mode === 'DEMO' ? ' · 제안·시연용 샘플' : ''}</span>
             <span>Developed by 미래에이아이랩 (MIRAE AI LAB)</span>
           </div>
         </footer>
@@ -192,7 +195,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         testId="portal-drawer"
         footer={<div className="text-[0.7rem] text-muted">{profile.companyName} 고객 플랫폼 · Developed by 미래에이아이랩 (MIRAE AI LAB)</div>}
       >
-        {(navigate) => {
+        {(navigate, closeThen) => {
           const go = (to: string) => (e: React.MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); navigate(to); };
           const item = (to: string, label: string, active: boolean, testId: string) => (
             <li key={testId}>
@@ -211,7 +214,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <ViewStatus />
-                  <button type="button" onClick={() => { setMenu(false); setTimeout(openScreenSettings, 60); }} className="press inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
+                  <button type="button" onClick={() => closeThen(openScreenSettings)} className="press inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
                 </div>
                 {mode === 'DEMO' && <DemoControls onGo={navigate} />}
               </div>
@@ -224,16 +227,18 @@ export function PortalShell({ children }: { children: ReactNode }) {
               </ul>
               <div className="mb-1.5 px-3 text-[0.74rem] font-bold text-muted">바로가기</div>
               <ul className="mb-4 flex flex-col gap-0.5">
-                {profile.portal.quickActions.map((q) => item(href(q.path), q.label, false, `pdrawer-qa-${q.path.replace(/\//g, '-')}`))}
+                {profile.portal.quickActions.map((q, i) => item(href(q.path), q.label, false, `pdrawer-qa-${i}-${q.path.replace(/\//g, '-')}`))}
               </ul>
-              <button type="button" onClick={() => { setMenu(false); setFuture(true); }} className="press block min-h-[44px] w-full rounded-xl border border-dashed border-line px-4 py-3 text-left text-[0.86rem] text-muted" data-testid="pdrawer-future">향후 확장 기능 보기</button>
+              <button type="button" onClick={() => closeThen(() => setFuture(true))} className="press block min-h-[44px] w-full rounded-xl border border-dashed border-line px-4 py-3 text-left text-[0.86rem] text-muted" data-testid="pdrawer-future">향후 확장 기능 보기</button>
             </>
           );
         }}
       </NavigationDrawer>
       <ScreenSettingsHost surface="portal" />
       <FutureSheet open={future} onClose={() => setFuture(false)} />
-      {!inFrame && <CourseRunner />}
     </DeviceStage>
+    {/* host-level demo course: visible in every device preview */}
+    {!inFrame && <CourseRunner />}
+    </>
   );
 }

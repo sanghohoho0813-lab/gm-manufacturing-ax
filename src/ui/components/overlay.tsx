@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
@@ -127,50 +127,65 @@ export function Drawer({ open, onClose, title, children, footer, testId, wide }:
 }
 
 /**
- * v5.2 FULL MENU — always a LEFT side drawer on every surface and width (never a bottom sheet).
- * Closes on X, backdrop, Escape and the browser back button; restores focus; keeps scroll lock clean.
- * `navigate(href)` closes the drawer and then opens the page, so "back" never needs two presses.
+ * The browser Back button closes an overlay (v5.2): one history entry while it is open, removed again
+ * when the overlay closes any other way. `closeThen(fn)` closes first and THEN runs `fn` (navigate,
+ * open another panel) so no stray history entry is ever left behind.
  */
-export function NavigationDrawer({ open, onClose, title, children, footer, testId }: { open: boolean; onClose: () => void; title: ReactNode; children: (navigate: (href: string) => void) => ReactNode; footer?: ReactNode; testId?: string }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const router = useRouter();
-  const pending = useRef<string | null>(null);
+export function useBackToClose(open: boolean, onClose: () => void) {
+  const id = useId();
   const pushed = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  // the back button closes the menu: one history entry while it is open
+  const pending = useRef<(() => void) | null>(null);
+  const ours = () => (window.history.state as { gmxOverlay?: string } | null)?.gmxOverlay === id;
   useEffect(() => {
     if (!open) return;
     try {
-      window.history.pushState({ ...(window.history.state ?? {}), gmxNav: true }, '');
+      window.history.pushState({ ...(window.history.state ?? {}), gmxOverlay: id }, '');
       pushed.current = true;
     } catch {
       pushed.current = false;
     }
     const onPop = () => {
+      if (!pushed.current) return;
       pushed.current = false;
-      const to = pending.current;
+      const then = pending.current;
       pending.current = null;
       closeRef.current();
-      if (to) router.push(to);
+      then?.();
     };
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [open, router]);
-  // stable callbacks: the focus/scroll-lock effect must not re-run on every render
-  const close = useCallback(() => {
-    if (pushed.current && (window.history.state as { gmxNav?: boolean } | null)?.gmxNav) window.history.back(); // onPop closes
-    else closeRef.current();
-  }, []);
-  const navigate = useCallback((to: string) => {
-    if (pushed.current && (window.history.state as { gmxNav?: boolean } | null)?.gmxNav) {
-      pending.current = to;
-      window.history.back();
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // closed by X / Esc / backdrop / code: take our entry off the history again
+      if (pushed.current) {
+        pushed.current = false;
+        if (ours()) window.history.back();
+      }
+    };
+  }, [open, id]); // eslint-disable-line react-hooks/exhaustive-deps -- `ours` reads only refs/history
+  return useCallback((then?: () => void) => {
+    if (pushed.current && ours()) {
+      pending.current = then ?? null;
+      window.history.back(); // onPop closes, then runs `then`
     } else {
       closeRef.current();
-      router.push(to);
+      then?.();
     }
-  }, [router]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/**
+ * v5.2 FULL MENU — always a LEFT side drawer on every surface and width (never a bottom sheet).
+ * Closes on X, backdrop, Escape and the browser back button; restores focus; keeps scroll lock clean.
+ * `navigate(href)` / `closeThen(fn)` close the drawer first, so one Back always returns to the previous page.
+ */
+export function NavigationDrawer({ open, onClose, title, children, footer, testId }: { open: boolean; onClose: () => void; title: ReactNode; children: (navigate: (href: string) => void, closeThen: (then?: () => void) => void) => ReactNode; footer?: ReactNode; testId?: string }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const closeThen = useBackToClose(open, onClose);
+  const close = useCallback(() => closeThen(), [closeThen]);
+  const navigate = useCallback((to: string) => closeThen(() => router.push(to)), [closeThen, router]);
   useLockAndFocus(open, close, panel);
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
@@ -183,7 +198,7 @@ export function NavigationDrawer({ open, onClose, title, children, footer, testI
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-3 py-3">{children(navigate)}</div>
+        <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-3 py-3">{children(navigate, closeThen)}</div>
         {footer && <div className="safe-bottom border-t border-line px-4 py-3">{footer}</div>}
       </div>
     </div>,

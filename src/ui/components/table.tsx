@@ -164,7 +164,7 @@ export function DataTable<T>({
                         // v5.2: no column is dropped on a phone — long text columns take the full card width instead
                         <div key={c.key} className={cx('min-w-0', c.hideOnMobile && 'col-span-2')}>
                           <dt className="text-[0.72rem] text-muted">{c.header}</dt>
-                          <dd className={cx('num text-[0.84rem] text-ink', c.hideOnMobile ? 'break-words' : 'truncate')}>{c.cell(r)}</dd>
+                          <dd className="num break-words text-[0.84rem] text-ink">{c.cell(r)}</dd>
                         </div>
                       ))}
                   </dl>
