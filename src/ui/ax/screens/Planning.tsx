@@ -1,6 +1,5 @@
 'use client';
 
-import { planningBriefing } from '@/domain/ai/briefings';
 import { AiButton } from '../AiAssist';
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -47,7 +46,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
 
   return (
     <div>
-      <PageHeader title="생산계획·작업" desc="공정별 하루 처리능력으로 작업지시를 순서대로 배정해 예상 출하일을 계산합니다(같은 입력 → 같은 결과). 원재료가 부족한 작업은 입고 예정일 이후로 자동 배치합니다." actions={<AiButton spot="planning" build={() => planningBriefing(eds, now, { money: can('cost.read') })} />} />
+      <PageHeader title="생산계획·작업" desc="공정별 하루 처리능력으로 작업지시를 순서대로 배정해 예상 출하일을 계산합니다(같은 입력 → 같은 결과). 원재료가 부족한 작업은 입고 예정일 이후로 자동 배치합니다." actions={<AiButton spot="planning" request={{ spot: 'planning' }} />} />
       <ErrorBox error={error} onDismiss={clearError} />
       <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`planning?tab=${v}`)); }} tabs={[{ value: 'plan', label: '생산계획' }, { value: 'workorders', label: '작업지시 목록', count: wos.filter((w) => w.status !== 'completed').length }]} />
       {tab === 'plan' ? (

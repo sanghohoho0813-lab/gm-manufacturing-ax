@@ -1,7 +1,7 @@
 'use client';
 
 import { AiButton } from '../AiAssist';
-import { replyBriefing } from '@/domain/ai/briefings';
+
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FileText, FlaskConical, Inbox, MessageSquare, Paperclip, TestTube } from 'lucide-react';
@@ -104,7 +104,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
 }
 
 export function RequestDetail({ id }: { id: string }) {
-  const { ds, canRun, profile, now, engineDs: eds } = useTenant();
+  const { ds, canRun, profile } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -144,7 +144,7 @@ export function RequestDetail({ id }: { id: string }) {
               <Button size="sm" loading={pending} onClick={() => exec('project.create', { requestId: r.id, baseFormulationId: null }, '개발 과제를 만들었습니다.', (res) => router.push(href(`rnd/${res.projectId as string}`)))} data-testid="req-project">개발 과제로 전환</Button>
             )}
             {r.linkedProjectId && <Button size="sm" variant="secondary" onClick={() => router.push(href(`rnd/${r.linkedProjectId}`))}>개발 과제 보기</Button>}
-            {isOpen && canRun('request.answer') && <AiButton spot="reply" size="sm" build={() => replyBriefing(eds, now, r.id)} onInsert={(t) => { setText(t); setModal('answer'); }} insertLabel="회신 창에 넣기" />}
+            {isOpen && canRun('request.answer') && <AiButton spot="reply" size="sm" request={{ spot: 'reply', requestId: r.id }} onInsert={(t) => { setText(t); setModal('answer'); }} insertLabel="회신 창에 넣기" />}
             {isOpen && canRun('request.answer') && <Button size="sm" variant="secondary" onClick={() => { setText(''); setModal('answer'); }} data-testid="req-answer">회신</Button>}
             {isOpen && canRun('request.reject') && <Button size="sm" variant="ghost" onClick={() => { setText(''); setModal('reject'); }}>반려</Button>}
           </>

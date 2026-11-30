@@ -250,6 +250,24 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     await expect(t.db.query('update app.ledger set on_hand_delta = 0')).rejects.toThrow(/APPEND_ONLY/);
   });
 
+  it('server-side AI and quote analysis: sales gets correct cost without recipe or material prices; customers get nothing', async () => {
+    const lines = [{ productId: ids.product, qty: 1000, unitPrice: 4200 }];
+    const qa = await sales.req('POST', 'analyze/quote', { tenant: 'sme-live', lines, requestedDate: null });
+    expect(qa.status).toBe(200);
+    const a = (qa.body as { analyses: { cost: { unitCost: number; requirements: unknown[]; formulationId: string } }[] }).analyses[0];
+    expect(a.cost.unitCost).toBeGreaterThan(0); // the projection gives sales price 0 — this proves the server used full data
+    expect(a.cost.requirements).toEqual([]);
+    expect(a.cost.formulationId).toBe('');
+    expect((await custA.req('POST', 'analyze/quote', { tenant: 'sme-live', lines, requestedDate: null })).status).toBe(403);
+    expect((await prod.req('POST', 'analyze/quote', { tenant: 'sme-live', lines, requestedDate: null })).status).toBe(403);
+    const ai = await prod.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'planning' } });
+    expect(ai.status).toBe(200);
+    expect(JSON.stringify(ai.body)).not.toMatch(/\d{1,3}(,\d{3})+원/);
+    expect((await prod.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'dashboard' } })).status).toBe(403);
+    expect((await custA.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'reply', requestId: 'x' } })).status).toBe(403);
+    expect((await owner.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'nope' } })).status).toBe(400);
+  });
+
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {
     const ds = ((await owner.snapshot()).body as { ds: DataSet }).ds;
     const cust = ds.customers[ids.custB];

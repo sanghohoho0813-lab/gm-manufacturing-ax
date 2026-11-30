@@ -9,7 +9,7 @@ import { useToast } from '../../components/overlay';
 import { HBar } from '../../charts/charts';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { AiButton } from '../AiAssist';
-import { formulationBriefing } from '@/domain/ai/briefings';
+
 import { PROPERTY_KEYS, PROPERTY_META, analyzeCandidates, costPerformanceConflict, formatRange, generateVariants, type CandidateResult, type Requirement } from '@/domain/engines/formulation';
 import { formulationCostPerKg } from '@/domain/engines/costing';
 import type { PropertyKey, PropertyRange } from '@/domain/types';
@@ -33,7 +33,7 @@ function CheckChips({ c }: { c: CandidateResult }) {
 }
 
 export function FormulationScreen() {
-  const { ds, canRun, now, engineDs: eds } = useTenant();
+  const { ds, canRun, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -67,7 +67,7 @@ export function FormulationScreen() {
 
   return (
     <div>
-      <PageHeader title="배합·원가 최적화 엔진" desc="승인된 기존 배합과 원료 대체 후보를 비교해 kg당 원가를 계산하고, 목표 물성·제외 조건·배합 비율 규칙을 점검합니다. 물성은 검토 완료된 시험 결과로만 판단합니다." actions={<AiButton spot="formulation" build={() => formulationBriefing(eds, now, { title: prj ? `${prj.code} ${prj.title}` : '직접 입력한 요구조건', candidates: cands, targets: req.targets, targetCostPerKg: req.targetCostPerKg })} />} />
+      <PageHeader title="배합·원가 최적화 엔진" desc="승인된 기존 배합과 원료 대체 후보를 비교해 kg당 원가를 계산하고, 목표 물성·제외 조건·배합 비율 규칙을 점검합니다. 물성은 검토 완료된 시험 결과로만 판단합니다." actions={<AiButton spot="formulation" request={() => (prj ? { spot: 'formulation', projectId: prj.id } : { spot: 'formulation', custom: { application: req.application, targets: req.targets, targetCostPerKg: req.targetCostPerKg, excludedTags: req.excludedTags } })} />} />
       <Notice tone="info" title="검증되지 않은 물성 예측값을 만들지 않습니다">
         대체 원료 후보는 ‘검증 필요’ 가설입니다. 후보 배합 저장 → 시험 계획 → 결과 입력(연구원) → 입력자가 아닌 승인권자의 결과 검토 → 승인권자의 배합 승인을 거쳐야만 작업지시에 사용할 수 있습니다(검토자와 승인자는 같은 사람일 수 있음 — 운영 시 분리 권장). 배합 비율 범위 규칙은 시연용입니다.
       </Notice>

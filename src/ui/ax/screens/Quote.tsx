@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Save, Send } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
@@ -9,8 +9,10 @@ import { StackedBar } from '../../charts/charts';
 import { Modal, useToast } from '../../components/overlay';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { AiButton } from '../AiAssist';
-import { quoteBriefing } from '@/domain/ai/briefings';
-import { analyzeQuoteLine } from '@/domain/engines/quoteAnalysis';
+
+import type { QuoteLineAnalysis } from '@/domain/engines/quoteAnalysis';
+import { quoteAnalysisFor } from '@/domain/ai/actions';
+import { api } from '../../live/session';
 import { bpToPct, formatKRW, marginBp } from '@/domain/money';
 import { formatDateTime } from '@/domain/calendar';
 import { quoteCustomerStatus } from '@/domain/customerStatus';
@@ -22,7 +24,7 @@ interface LineDraft {
 }
 
 export function QuoteWorkbench({ id }: { id: string }) {
-  const { ds, now, canRun, can, actor, engineDs: eds } = useTenant();
+  const { ds, canRun, can, actor } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -44,17 +46,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
     setCustNote(q.customerNote);
   }, [q?.id, q?.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const request = q?.requestId ? ds.requests[q.requestId] : null;
-  const analyses = useMemo(() => {
-    if (!q || !can('cost.read')) return [];
-    return lines.map((l) => {
-      try {
-        // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
-        return analyzeQuoteLine(eds, l.productId, Math.max(1, l.qty || 1), l.unitPrice || null, request?.requestedDueDate || promised || null, now);
-      } catch {
-        return null;
-      }
-    });
-  }, [eds, lines, promised, now, q, can, request?.requestedDueDate]);
+  // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
+  const analyses = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
   if (!q) return <Notice tone="warning" title="견적을 찾을 수 없습니다." />;
   const editable = q.status === 'draft' && canRun('quote.update');
   const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote || custNote !== q.customerNote;
@@ -174,7 +167,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
         </div>
         <div className="space-y-5">
           <Card>
-            <CardHeader title="견적 조건" action={can('cost.read') ? <AiButton spot="quote" size="sm" build={() => quoteBriefing(eds, now, { quoteId: q.id, analyses, lines, promised: promised || null })} onInsert={editable ? setCustNote : undefined} insertLabel="고객 안내에 넣기" /> : undefined} />
+            <CardHeader title="견적 조건" action={<AiButton spot="quote" size="sm" request={() => ({ spot: 'quote', quoteId: q.id, lines, promised: promised || null })} onInsert={editable ? setCustNote : undefined} insertLabel="고객 안내에 넣기" />} />
             <div className="space-y-3 px-5 pb-5 pt-3">
               <Field label="약속 납기" htmlFor="promised" hint={request?.requestedDueDate ? `고객 희망 납기 ${request.requestedDueDate}` : undefined}>
                 <Input id="promised" type="date" value={promised} disabled={!editable} onChange={(e) => setPromised(e.target.value)} data-testid="quote-promised" />
@@ -234,4 +227,36 @@ export function QuoteWorkbench({ id }: { id: string }) {
       </Modal>
     </div>
   );
+}
+
+/**
+ * Quote line analyses. DEMO: computed in the browser over the isolated demo data. LIVE: computed on
+ * the SERVER with full data (debounced), so roles without material-price access still get correct
+ * costs and dates — and never receive per-material prices or recipe lines.
+ */
+function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): (QuoteLineAnalysis | null)[] {
+  const { mode, engineDs, actor, now, can, ds } = useTenant();
+  const norm = lines.map((l) => ({ productId: l.productId, qty: Math.max(1, Math.round(l.qty) || 1), unitPrice: Math.max(0, Math.round(l.unitPrice) || 0) }));
+  const key = JSON.stringify([norm, requestedDate]);
+  const allowed = can('cost.read') && can('quotes.read');
+  const local = useMemo(() => {
+    if (mode === 'LIVE' || !allowed || !norm.length) return [];
+    try {
+      return quoteAnalysisFor(engineDs, actor, now, { lines: norm, requestedDate });
+    } catch {
+      return norm.map(() => null);
+    }
+  }, [mode, allowed, engineDs, actor, now, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [remote, setRemote] = useState<(QuoteLineAnalysis | null)[]>([]);
+  const seq = useRef(0);
+  useEffect(() => {
+    if (mode !== 'LIVE' || !allowed || !norm.length) return;
+    const id = ++seq.current;
+    const t = setTimeout(async () => {
+      const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
+      if (id === seq.current) setRemote(r.status === 200 && r.body.ok ? r.body.analyses : norm.map(() => null));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [mode, allowed, key, ds.meta.slug, ds.meta.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  return mode === 'LIVE' ? remote : local;
 }

@@ -1,6 +1,5 @@
 'use client';
 
-import { inventoryBriefing } from '@/domain/ai/briefings';
 import { AiButton } from '../AiAssist';
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -55,7 +54,7 @@ export function InventoryScreen() {
 
   return (
     <div>
-      <PageHeader title="원재료·재고" desc="재고는 입고·출고·예약·폐기 기록(원장)에서만 계산합니다. 숫자를 직접 고치지 않고, 조정이 필요하면 사유와 함께 기록합니다." actions={<AiButton spot="inventory" build={() => inventoryBriefing(eds, now, { money: can('materialPrice.read') })} />} />
+      <PageHeader title="원재료·재고" desc="재고는 입고·출고·예약·폐기 기록(원장)에서만 계산합니다. 숫자를 직접 고치지 않고, 조정이 필요하면 사유와 함께 기록합니다." actions={<AiButton spot="inventory" request={{ spot: 'inventory' }} />} />
       <ErrorBox error={error} onDismiss={clearError} />
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         {showPrice && <Card className="p-4"><div className="text-[0.8rem] text-muted">원재료 재고금액</div><div className="num mt-1 text-[1.4rem] font-bold">{formatKRWCompact(d.value.materials)}</div></Card>}

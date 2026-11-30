@@ -1,6 +1,5 @@
 'use client';
 
-import { dashboardBriefing } from '@/domain/ai/briefings';
 import { AiButton } from '../AiAssist';
 import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -73,7 +72,7 @@ export function Dashboard() {
         desc={isA ? '연구과제·배합 원가·생산 LOT·품질·고객 요청을 하나의 데이터로 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 처리할 일과 돈이 새는 곳(마진·원가·재고·불량·납기)을 한 화면에서 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.'}
         actions={
           <>
-            {can('cost.read') && <AiButton spot="dashboard" build={() => dashboardBriefing(eds, now)} />}
+            <AiButton spot="dashboard" request={{ spot: 'dashboard' }} />
             <Button variant="secondary" size="sm" onClick={startTour} data-testid="start-tour">3단계 화면 안내</Button>
             <Button size="sm" onClick={() => router.push(href('why'))} variant="subtle">왜 이 AX를 만들었나요?</Button>
           </>

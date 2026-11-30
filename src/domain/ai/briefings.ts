@@ -232,12 +232,13 @@ export function inventoryBriefing(ds: DataSet, nowIso: string, opts: { money?: b
 }
 
 // ------------------------------------------------------------------------- 배합 (TYPE A)
-export function formulationBriefing(ds: DataSet, nowIso: string, input: { title: string; candidates: CandidateResult[]; targets: Partial<Record<PropertyKey, { min?: number; max?: number }>>; targetCostPerKg: number | null }): Briefing {
+export function formulationBriefing(ds: DataSet, nowIso: string, input: { title: string; candidates: CandidateResult[]; targets: Partial<Record<PropertyKey, { min?: number; max?: number }>>; targetCostPerKg: number | null; money?: boolean }): Briefing {
+  const showCost = input.money !== false;
   const ranked = [...input.candidates].filter((c) => c.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? (b.passCount - a.passCount) || a.costPerKg - b.costPerKg : a.verdict === 'verified_match' ? -1 : 1));
   const cheapestUntested = [...input.candidates].filter((c) => c.verdict === 'needs_test' && c.violations.length === 0).sort((a, b) => a.costPerKg - b.costPerKg)[0];
   const points: Briefing['points'] = ranked.slice(0, 3).map((c, i) => {
     const unverified = c.checks.filter((k) => k.status === 'unverified').map((k) => PROPERTY_META[k.key].label);
-    return { text: `${i + 1}순위 ${c.code} — kg당 ${c.costPerKg.toLocaleString('ko-KR')}원${input.targetCostPerKg ? (c.costPerKg <= input.targetCostPerKg ? ' (목표 원가 충족)' : ` (목표보다 ${(c.costPerKg - input.targetCostPerKg).toLocaleString('ko-KR')}원 높음)`) : ''} · ${c.verdict === 'verified_match' ? '검토 완료 시험으로 목표 충족' : `미검증 항목: ${unverified.join(', ') || '없음'}`}`, tone: c.verdict === 'verified_match' ? 'success' : 'warning' };
+    return { text: `${i + 1}순위 ${c.code} — ${showCost ? `kg당 ${c.costPerKg.toLocaleString('ko-KR')}원` : '원가 비공개'}${showCost && input.targetCostPerKg ? (c.costPerKg <= input.targetCostPerKg ? ' (목표 원가 충족)' : ` (목표보다 ${(c.costPerKg - input.targetCostPerKg).toLocaleString('ko-KR')}원 높음)`) : ''} · ${c.verdict === 'verified_match' ? '검토 완료 시험으로 목표 충족' : `미검증 항목: ${unverified.join(', ') || '없음'}`}`, tone: c.verdict === 'verified_match' ? 'success' : 'warning' };
   });
   const excluded = input.candidates.filter((c) => c.verdict === 'mismatch').length;
   if (excluded) points.push({ text: `제외 ${excluded}건 — 목표 미달 시험 결과 또는 규칙 위반(용도별 금지 원료·배합 범위)` });

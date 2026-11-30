@@ -1,12 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCopy, Info, Loader2, Sparkles, Wand2 } from 'lucide-react';
 import { Drawer, useToast } from '../components/overlay';
 import { Button, cx } from '../components/ui';
 import { aiSpot, type AiSpotId } from '@/config/aiSpots';
 import { briefingAsText, type Briefing } from '@/domain/ai/briefings';
+import { aiAllowed, runAiAction, type AiRequest } from '@/domain/ai/actions';
+import { useTenant } from '../data/TenantProvider';
+import { api } from '../live/session';
 import { formatDateTime } from '@/domain/calendar';
 import { useAxHref } from './common';
 
@@ -15,26 +18,41 @@ import { useAxHref } from './common';
  * briefing from the screen's real, calculated data. Today: deterministic engine. After approval, the
  * same button will send the same evidence to a server-side LLM — the spot and the UI stay the same.
  */
-export function AiButton({ spot, build, onInsert, insertLabel, size = 'md', className }: { spot: AiSpotId; build: () => Briefing; onInsert?: (text: string) => void; insertLabel?: string; size?: 'sm' | 'md'; className?: string }) {
+export function AiButton({ spot, request, onInsert, insertLabel, size = 'md', className }: { spot: AiSpotId; request: AiRequest | (() => AiRequest); onInsert?: (text: string) => void; insertLabel?: string; size?: 'sm' | 'md'; className?: string }) {
   const def = aiSpot(spot);
+  const { mode, engineDs, actor, ds } = useTenant();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [b, setB] = useState<Briefing | null>(null);
   const [error, setError] = useState<string | null>(null);
-  function run() {
+  const seq = useRef(0);
+  // the button only exists where the registry allows this role (the dispatcher/server re-checks)
+  if (!aiAllowed(spot, actor, ds)) return null;
+  async function run() {
+    const id = ++seq.current; // a newer click always wins: an older result never overwrites it
     setOpen(true);
     setBusy(true);
     setError(null);
-    // a short, honest "working" state; the engine itself is synchronous
-    setTimeout(() => {
-      try {
-        setB(build());
-      } catch {
-        setError('지금 데이터로 브리핑을 만들 수 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
-      } finally {
-        setBusy(false);
+    setB(null);
+    const req = typeof request === 'function' ? request() : request;
+    try {
+      let result: Briefing;
+      if (mode === 'LIVE') {
+        // LIVE: computed on the server with full data; only the role-filtered briefing comes back
+        const r = await api<{ briefing: Briefing }>('POST', 'ai', { tenant: ds.meta.slug, request: req });
+        if (r.status !== 200 || !r.body.ok) throw new Error(r.body.error?.message ?? '브리핑을 만들지 못했습니다.');
+        result = r.body.briefing;
+      } else {
+        // DEMO adapter: the same dispatcher over the browser's isolated demo data
+        await new Promise((res) => setTimeout(res, 300));
+        result = runAiAction(engineDs, actor, new Date().toISOString(), req);
       }
-    }, 380);
+      if (id === seq.current) setB(result);
+    } catch (e) {
+      if (id === seq.current) setError(e instanceof Error && e.message ? e.message : '지금 데이터로 브리핑을 만들 수 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
+    } finally {
+      if (id === seq.current) setBusy(false);
+    }
   }
   return (
     <>

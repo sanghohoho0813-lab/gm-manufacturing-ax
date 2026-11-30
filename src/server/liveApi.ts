@@ -2,6 +2,7 @@ import type { Actor, DataSet, Member, Role, TenantType } from '@/domain/types';
 import { DomainError } from '@/domain/money';
 import { projectDataSet } from '@/domain/permissions';
 import { executeCommand } from '@/application/execute';
+import { quoteAnalysisFor, runAiAction, type AiRequest } from '@/domain/ai/actions';
 import { newId } from '@/application/tx';
 import { PgRepository, addMember, createFirstTenant, exportTenant, restoreTenant, setMemberStatus, type BackupFile } from '@/infrastructure/pg/pgRepository';
 import type { SqlClient } from '@/infrastructure/pg/sql';
@@ -166,6 +167,23 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
           return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: res.error.message } } };
         }
         return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+      }
+      case 'POST ai': {
+        // AI actions run on the FULL server data; only the role-filtered briefing leaves the server
+        readLimiter.check(req.clientKey);
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const ds = await new PgRepository(db).load(actor.tenantId);
+        return { status: 200, body: { ok: true, briefing: runAiAction(ds, actor, new Date().toISOString(), b.request as AiRequest) } };
+      }
+      case 'POST analyze/quote': {
+        // quote analysis for roles that may not see material prices or recipes (e.g. sales)
+        readLimiter.check(req.clientKey);
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const ds = await new PgRepository(db).load(actor.tenantId);
+        const requestedDate = typeof b.requestedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.requestedDate) ? b.requestedDate : null;
+        return { status: 200, body: { ok: true, analyses: quoteAnalysisFor(ds, actor, new Date().toISOString(), { lines: b.lines, requestedDate }) } };
       }
       case 'GET export': {
         readLimiter.check(req.clientKey);

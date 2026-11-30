@@ -1,7 +1,7 @@
 'use client';
 
 import { AiButton } from '../AiAssist';
-import { coachBriefing } from '@/domain/ai/briefings';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2, Clock, RefreshCw, Sparkles } from 'lucide-react';
@@ -60,7 +60,7 @@ export function CoachScreen() {
         desc="실제 업무 기록을 보고 오늘 해야 할 핵심 업무를 최대 3개까지 추천합니다. 버튼만 눌러서는 완료되지 않고, 발주·입고·검사·출하 같은 실제 기록이 생겨야 ‘실행됨’으로 바뀝니다."
         actions={
           <>
-          <AiButton spot="coach" build={() => coachBriefing(eds, now, actor.role)} />
+          <AiButton spot="coach" request={{ spot: 'coach' }} />
           <Button variant="secondary" size="sm" icon={<RefreshCw className="h-4 w-4" />} loading={pending} onClick={() => run('recommendation.refresh', { at: new Date().toISOString().slice(0, 19) }).then((r) => r.ok && toast(`추천 갱신: 신규 ${(r.result as { created: number }).created}건 · 진행 확인 ${(r.result as { advanced: number }).advanced}건`))} data-testid="coach-refresh">
             지금 다시 계산
           </Button>
