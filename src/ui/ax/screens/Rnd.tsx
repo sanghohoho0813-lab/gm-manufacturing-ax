@@ -42,7 +42,7 @@ export function RndScreen() {
                     <li key={p.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
                         <div className="text-[1.02rem] font-bold">{p.title}</div>
-                        <div className="mt-1 text-[0.86rem] text-ink-2">{p.customerId ? names.customer(p.customerId) : '내부 과제'} · 지금 단계: {NEXT[p.status]}{waiting ? ` · 검토 대기 시험 ${waiting}건` : ''}</div>
+                        <div className="mt-1 text-[0.86rem] text-ink-2">{p.customerId ? names.customer(p.customerId) : '내부 과제'} · 다음 단계: {NEXT[p.status]}{waiting ? ` · 검토 대기 시험 ${waiting}건` : ''}</div>
                       </div>
                       <Button onClick={() => router.push(href(`rnd/${p.id}`))} data-testid="simple-rnd">과제 열기</Button>
                     </li>

@@ -75,7 +75,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
       {/* stepper — 간편하게 보기: one clear line (current step / total) */}
       {simple && (
         <div className="mb-4 mt-2 rounded-2xl border border-line bg-raised p-4" data-testid="simple-progress">
-          <div className="text-[0.86rem] text-ink-2">공정 진행 {wo.status === 'completed' ? steps.length : Math.min(wo.currentStepIndex + 1, steps.length)}/{steps.length}</div>
+          <div className="text-[0.86rem] text-ink-2">공정 진행 {wo.status === 'completed' ? steps.length : wo.status === 'planned' ? 0 : Math.min(wo.currentStepIndex + 1, steps.length)}/{steps.length}</div>
           <div className="mt-0.5 text-[1.25rem] font-bold">{wo.status === 'completed' ? '생산 완료' : wo.status === 'planned' ? '작업 시작 전' : wo.status === 'qc_hold' ? '품질검사 대기' : `지금: ${step?.name ?? '-'}`}</div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(((wo.status === 'completed' ? steps.length : wo.currentStepIndex) / Math.max(1, steps.length)) * 100)}%` }} /></div>
         </div>

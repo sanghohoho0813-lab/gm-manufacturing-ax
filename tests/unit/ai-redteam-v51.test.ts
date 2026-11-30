@@ -45,6 +45,27 @@ describe('v5.1 red team regressions', () => {
     expect(s!.cost.materialCost).toBe(o!.cost.materialCost + o!.cost.packagingCost);
   });
 
+  it('re-review: stored quote/order cost snapshots never show a separate packaging cost to sales; no lead-time oracle', () => {
+    const ds = seedTypeA(NOW);
+    const sales = actor(ds, 'sales');
+    const view = projectDataSet(ds, sales, NOW);
+    const own = projectDataSet(ds, actor(ds, 'owner'), NOW);
+    let seen = 0;
+    for (const q of Object.values(view.quotes)) q.lines.forEach((l, i) => {
+      if (!l.costDetailSnapshot) return;
+      seen++;
+      expect(l.costDetailSnapshot.packaging).toBe(0);
+      expect(l.formulationIdSnapshot).toBeNull();
+      const o = own.quotes[q.id].lines[i].costDetailSnapshot!;
+      expect(l.costDetailSnapshot.material).toBe(o.material + o.packaging);
+    });
+    for (const o of Object.values(view.orders)) for (const l of o.lines) if (l.costDetailSnapshot) expect(l.costDetailSnapshot.packaging).toBe(0);
+    expect(seen).toBeGreaterThan(0);
+    const [a] = quoteAnalysisFor(ds, sales, NOW, { lines: [{ productId: 'gm_p100', qty: 10_000_000, unitPrice: 1 }], requestedDate: null });
+    expect(a!.feasibility.materialReadyDate).toBe('');
+    expect(a!.feasibility.reasons.join(' ')).not.toMatch(/영업일\) 후|\d+종/);
+  });
+
   it('P1: the coach AI briefing hides amounts for roles without cost access (same rule as stored recommendations)', () => {
     for (const seed of [seedTypeA, seedTypeB]) {
       const ds = seed(NOW);
@@ -127,5 +148,53 @@ describe('v5.1 red team regressions', () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe('v5.1 UX red team regressions (AI content)', () => {
+  it('quote AI uses the same promise-date rule as submit: never "바로 제출" when the promise is before the ship date', () => {
+    const ds = seedTypeB(NOW);
+    const sales = actor(ds, 'sales');
+    const q = Object.values(ds.quotes).find((x) => x.status === 'draft')!;
+    const lines = q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice * 3 }));
+    const b = runAiAction(ds, sales, NOW, { spot: 'quote', quoteId: q.id, lines, promised: '2026-12-01' });
+    expect(b.headline).not.toContain('바로 제출할 수 있습니다');
+    expect(b.headline).toMatch(/제출할 수 없습니다|납기/);
+    expect(b.draft!.text).not.toContain('납기: 2026-12-01');
+  });
+
+  it('dashboard approval item reports the lowest line margin and only says "저마진" when it is below the minimum', () => {
+    for (const seed of [seedTypeA, seedTypeB]) {
+      const ds = seed(NOW);
+      const b = runAiAction(ds, actor(ds, 'owner'), NOW, { spot: 'dashboard' });
+      const t = b.points.map((p) => p.text).find((x) => x.includes('견적 승인 대기'));
+      if (!t) continue;
+      const m = /최저 품목 마진 (-?[\d.]+)%/.exec(t);
+      expect(m, t).not.toBeNull();
+      if (t.startsWith('저마진')) expect(Number(m![1])).toBeLessThan(ds.settings.minMarginBp / 100);
+    }
+  });
+
+  it('reply drafts: no duplicated company in the greeting, no price line for samples, development answers use the real stage', () => {
+    for (const seed of [seedTypeA, seedTypeB]) {
+      const ds = seed(NOW);
+      for (const r of Object.values(ds.requests)) {
+        const b = runAiAction(ds, actor(ds, 'owner'), NOW, { spot: 'reply', requestId: r.id });
+        const first = b.draft!.text.split('\n')[0];
+        const base = ds.customers[r.customerId]?.name.replace(/\(가상\)/g, '').trim();
+        if (base) expect(first.split(base).length - 1, first).toBeLessThanOrEqual(1);
+        if (r.type === 'sample') expect(b.draft!.text).not.toContain('단가는 견적서로');
+        if (r.type === 'development' && r.linkedProjectId) expect(b.draft!.text).toContain('현재 진행 단계');
+      }
+    }
+  });
+
+  it('formulation AI only names a "cost-saving" candidate that is actually cheaper than the first pick', () => {
+    const ds = seedTypeA(NOW);
+    for (const prj of Object.values(ds.projects)) {
+      const b = runAiAction(ds, actor(ds, 'owner'), NOW, { spot: 'formulation', projectId: prj.id });
+      const m = /원가 절감 후보로 [^(]+\(kg당 ([\d,]+)원 낮음\)/.exec(b.headline);
+      if (b.headline.includes('원가 절감 후보')) expect(m && Number(m[1].replace(/,/g, '')) > 0, b.headline).toBe(true);
+    }
   });
 });

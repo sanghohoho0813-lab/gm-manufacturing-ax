@@ -55,7 +55,11 @@ export function analyzeQuoteLine(
   const fullFeas = assessFeasibility(ds, productId, qty, requestedDate, nowIso);
   const materialShort = fullFeas.shortages.length > 0;
   // shortage quantities = batch grams per material → they would reveal the recipe ratios
-  const feas = redact ? { ...fullFeas, shortages: [], reasons: fullFeas.reasons.map((r) => r.replace(/원재료 \d+종이 부족/, '원재료 일부가 부족')) } : fullFeas;
+  // the per-material lead time would let a caller bisect qty to find each material's per-unit need,
+  // so redacted results keep only "short or not" and the resulting ship date
+  const feas = redact
+    ? { ...fullFeas, shortages: [], materialReadyDate: '', reasons: fullFeas.reasons.map((r) => r.replace(/원재료 \d+종이 부족하여 입고\(최대 \d+영업일\) 후/, '원재료 일부가 부족하여 입고 후')) }
+    : fullFeas;
   const pending = unplannedOrderLines(ds)[productId] ?? [];
   let merge: MergeSuggestion | null = null;
   if (pending.length) {

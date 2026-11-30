@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronDown, ChevronRight, LayoutList, Sparkle } from 'lucide-react';
@@ -44,30 +44,39 @@ export function useSimple(): boolean {
  * view stays MOUNTED below (hidden until opened), so switching modes never loses filters, search,
  * selections or form input. In 기본 보기 the full view renders exactly as before.
  */
-export function ViewSplit({ summary, more, children, storageKey, openWhen = false }: { summary: ReactNode; more: string; children: ReactNode; storageKey: string; openWhen?: boolean }) {
+/**
+ * openWhen: a truthy value opens the full view (e.g. the user asked for a specific tab). Pass a value
+ * that CHANGES on every request (a counter) so asking again after folding opens it again.
+ */
+export function ViewSplit({ summary, more, children, storageKey, openWhen = false }: { summary: ReactNode; more: string; children: ReactNode; storageKey: string; openWhen?: boolean | string | number }) {
   const simple = useSimple();
   const id = useId();
   const key = `gmx:view-open:${storageKey}`;
-  const [openState, setOpen] = useState(false);
-  const open = openState || openWhen;
+  const [open, setOpenState] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    try {
+      window.sessionStorage.setItem(key, v ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
   useEffect(() => {
     try {
-      setOpen(window.sessionStorage.getItem(key) === '1');
+      setOpenState(window.sessionStorage.getItem(key) === '1');
     } catch {
       /* ignore */
     }
   }, [key]);
-  const toggle = () => {
-    if (openWhen && open) return;
-    setOpen((v) => {
-      try {
-        window.sessionStorage.setItem(key, v ? '0' : '1');
-      } catch {
-        /* ignore */
-      }
-      return !v;
-    });
-  };
+  // a specific tab/detail asked for by the user opens the full view once — and it can still be folded again
+  useEffect(() => {
+    if (!openWhen || !simple) return;
+    setOpen(true);
+    // bring the requested part into view (on a phone it starts far below the summary)
+    requestAnimationFrame(() => contentRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }, [openWhen]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the request flips on
+  const toggle = () => setOpen(!open);
   return (
     <>
       {simple ? <div className="animate-fade-up" data-testid="simple-summary">{summary}</div> : null}
@@ -77,7 +86,7 @@ export function ViewSplit({ summary, more, children, storageKey, openWhen = fals
           <ChevronDown className={cx('h-5 w-5 text-muted transition-transform', open && 'rotate-180')} aria-hidden />
         </button>
       ) : null}
-      <div id={id} hidden={simple && !open} className={simple ? 'mt-5' : undefined}>
+      <div id={id} ref={contentRef} hidden={simple && !open} className={simple ? 'mt-5 scroll-mt-20' : undefined}>
         {children}
       </div>
     </>

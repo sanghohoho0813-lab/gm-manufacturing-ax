@@ -13,6 +13,14 @@ import { api } from '../live/session';
 import { formatDateTime } from '@/domain/calendar';
 import { useAxHref } from './common';
 
+/** An AI draft never overwrites what the user already typed: it is added below it. */
+export function appendDraft(current: string, draft: string): string {
+  const cur = current.trimEnd();
+  if (!cur) return draft;
+  if (cur.includes(draft.trim())) return current; // inserting the same draft twice does not duplicate it
+  return `${cur}\n\n${draft}`;
+}
+
 /**
  * The AI button. It only appears at a defined AI spot (src/config/aiSpots.ts). Clicking it builds a
  * briefing from the screen's real, calculated data. Today: deterministic engine. After approval, the
@@ -72,7 +80,8 @@ export function AiButton({ spot, request, onInsert, insertLabel, size = 'md', cl
       </button>
       <Drawer open={open} onClose={() => setOpen(false)} title={<span className="inline-flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-ai to-ai-2 text-white"><Sparkles className="h-4 w-4" /></span>{def.label}</span>} testId={`ai-panel-${spot}`}>
         <div className="space-y-4">
-          <div className="rounded-xl border border-ai/25 bg-ai/[0.06] p-3 text-[0.8rem] text-ink-2">
+          {/* initial focus lands on the top of the panel (not the first action button), so the conclusion is in view on a phone */}
+          <div data-autofocus tabIndex={-1} className="rounded-xl border border-ai/25 bg-ai/[0.06] p-3 text-[0.8rem] text-ink-2 outline-none">
             <div className="font-bold text-ai">AI의 역할 · {def.screen}</div>
             <p className="mt-0.5">{def.job}</p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -128,7 +137,7 @@ function BriefingView({ b, onInsert, insertLabel, onClose }: { b: Briefing; onIn
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[0.8rem] font-bold text-ink-2">{b.draft.label}<span className="text-[0.7rem] font-normal text-muted">수정 후 사용하세요</span></div>
           <pre className="whitespace-pre-wrap font-sans text-[0.84rem] leading-relaxed text-ink" data-testid="ai-draft">{b.draft.text}</pre>
           <div className="mt-2 flex flex-wrap gap-2">
-            {onInsert && <Button size="sm" icon={<Wand2 className="h-4 w-4" />} onClick={() => { onInsert(b.draft!.text); toast('초안을 넣었습니다. 내용을 확인한 뒤 저장·발송하세요.'); onClose(); }} data-testid="ai-insert">{insertLabel ?? '초안 넣기'}</Button>}
+            {onInsert && <Button size="sm" icon={<Wand2 className="h-4 w-4" />} onClick={() => { onInsert(b.draft!.text); toast('초안을 넣었습니다(이미 쓴 내용은 그대로 두고 아래에 추가). 확인한 뒤 저장·발송하세요.'); onClose(); }} data-testid="ai-insert">{insertLabel ?? '초안 넣기'}</Button>}
             <Button size="sm" variant="secondary" icon={<ClipboardCopy className="h-4 w-4" />} onClick={() => copy(b.draft!.text)}>초안 복사</Button>
           </div>
         </div>

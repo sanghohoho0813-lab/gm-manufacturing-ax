@@ -107,7 +107,6 @@ function Sidebar({ compact }: { compact: boolean }) {
                         active ? 'bg-on-shell/10 text-on-shell' : 'text-on-shell-muted hover:bg-on-shell/5 hover:text-on-shell',
                       )}
                     >
-                      {active && <span className={cx('absolute left-0 top-2 bottom-2 w-1 rounded-full', st.bar)} aria-hidden />}
                       <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', st.tile)}>
                         <Icon name={it.icon} className={cx('h-[18px] w-[18px]', st.icon)} />
                       </span>
@@ -137,14 +136,14 @@ export function DemoClock({ compact }: { compact?: boolean }) {
   if (!d) return <span className="num inline-block w-[170px] text-[0.82rem] text-muted" aria-hidden>&nbsp;</span>;
   const c = formatClock(d);
   return (
-    <span className="num whitespace-nowrap text-[0.82rem] text-ink-2" aria-label="현재 날짜와 시각">
+    <span className="num shrink-0 whitespace-nowrap text-[0.82rem] text-ink-2" aria-label="현재 날짜와 시각">
       {compact ? (
         <>
           <span className="font-medium">{c.short}</span> <span className="text-muted">{c.time}</span>
         </>
       ) : (
         <>
-          <span className="font-medium">{c.date}</span> <span className="text-muted">{c.time}</span>
+          <span className="font-medium"><span className="hidden 2xl:inline">{c.date}</span><span className="2xl:hidden">{c.short}</span></span> <span className="text-muted">{c.time}</span>
         </>
       )}
     </span>
@@ -202,7 +201,8 @@ function DesktopHeader({ compact }: { compact: boolean }) {
     <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex">
       <div className="flex min-w-0 shrink items-center gap-3 overflow-hidden whitespace-nowrap">
         <DemoClock compact={compact} />
-        {!compact && <Freshness />}
+        {/* the freshness line yields first when the header gets crowded — the clock is never clipped */}
+        {!compact && <span className="hidden min-w-0 truncate 2xl:inline"><Freshness /></span>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <ViewToggle compact={compact} />
@@ -231,16 +231,27 @@ function MobileHeader({ onMenu }: { onMenu: () => void }) {
 }
 
 function MobileBottomNav({ onMore }: { onMore: () => void }) {
-  const { base } = useTenant();
+  const { base, actor } = useTenant();
   const pathname = usePathname();
-  const items = [
+  const visible = new Set(useVisibleMenu().flatMap((g) => g.items.map((it) => it.key as string)));
+  // the 4th slot follows the role: a module the role cannot open never appears here
+  const fourth = visible.has('requests')
+    ? { href: `${base}/ax/requests`, label: '요청·주문', icon: 'Inbox' }
+    : actor.role === 'quality' && visible.has('quality')
+      ? { href: `${base}/ax/quality`, label: '품질', icon: 'ShieldCheck' }
+      : actor.role === 'purchasing' && visible.has('inventory')
+        ? { href: `${base}/ax/inventory`, label: '재고', icon: 'Boxes' }
+        : visible.has('quality')
+          ? { href: `${base}/ax/quality`, label: '품질', icon: 'ShieldCheck' }
+          : null;
+  const items: { href: string; label: string; icon: string; exact?: boolean }[] = [
     { href: `${base}/ax`, label: '홈', icon: 'LayoutDashboard', exact: true },
     { href: `${base}/ax/coach`, label: '오늘의 AX', icon: 'Sparkles' },
     { href: `${base}/ax/planning`, label: '생산', icon: 'Factory' },
-    { href: `${base}/ax/requests`, label: '요청·주문', icon: 'Inbox' },
+    ...(fourth ? [fourth] : []),
   ];
   return (
-    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-raised/95 backdrop-blur lg:hidden" aria-label="하단 메뉴">
+    <nav className={cx("safe-bottom fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-raised/95 backdrop-blur lg:hidden", items.length === 4 ? "grid-cols-5" : "grid-cols-4")} aria-label="하단 메뉴">
       {items.map((it) => {
         const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
         return (

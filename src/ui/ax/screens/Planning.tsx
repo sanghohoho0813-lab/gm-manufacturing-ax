@@ -26,6 +26,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<'plan' | 'workorders'>((sp.get('tab') as 'plan' | 'workorders') || initialTab || 'plan');
+  const [openReq, setOpenReq] = useState(0);
   const [sim, setSim] = useState<{ woId: string; priority: number } | null>(null);
   const d = useMemo(() => {
     const sched = buildSchedule(eds, now);
@@ -51,7 +52,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
       <ErrorBox error={error} onDismiss={clearError} />
       <ViewSplit
         storageKey="planning"
-        openWhen={tab === 'workorders'}
+        openWhen={tab === 'workorders' ? `wo${openReq}` : false}
         more={`전체 계획 보기 — 공정 부하·통합 생산·작업지시 ${wos.filter((w) => w.status !== 'completed').length}건`}
         summary={(() => {
           const busiest = d.sched.loads.find((l) => l.stepId === d.sched.bottleneckStepId);
@@ -78,7 +79,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                   <div className="mt-1 text-[1.3rem] font-bold">{busiest ? `${busiest.name} ${Math.round(busiest.utilizationBp / 100)}%` : '—'}</div>
                   <div className="text-[0.84rem] text-ink-2">{busiest && busiest.utilizationBp >= 8000 ? '병목 — 이 공정이 납기를 결정합니다' : '여유 있음'}</div>
                 </div>
-                <button onClick={() => { setTab('workorders'); router.replace(href('planning?tab=workorders')); }} className="hover-lift press rounded-2xl border border-line bg-raised p-5 text-left">
+                <button onClick={() => { setTab('workorders'); setOpenReq((n) => n + 1); router.replace(href('planning?tab=workorders')); }} className="hover-lift press rounded-2xl border border-line bg-raised p-5 text-left">
                   <div className="text-[0.9rem] text-ink-2">진행 중 작업지시</div>
                   <div className="num mt-1 text-[1.3rem] font-bold">{active.length}건</div>
                   <div className="text-[0.84rem] text-primary">작업지시 목록 열기</div>

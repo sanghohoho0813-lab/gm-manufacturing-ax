@@ -8,7 +8,7 @@ import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Noti
 import { StackedBar } from '../../charts/charts';
 import { Modal, useToast } from '../../components/overlay';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
-import { AiButton } from '../AiAssist';
+import { AiButton, appendDraft } from '../AiAssist';
 
 import type { QuoteLineAnalysis } from '@/domain/engines/quoteAnalysis';
 import { quoteAnalysisFor } from '@/domain/ai/actions';
@@ -44,7 +44,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
     setPromised(q.promisedDate ?? '');
     setNote(q.internalNote);
     setCustNote(q.customerNote);
-  }, [q?.id, q?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q?.id, q?.version, actor.role, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps -- re-seed from the role-projected record when the role changes
   const request = q?.requestId ? ds.requests[q.requestId] : null;
   // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
   const { analyses, status: analysisStatus } = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
@@ -158,13 +158,13 @@ export function QuoteWorkbench({ id }: { id: string }) {
                     )}
                     {a.recipeRedacted && a.materialShort && (
                       <Notice tone="warning" title="원재료 부족">
-                        이 수량에는 일부 원재료가 부족해 입고 후 착수합니다(자재 준비 예정 {a.feasibility.materialReadyDate}). 품목·수량은 구매 담당 화면에서 확인하세요.
+                        이 수량에는 일부 원재료가 부족해 입고 후 착수합니다(예상 출하 {a.feasibility.shipDate ?? '확인 필요'}). 품목·수량은 구매 담당에게 확인하세요.
                       </Notice>
                     )}
                     <Explain method="OPTIMIZATION" reasons={a.reasons} inputs={{ 수량: l.qty.toLocaleString('ko-KR'), ...(a.recipeRedacted ? { '원재료·포장재': formatKRW(a.cost.materialCost) } : { 원재료: formatKRW(a.cost.materialCost), 포장재: formatKRW(a.cost.packagingCost) }), 가공비: formatKRW(a.cost.conversionCost), 셋업비: formatKRW(a.cost.setupCost), '불량 여유': `${(a.cost.scrapRateBp / 100).toFixed(1)}%` }} />
                   </div>
                 ) : (
-                  <p className="mt-3 text-[0.8rem] text-muted" data-testid={`quote-analysis-${analysisStatus}`}>{!can('cost.read') ? '이 역할에서는 원가 정보가 표시되지 않습니다.' : analysisStatus === 'loading' ? '바뀐 수량·단가로 원가와 납기를 다시 계산하는 중…' : analysisStatus === 'busy' ? '요청이 많아 계산을 잠시 멈췄습니다. 몇 초 뒤 수량이나 단가를 다시 확인해 주세요.' : analysisStatus === 'error' ? '서버 연결 문제로 계산하지 못했습니다. 새로고침 후 다시 시도해 주세요.' : '원가를 계산할 수 없습니다(배합·구성표 확인).'}</p>
+                  <p className="mt-3 text-[0.8rem] text-muted" data-testid={`quote-analysis-${analysisStatus}`}>{!can('cost.read') ? '이 역할에서는 원가 정보가 표시되지 않습니다.' : analysisStatus === 'loading' ? '바뀐 수량·단가로 원가와 납기를 다시 계산하는 중…' : analysisStatus === 'busy' ? '요청이 많아 계산을 잠시 멈췄습니다. 몇 초 뒤 수량이나 단가를 다시 확인해 주세요.' : analysisStatus === 'invalid' ? '수량·단가·납기 입력값을 확인해 주세요.' : analysisStatus === 'error' ? '서버 연결 문제로 계산하지 못했습니다. 새로고침 후 다시 시도해 주세요.' : '원가를 계산할 수 없습니다(배합·구성표 확인).'}</p>
                 )}
               </Card>
             );
@@ -172,7 +172,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
         </div>
         <div className="space-y-5">
           <Card>
-            <CardHeader title="견적 조건" action={<AiButton spot="quote" size="sm" request={() => ({ spot: 'quote', quoteId: q.id, lines, promised: promised || null })} onInsert={editable ? setCustNote : undefined} insertLabel="고객 안내에 넣기" />} />
+            <CardHeader title="견적 조건" action={<AiButton spot="quote" size="sm" request={() => ({ spot: 'quote', quoteId: q.id, lines, promised: promised || null })} onInsert={editable ? (t) => setCustNote((cur) => appendDraft(cur, t)) : undefined} insertLabel="고객 안내에 넣기" />} />
             <div className="space-y-3 px-5 pb-5 pt-3">
               <Field label="약속 납기" htmlFor="promised" hint={request?.requestedDueDate ? `고객 희망 납기 ${request.requestedDueDate}` : undefined}>
                 <Input id="promised" type="date" value={promised} disabled={!editable} onChange={(e) => setPromised(e.target.value)} data-testid="quote-promised" />
@@ -239,7 +239,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
  * the SERVER with full data (debounced), so roles without material-price access still get correct
  * costs and dates — and never receive per-material prices or recipe lines.
  */
-type AnalysisStatus = 'ready' | 'loading' | 'busy' | 'error';
+type AnalysisStatus = 'ready' | 'loading' | 'busy' | 'invalid' | 'error';
 function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } {
   const { mode, engineDs, actor, now, can, ds } = useTenant();
   const norm = lines.map((l) => ({ productId: l.productId, qty: Math.max(1, Math.round(l.qty) || 1), unitPrice: Math.max(0, Math.round(l.unitPrice) || 0) }));
@@ -264,7 +264,7 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
         const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
         if (id !== seq.current) return;
         if (r.status === 200 && r.body.ok) setRemote({ key, analyses: r.body.analyses, status: 'ready' });
-        else setRemote({ key, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : 'error' });
+        else setRemote({ key, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : r.status === 400 ? 'invalid' : 'error' });
       } catch {
         if (id === seq.current) setRemote({ key, analyses: norm.map(() => null), status: 'error' });
       }

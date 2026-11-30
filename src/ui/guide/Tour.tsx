@@ -38,7 +38,8 @@ export function TourOverlay() {
   useEffect(() => {
     if (step === null) return;
     const find = () => {
-      const el = document.querySelector<HTMLElement>(`[data-tour="${STEPS[step].target}"]`);
+      // the same target can exist in the simple summary and the (hidden) full view — use the visible one
+      const el = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${STEPS[step].target}"]`)).find((x) => x.offsetParent !== null) ?? null;
       if (el && el.offsetParent !== null) {
         el.scrollIntoView({ block: 'nearest' });
         setRect(el.getBoundingClientRect());
@@ -82,7 +83,7 @@ export function TourOverlay() {
         <div className="text-[0.72rem] font-bold text-primary">가이드 {step + 1}/{STEPS.length}</div>
         <div className="mt-1 text-[0.98rem] font-bold text-ink">{s.title}</div>
         <p className="mt-1 text-[0.84rem] leading-relaxed text-ink-2">{s.body}</p>
-        {!rect && <p className="mt-1 text-[0.74rem] text-muted">이 화면 크기에서는 해당 위치가 메뉴 안에 있습니다.</p>}
+        {!rect && <p className="mt-1 text-[0.74rem] text-muted">지금 화면에는 이 위치가 보이지 않습니다(작은 화면에서는 메뉴 안에 있을 수 있습니다).</p>}
         <div className="mt-3 flex justify-between gap-2">
           <Button size="sm" variant="ghost" onClick={() => setStep(null)} data-testid="tour-skip">건너뛰기</Button>
           <div className="flex gap-2">

@@ -33,6 +33,15 @@ export default [
           selector: "Literal[value=/(?:before|after):(?:w|h)-(?:px|0\\.5|1|1\\.5|2)(?:\\s|$)/]",
           message: 'Pseudo-element accent strip (v5.1 §3) is banned.',
         },
+        // an absolutely positioned thin strip on one edge is the same accent bar as a one-sided border
+        {
+          selector: "Literal[value=/^(?=.*(?:^|\\s)absolute(?:\\s|$))(?=.*(?:^|\\s)(?:left|right)-0(?:\\s|$))(?=.*(?:^|\\s)w-(?:px|0\\.5|1|1\\.5)(?:\\s|$))/]",
+          message: 'Edge accent strip (absolute + left/right-0 + thin width) is banned (v5.1 §3).',
+        },
+        {
+          selector: "Literal[value=/^(?=.*(?:^|\\s)absolute(?:\\s|$))(?=.*(?:^|\\s)(?:top|bottom)-0(?:\\s|$))(?=.*(?:^|\\s)h-(?:px|0\\.5|1|1\\.5)(?:\\s|$))/]",
+          message: 'Edge accent strip (absolute + top/bottom-0 + thin height) is banned (v5.1 §3).',
+        },
         {
           selector: "Property[key.name=/^border(?:Left|Right|Top|Bottom)(?:Width|Color)?$/]",
           message: 'Inline one-sided border style (v5.1 §3) is banned.',

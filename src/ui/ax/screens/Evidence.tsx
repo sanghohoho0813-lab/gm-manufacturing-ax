@@ -48,6 +48,7 @@ export function EvidenceScreen() {
                 <li key={k.contract.key} className="rounded-2xl border border-line bg-raised p-5">
                   <div className="text-[0.9rem] font-semibold text-ink-2">{k.contract.name}</div>
                   <div className="num mt-1 text-[1.6rem] font-bold">{fmt(k)}</div>
+                  <div className="num text-[0.76rem] text-muted">기간 {k.periodLabel}{k.n ? ` · 표본 ${k.n}건` : ''}</div>
                   <div className="mt-1 text-[0.84rem] text-ink-2">{k.baseline.status === 'LOCKED' ? `도입 전 기준값 ${k.baseline.value}` : '도입 전 기준값 없음 → 개선율 표시 안 함'}{!k.sufficient && k.n > 0 ? ' · 표본 부족(참고값)' : ''}</div>
                 </li>
               ))}
@@ -59,6 +60,7 @@ export function EvidenceScreen() {
                 <li>운영 데이터가 표본 수를 채울 때까지 같은 공식으로 기록</li>
                 <li>실증 기록은 대표가 확인(검증)한 것만 성과로 사용</li>
               </ol>
+              <p className="mt-2 text-[0.8rem] text-muted">기준값 잠금·실증 기록 확인은 아래 ‘측정 기준·표본·실증 기록 전체 보기’에서 합니다{mode === 'DEMO' ? '(시연 데이터는 성과로 잠글 수 없습니다)' : ''}.</p>
             </div>
           </section>
         }

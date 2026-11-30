@@ -19,10 +19,12 @@ import { priceImpact } from '@/domain/engines/costing';
 import { addDays, toLocalDate, diffDays } from '@/domain/calendar';
 import { bpToPct, formatKRWCompact, formatKRW } from '@/domain/money';
 import { startTour } from '../../guide/Tour';
-import { ROLE_LABEL } from '@/domain/permissions';
+import { ROLE_LABEL, redactMoneyText } from '@/domain/permissions';
+import { useVisibleMenu } from '../../shell/AxShell';
 
 export function Dashboard() {
   const { ds, now, profile, actor, can, member, mode, engineDs: eds } = useTenant();
+  const menu = useVisibleMenu();
   const href = useAxHref();
   const router = useRouter();
   const names = useNames();
@@ -62,19 +64,34 @@ export function Dashboard() {
   const projects = Object.values(ds.projects);
   const expReview = Object.values(ds.experiments).filter((e) => e.status === 'result_entered');
   const critical = d.reorder.filter((r) => r.urgency === 'critical');
+  // simple view: only numbers this role works on, and only modules this role can open
+  const visible = new Set(menu.flatMap((g) => g.items.map((it) => it.key as string)));
+  const role = actor.role;
+  const tileDefs: { roles: string[]; module: string; label: string; value: string; note: string; to: string }[] = [
+    { roles: ['owner', 'manager', 'sales', 'production'], module: 'planning', label: '납기 위험 주문', value: `${d.risks.length}건`, note: d.risks[0] ? `${d.risks[0].orderCode} 최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음', to: 'planning' },
+    { roles: ['owner', 'manager', 'purchasing', 'production'], module: 'inventory', label: '긴급 발주 필요 원재료', value: `${critical.length}종`, note: critical[0] ? `${critical[0].materialName} 먼저` : '부족 없음', to: 'inventory' },
+    { roles: ['purchasing'], module: 'inventory', label: '발주 검토 원재료', value: `${d.reorder.length}종`, note: d.reorder.length ? '재발주점 이하 — 수량·공급사 확인' : '재발주 필요 없음', to: 'inventory' },
+    { roles: ['owner', 'manager', 'researcher', 'quality'], module: 'rnd', label: '검토 기다리는 시험', value: `${expReview.length}건`, note: expReview.length ? '입력자와 다른 검토자 확인 필요' : '대기 없음', to: 'experiments' },
+    { roles: ['researcher'], module: 'rnd', label: '진행 중 개발 과제', value: `${projects.filter((p) => !['transferred', 'dropped'].includes(p.status)).length}건`, note: '과제별 다음 시험 확인', to: 'rnd' },
+    { roles: ['owner', 'manager', 'sales'], module: 'requests', label: '처리 기다리는 견적·요청', value: `${d.waitingReq + d.pendingQuotes}건`, note: `접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`, to: 'requests' },
+    { roles: ['production', 'quality'], module: 'quality', label: '판정 기다리는 검사', value: `${d.pendingIns.length}건`, note: d.pendingIns.length ? '판정 전에는 포장·출하가 멈춥니다' : '대기 없음', to: 'quality' },
+    { roles: ['production'], module: 'planning', label: '진행 중 작업지시', value: `${d.activeWo.length}건`, note: '현재 공정·실적 입력', to: 'planning?tab=workorders' },
+  ];
+  const simpleTiles = tileDefs.filter((t) => t.roles.includes(role) && visible.has(t.module)).slice(0, 3);
+  const showMoney = can('cost.read');
   const priority = d.cust.filter((c) => c.status !== 'active' && c.status !== 'new').slice(0, 4);
 
   return (
     <div>
       <PageHeader
         eyebrow={`${profile.companyName} · ${ROLE_LABEL[member.role]} ${member.name}`}
-        title={isA ? 'R&D·생산 통합 대시보드' : '대표 운영 대시보드'}
+        title={isA ? 'R&D·생산 통합 대시보드' : ['owner', 'manager'].includes(actor.role) ? '대표 운영 대시보드' : `${ROLE_LABEL[actor.role]} 업무 대시보드`}
         badge={<DemoBadge />}
         desc={isA ? '연구과제·배합 원가·생산 LOT·품질·고객 요청을 하나의 데이터로 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 처리할 일과 돈이 새는 곳(마진·원가·재고·불량·납기)을 한 화면에서 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.'}
         actions={
           <>
             <AiButton spot="dashboard" request={{ spot: 'dashboard' }} />
-            <Button variant="secondary" size="sm" onClick={startTour} data-testid="start-tour">3단계 화면 안내</Button>
+            <Button variant="secondary" size="sm" onClick={startTour} data-testid="start-tour">4단계 화면 안내</Button>
             <Button size="sm" onClick={() => router.push(href('why'))} variant="subtle">왜 이 AX를 만들었나요?</Button>
           </>
         }
@@ -84,7 +101,7 @@ export function Dashboard() {
         more="전체 현황 보기 (지표·납기·원가·품질·고객)"
         summary={
           <div className="space-y-5">
-            <section aria-labelledby="simple-today">
+            <section aria-labelledby="simple-today" data-tour="coach-card">
               <h2 id="simple-today" className="text-[1.25rem] font-bold">오늘 해야 할 일 {d.missions.length ? `${d.missions.length}가지` : ''}</h2>
               <ol className="mt-3 space-y-3">
                 {d.missions.length === 0 && <li className="rounded-2xl border border-line bg-raised p-5 text-[0.95rem] text-ink-2">지금 이 역할로 먼저 처리할 일이 없습니다. 오늘 들어오는 요청·작업은 여기에 나타납니다.</li>}
@@ -93,7 +110,7 @@ export function Dashboard() {
                     <span className="num flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-g-ax text-[1rem] font-bold text-white">{i + 1}</span>
                     <div className="min-w-0 flex-1">
                       <div className="text-[1.08rem] font-bold leading-snug">{m.title}</div>
-                      <p className="mt-1 text-[0.9rem] text-ink-2">{m.reason}</p>
+                      <p className="mt-1 text-[0.9rem] text-ink-2">{showMoney ? m.reason : redactMoneyText(m.reason)}</p>
                     </div>
                     <Button onClick={() => router.push(href(m.route))} data-testid={`simple-mission-${i}`}>바로 처리 <ArrowRight className="h-4 w-4" /></Button>
                   </li>
@@ -101,13 +118,7 @@ export function Dashboard() {
               </ol>
             </section>
             <section aria-label="핵심 숫자" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {[
-                { label: '납기 위험 주문', value: `${d.risks.length}건`, note: d.risks[0] ? `${d.risks[0].orderCode} 최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음', to: 'planning' },
-                { label: '긴급 발주 필요 원재료', value: `${critical.length}종`, note: critical[0] ? `${critical[0].materialName} 먼저` : '부족 없음', to: 'inventory' },
-                isA
-                  ? { label: '검토 기다리는 시험', value: `${expReview.length}건`, note: expReview.length ? '연구소장 검토 필요' : '대기 없음', to: 'experiments' }
-                  : { label: '처리 기다리는 견적·요청', value: `${d.waitingReq + d.pendingQuotes}건`, note: `접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`, to: 'requests' },
-              ].map((k) => (
+              {simpleTiles.map((k) => (
                 <button key={k.label} onClick={() => router.push(href(k.to))} className="hover-lift press rounded-2xl border border-ink/[0.14] bg-raised p-5 text-left" data-testid="simple-kpi">
                   <div className="text-[0.9rem] font-medium text-ink-2">{k.label}</div>
                   <div className="num mt-1 text-[2rem] font-bold leading-tight">{k.value}</div>

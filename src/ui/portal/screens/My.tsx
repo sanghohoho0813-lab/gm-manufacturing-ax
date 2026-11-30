@@ -25,7 +25,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || initialTab || 'requests');
-  const [forceFull, setForceFull] = useState(!!sp.get('tab'));
+  const [openReq, setOpenReq] = useState(sp.get('tab') ? 1 : 0);
   const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
   const [confirmQuote, setConfirmQuote] = useState<string | null>(null);
   const [reorderDraft, setReorderDraft] = useState<{ orderId: string; lines: { productId: string; qty: number }[]; due: string } | null>(null);
@@ -54,13 +54,14 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
       <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
       <ViewSplit
         storageKey="portal-my"
-        openWhen={forceFull}
+        openWhen={openReq}
         more={`전체 내역 보기 — 요청 ${requests.length} · 견적 ${quotes.length} · 주문 ${orders.length} · 샘플 ${samples.length}`}
         summary={(() => {
           const decide = quotes.filter((q) => q.status === 'sent');
           const toReceive = orders.filter((o) => o.status === 'shipped');
           const running = orders.filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status));
-          const go = (t: TabKey) => { setTab(t); setForceFull(true); router.replace(href(`my?tab=${t}`)); };
+          const activeReq = requests.filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
+          const go = (t: TabKey) => { setTab(t); setOpenReq((n) => n + 1); router.replace(href(`my?tab=${t}`)); };
           return (
             <div className="mt-4 space-y-3">
               {decide.length > 0 && (
@@ -82,6 +83,14 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                   {running.slice(0, 3).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="block text-[0.92rem] hover:underline"><span className="flex items-center justify-between gap-2"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span>{st.tone === 'action' && <span className="mt-0.5 block text-[0.8rem] text-warning" data-testid="simple-order-notice">{st.detail}</span>}</Link></li>; })}
                 </ul>
               </div>
+              {activeReq.length > 0 && (
+                <div className="rounded-2xl border border-line bg-raised p-5" data-testid="simple-my-requests">
+                  <div className="flex items-center justify-between gap-2"><div className="text-[1.05rem] font-bold">진행 중 요청 {activeReq.length}건</div><Button size="sm" variant="secondary" onClick={() => go('requests')}>요청 전체 보기</Button></div>
+                  <ul className="mt-2 space-y-2">
+                    {activeReq.slice(0, 3).map((r) => { const st = requestCustomerStatus(ds, r); return <li key={r.id}><Link href={href(`requests/${r.id}`)} className="block text-[0.92rem] hover:underline"><span className="flex items-center justify-between gap-2"><span className="min-w-0 truncate">{r.title}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span>{st.detail && <span className="mt-0.5 block text-[0.8rem] text-ink-2">{st.detail}</span>}</Link></li>; })}
+                  </ul>
+                </div>
+              )}
             </div>
           );
         })()}

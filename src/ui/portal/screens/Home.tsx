@@ -46,6 +46,7 @@ export function PortalHome() {
                 <ul className="mt-2 space-y-2 text-[0.92rem]">
                   {myQuotes.slice(0, 1).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="flex justify-between gap-2 hover:underline"><span>견적 {q.code}</span><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge></Link></li>)}
                   {myOrders.slice(0, 2).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="block hover:underline"><span className="flex justify-between gap-2"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span>{st.tone === 'action' && <span className="mt-0.5 block text-[0.8rem] text-warning" data-testid="simple-order-notice">{st.detail}</span>}</Link></li>; })}
+                  {myReq.slice(0, 2).map((r) => { const st = requestCustomerStatus(ds, r); return <li key={r.id}><Link href={href(`requests/${r.id}`)} className="block hover:underline" data-testid="simple-home-request"><span className="flex justify-between gap-2"><span className="min-w-0 truncate">{r.title}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span></Link></li>; })}
                 </ul>
               </section>
             )}
@@ -114,6 +115,7 @@ export function PortalHome() {
             );
           })}
         </div>
+        {p.quickActions.some((q) => quickActionImage(profile.slug, q.label)) && <p className="mt-2 text-right text-[0.72rem] text-muted" data-testid="qa-sample-note">바로가기 그림은 시연용 시안 이미지입니다.</p>}
       </section>
 
       {profile.type === 'materials_rnd' && (

@@ -84,7 +84,19 @@ export function CoachScreen() {
                 <p>계산 방식: {list[0].method === 'RULE' ? '규칙 기반' : list[0].method === 'OPTIMIZATION' ? '일정·부하 계산' : '통계'} · 입력: {Object.entries(list[0].inputs).slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')}</p>
               </details>
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button onClick={() => router.push(href(list[0].route))} data-testid="simple-coach-go">바로 처리</Button>
+                {(() => {
+                  // adoption is recorded in simple view too, so exposure → adoption tracking stays complete
+                  const rec = byKey.get(list[0].key);
+                  return rec && (rec.status === 'exposed' || rec.status === 'deferred') && canRun('recommendation.adopt') ? (
+                    <>
+                      <Button onClick={() => adopt(rec)} data-testid="simple-coach-adopt">채택하고 처리하기</Button>
+                      <Button variant="secondary" onClick={() => run('recommendation.defer', { recommendationId: rec.id })}>보류</Button>
+                      <Button variant="ghost" onClick={() => { setDismiss(rec); setReason(''); }}>무시(사유)</Button>
+                    </>
+                  ) : (
+                    <Button onClick={() => router.push(href(list[0].route))} data-testid="simple-coach-go">바로 처리</Button>
+                  );
+                })()}
               </div>
             </section>
           ) : (

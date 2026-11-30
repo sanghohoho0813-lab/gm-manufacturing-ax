@@ -109,8 +109,8 @@ export function PortalShell({ children }: { children: ReactNode }) {
               ))}
               <button onClick={() => setFuture(true)} className="press hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60 2xl:inline-flex" data-testid="future-open">향후 확장</button>
             </nav>
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-              <span className="hidden lg:inline-flex"><ViewToggle compact testId="portal-view-toggle" /></span>
+            <div className="ml-auto flex shrink-0 items-center gap-2 pl-3">
+              <span className="hidden items-center gap-1.5 lg:inline-flex"><span className="text-[0.76rem] text-muted">보기</span><ViewToggle compact testId="portal-view-toggle" /></span>
               <Link href={href('products')} className="press hidden shrink-0 rounded-lg p-2 text-ink-2 hover:bg-soft/60 xl:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
               <Link href={href('my')} className="press relative inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[0.84rem] font-medium" data-testid="portal-my">
                 <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap xl:inline">{me?.name ?? '내 계정'}</span>

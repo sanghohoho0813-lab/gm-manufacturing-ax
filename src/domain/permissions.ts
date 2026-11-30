@@ -1,4 +1,4 @@
-import type { Actor, DataSet, Recommendation, Role } from './types';
+import type { Actor, CostDetail, DataSet, Recommendation, Role } from './types';
 import { DomainError } from './money';
 import { lateRisks } from './engines/scheduling';
 
@@ -190,6 +190,13 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
   }
   if (!can(role, 'formulaLines.read')) {
     for (const f of Object.values(out.formulations)) f.lines = [];
+  }
+  if (!can(role, 'materialPrice.read') || !can(role, 'formulaLines.read')) {
+    // stored cost snapshots: packaging is merged into material (a single packaging item's unit cost IS its
+    // purchase price) — the same rule the quote engine applies to its live analysis (recipeRedacted)
+    const merge = (d: CostDetail | null): CostDetail | null => (d ? { ...d, material: d.material + d.packaging, packaging: 0 } : d);
+    for (const q of Object.values(out.quotes)) for (const l of q.lines) { l.costDetailSnapshot = merge(l.costDetailSnapshot); l.formulationIdSnapshot = null; }
+    for (const o of Object.values(out.orders)) for (const l of o.lines) l.costDetailSnapshot = merge(l.costDetailSnapshot);
   }
   if (!can(role, 'internalNote.read')) for (const c of Object.values(out.customers)) c.internalNote = '';
   if (!can(role, 'audit.read')) out.audit = [];

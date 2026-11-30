@@ -38,7 +38,10 @@ describe('AI briefing engine (stage 1: deterministic, numbers come from engines)
     const hidden = inventoryBriefing(ds, NOW, { money: false });
     expect(JSON.stringify(hidden)).not.toMatch(/\d억|\d만원|\d,\d{3}원/);
     const q = qualityBriefing(ds, NOW, { money: false });
-    expect(JSON.stringify(q)).toContain('금액 비공개');
+    // amounts are gone, the reader is told they are hidden, and no broken "금액 금액 비공개" sentence remains
+    expect(JSON.stringify(q)).not.toMatch(/\d억|\d만원|\d,\d{3}원/);
+    expect(JSON.stringify(q)).toMatch(/권한상 표시 안 함|금액 비공개/);
+    for (const b2 of [hidden, q, planningBriefing(ds, NOW, { money: false })]) expect(JSON.stringify(b2)).not.toMatch(/금액 금액|합계 금액 비공개|비공개[^"]*비공개[^"]*비공개/);
   });
 
   it('quote comment produces an insertable customer note draft with the real prices', () => {

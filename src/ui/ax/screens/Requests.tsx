@@ -1,7 +1,7 @@
 'use client';
 
 import { ViewSplit } from '../../shell/ViewMode';
-import { AiButton } from '../AiAssist';
+import { AiButton, appendDraft } from '../AiAssist';
 
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -46,7 +46,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
         more={`전체 보기 — 요청 ${openReq.length} · 견적 ${quotes.filter((q) => ['draft', 'pending_approval', 'approved', 'sent'].includes(q.status)).length} · 주문 ${orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length}건 (검색·정렬)`}
         summary={
           <section aria-labelledby="req-todo">
-            <h2 id="req-todo" className="text-[1.2rem] font-bold">지금 처리할 일 {todo.length ? `(전체 ${todo.length}건 중 ${Math.min(3, todo.length)}건)` : ''}</h2>
+            <h2 id="req-todo" className="text-[1.2rem] font-bold">지금 처리할 일 {todo.length > 3 ? `(전체 ${todo.length}건 중 먼저 3건)` : todo.length ? `${todo.length}건` : ''}</h2>
             <ul className="mt-3 space-y-3">
               {todo.length === 0 && <li className="rounded-2xl border border-line bg-raised p-5 text-[0.95rem] text-ink-2">처리 기다리는 요청·견적·주문이 없습니다.</li>}
               {todo.slice(0, 3).map((t) => (
@@ -174,7 +174,7 @@ export function RequestDetail({ id }: { id: string }) {
               <Button size="sm" loading={pending} onClick={() => exec('project.create', { requestId: r.id, baseFormulationId: null }, '개발 과제를 만들었습니다.', (res) => router.push(href(`rnd/${res.projectId as string}`)))} data-testid="req-project">개발 과제로 전환</Button>
             )}
             {r.linkedProjectId && <Button size="sm" variant="secondary" onClick={() => router.push(href(`rnd/${r.linkedProjectId}`))}>개발 과제 보기</Button>}
-            {isOpen && canRun('request.answer') && <AiButton spot="reply" size="sm" request={{ spot: 'reply', requestId: r.id }} onInsert={(t) => { setText(t); setModal('answer'); }} insertLabel="회신 창에 넣기" />}
+            {isOpen && canRun('request.answer') && <AiButton spot="reply" size="sm" request={{ spot: 'reply', requestId: r.id }} onInsert={(t) => { setText((cur) => appendDraft(cur, t)); setModal('answer'); }} insertLabel="회신 창에 넣기" />}
             {isOpen && canRun('request.answer') && <Button size="sm" variant="secondary" onClick={() => { setText(''); setModal('answer'); }} data-testid="req-answer">회신</Button>}
             {isOpen && canRun('request.reject') && <Button size="sm" variant="ghost" onClick={() => { setText(''); setModal('reject'); }}>반려</Button>}
           </>

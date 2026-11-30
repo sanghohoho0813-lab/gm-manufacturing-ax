@@ -93,6 +93,21 @@ async function oneSidedBorders(page: Page): Promise<string[]> {
       const colorAccent = n === 4 && new Set(c).size > 1;
       if (unequalWidth || oneSideThick || colorAccent) bad.push(`${h.tagName.toLowerCase()}.${String(h.className).slice(0, 60)}`);
     }
+    // edge strips: a thin, coloured, absolutely positioned element hugging one edge of its parent
+    for (const el of Array.from(document.querySelectorAll('body *'))) {
+      const h = el as HTMLElement;
+      const cs = getComputedStyle(h);
+      if (cs.position !== 'absolute' || cs.display === 'none') continue;
+      const bg = cs.backgroundColor;
+      if (!bg || bg === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(bg)) continue;
+      const r = h.getBoundingClientRect();
+      const p = h.offsetParent?.getBoundingClientRect();
+      if (!p || r.width === 0 || r.height === 0) continue;
+      // a progress-bar fill fills its own thin track (same height/width as the parent) — that is not a strip
+      const vertical = r.width <= 6 && r.height >= 12 && r.width < p.width - 2 && (Math.abs(r.left - p.left) < 2 || Math.abs(r.right - p.right) < 2);
+      const horizontal = r.height <= 6 && r.width >= 24 && r.height < p.height - 2 && (Math.abs(r.top - p.top) < 2 || Math.abs(r.bottom - p.bottom) < 2);
+      if (vertical || horizontal) bad.push(`strip ${h.tagName.toLowerCase()}.${String(h.className).slice(0, 60)}`);
+    }
     return bad.slice(0, 10);
   });
 }

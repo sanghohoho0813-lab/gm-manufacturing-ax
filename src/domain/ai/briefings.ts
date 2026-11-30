@@ -15,6 +15,8 @@ import { conditionVariance, costOfPoorQuality, defectPareto } from '../engines/q
 import { customerInsights, quoteConversion } from '../engines/crm';
 import { coachCandidates, missionsForRole, type CoachCandidate } from '../coach';
 import { redactMoneyText } from '../permissions';
+import { STATUS_LABELS } from '../stateMachines';
+const STAGE_LABEL: Record<string, string> = STATUS_LABELS.project;
 import type { QuoteLineAnalysis } from '../engines/quoteAnalysis';
 import type { CandidateResult } from '../engines/formulation';
 import { PROPERTY_META, formatRange } from '../engines/formulation';
@@ -67,12 +69,15 @@ export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: b
   if (pending.length) {
     const q = pending[0];
     const amt = q.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
-    const m = marginBp(amt, q.lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0));
-    items.push({ score: 4, short: `${q.code} 승인 여부`, tone: 'warning', text: `저마진 견적 승인 대기 ${pending.length}건 — ${q.code} ${formatKRWCompact(amt)}, 예상 마진 ${bpToPct(m)} (기준 ${bpToPct(ds.settings.minMarginBp, 0)})`, decision: `${q.code}: 승인(물량·관계 가치) 또는 반려(가격 재작성)`, action: { label: '견적 열기', to: `quotes/${q.id}` } });
+    // approval is triggered per LINE (quote.submit) — report the lowest line margin, not the blended one
+    const lineMargins = q.lines.map((l) => marginBp(l.unitPrice, l.unitCostSnapshot)).filter((x): x is number => x !== null);
+    const lowest = lineMargins.length ? Math.min(...lineMargins) : null;
+    const low = lowest !== null && lowest < ds.settings.minMarginBp;
+    items.push({ score: 4, short: `${q.code} 승인 여부`, tone: 'warning', text: `${low ? '저마진 ' : ''}견적 승인 대기 ${pending.length}건 — ${q.code} ${formatKRWCompact(amt)}, ${lowest !== null ? `최저 품목 마진 ${bpToPct(lowest)} (기준 ${bpToPct(ds.settings.minMarginBp, 0)})` : '마진 계산 불가'}${q.approvalReason && !low ? ` · 승인 사유: ${q.approvalReason}` : ''}`, decision: `${q.code}: 승인(물량·관계 가치) 또는 반려(가격 재작성)`, action: { label: '견적 열기', to: `quotes/${q.id}` } });
   }
   if (reorder.length) {
     const total = reorder.reduce((s, r) => s + r.estimatedCost, 0);
-    items.push({ score: 3, short: `긴급 발주 ${reorder.length}종`, tone: 'warning', text: `원재료 긴급 발주 ${reorder.length}종(예상 ${formatKRWCompact(total)}) — ${reorder.slice(0, 2).map((r) => `${r.materialName} 재고 ${r.coverDays === null ? '-' : `${r.coverDays}일분`}`).join(', ')}`, decision: '긴급 발주 승인 여부와 공급사 확인', action: { label: '재고 보기', to: 'inventory' } });
+    items.push({ score: 3, short: `긴급 발주 ${reorder.length}종`, tone: 'warning', text: `원재료 긴급 발주 ${reorder.length}종(예상 ${formatKRWCompact(total)}) — ${reorder.slice(0, 2).map((r) => `${r.materialName} 재고 ${r.coverDays === null ? '(최근 사용 기록 없음)' : `${r.coverDays}일분`}`).join(', ')}`, decision: '긴급 발주 승인 여부와 공급사 확인', action: { label: '재고 보기', to: 'inventory' } });
   }
   if (copq.total > 0) items.push({ score: 2, short: '품질 개선 과제', tone: 'neutral', text: `최근 30일 불량·재작업 손실 ${formatKRWCompact(copq.total)}(재작업 ${copq.reworkUnits.toLocaleString('ko-KR')}개, 폐기 ${copq.scrapUnits.toLocaleString('ko-KR')}개${copq.cancelledBatches ? `, 취소 배치 ${copq.cancelledBatches}건` : ''})`, decision: '품질 개선 과제 1개 지정', action: { label: '품질 보기', to: 'quality' } });
   if (waiting.length) items.push({ score: 2 + waiting.length / 5, short: `요청 ${waiting.length}건 배정`, tone: 'neutral', text: `접수 대기 고객 요청 ${waiting.length}건 — 응답이 늦을수록 수주 전환이 떨어집니다`, decision: '담당 배정', action: { label: '요청함 보기', to: 'requests' } });
@@ -80,7 +85,7 @@ export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: b
   return {
     ...base('dashboard', 'AI 경영 브리핑', nowIso, '규칙 기반 우선순위(금액·지연일 가중) — 외부 AI 미연결'),
     headline: top.length ? `오늘 결정할 일 ${top.length}가지 — ${top.map((t) => t.short).join(' · ')}` : '오늘 대표 결정이 필요한 긴급 항목은 없습니다.',
-    points: top.map((t) => ({ text: t.text, tone: t.tone })),
+    points: [...top.map((t) => ({ text: t.text, tone: t.tone })), { text: '‘오늘의 AX’(역할별 할 일 목록)와 달리, 여기서는 대표가 직접 내릴 결정만 금액·납기 영향 순으로 골랐습니다.', tone: 'neutral' as Tone }],
     decisions: top.map((t) => t.decision),
     actions: top.map((t) => t.action),
     basis: ['스케줄러 납기 위험', '견적 승인 대기', '재발주 계산', '품질 손실비용(30일)', '접수 대기 요청'],
@@ -105,7 +110,7 @@ export function coachBriefing(ds: DataSet, nowIso: string, role: Role, opts: { m
         ]
       : [{ text: '새 업무가 생기면 근거와 함께 이곳에 나타납니다.' }],
     decisions: mine.map((m) => `${m.title}: 채택 / 보류 / 무시(사유)`),
-    actions: mine.map((m) => ({ label: m.title.length > 18 ? `${m.title.slice(0, 18)}…` : m.title, to: m.route })),
+    actions: mine.map((m) => ({ label: m.title.length > 28 ? `${m.title.slice(0, 28)}…` : m.title, to: m.route })),
     basis: ['오늘의 AX 추천 후보(역할별 최대 3개)', '각 추천의 계산 근거'],
   };
 }
@@ -122,7 +127,7 @@ export function planningBriefing(ds: DataSet, nowIso: string, opts: { money?: bo
   if (bottleneck) points.push({ text: `가장 바쁜 공정: ${bottleneck.name} 부하 ${Math.round(bottleneck.utilizationBp / 100)}% (향후 10영업일)${bottleneck.utilizationBp >= 8000 ? ' — 병목' : ''}`, tone: bottleneck.utilizationBp >= 9000 ? 'danger' : bottleneck.utilizationBp >= 8000 ? 'warning' : 'neutral' });
   for (const r of risks.slice(0, 3)) points.push({ text: `${r.orderCode}(${name(ds, 'customers', r.customerId)}) 약속 ${r.promisedDate} → 예상 ${r.projectedShip ?? '미정'}${r.lateDays ? ` (${r.lateDays}일 지연)` : ''} · 원인: ${r.cause}`, tone: r.lateDays > 0 ? 'danger' : 'warning' });
   if (blocked.length) points.push({ text: `자재 부족으로 시작 못 하는 작업지시 ${blocked.length}건: ${blocked.slice(0, 2).map((w) => `${w.code}(${w.blockedBy.map((id) => name(ds, 'materials', id)).join(', ')})`).join(', ')}`, tone: 'warning' });
-  for (const m of merges.slice(0, 2)) points.push({ text: `통합 생산 기회: ${name(ds, 'products', m.productId)} 주문 ${m.lines.length}건을 묶으면 셋업비 ${formatKRW(m.setupSavings)} 절감(보관비 ${formatKRW(m.holdingCost)} 반영 순이익 ${formatKRW(m.netBenefit)})`, tone: 'success' });
+  for (const m of merges.slice(0, 2)) points.push({ text: opts.money !== false ? `통합 생산 기회: ${name(ds, 'products', m.productId)} 주문 ${m.lines.length}건을 묶으면 셋업비 ${formatKRW(m.setupSavings)} 절감(보관비 ${formatKRW(m.holdingCost)} 반영 순이익 ${formatKRW(m.netBenefit)})` : `통합 생산 기회: ${name(ds, 'products', m.productId)} 주문 ${m.lines.length}건을 한 번에 생산하면 셋업 ${m.lines.length - 1}회를 줄이고 모든 납기를 지킬 수 있습니다(금액 효과는 권한상 표시 안 함)`, tone: 'success' });
   if (!points.length) points.push({ text: '모든 진행 주문이 약속 납기 안에 계산됩니다.', tone: 'success' });
   const decisions = [
     ...(risks.length ? [`지연 주문 ${risks[0].orderCode}: 우선순위 상향 또는 고객 납기 재협의`] : []),
@@ -143,34 +148,48 @@ export function planningBriefing(ds: DataSet, nowIso: string, opts: { money?: bo
 export function quoteBriefing(ds: DataSet, nowIso: string, input: { quoteId: string; analyses: (QuoteLineAnalysis | null)[]; lines: { productId: string; qty: number; unitPrice: number }[]; promised: string | null }): Briefing {
   const q = ds.quotes[input.quoteId];
   const cust = customerInsights(ds, nowIso).find((c) => c.customerId === q.customerId);
-  const conv = quoteConversion(ds, undefined, undefined, nowIso);
+  // same window as the Evidence KPI (last 90 days, per negotiation chain) so the two screens agree
+  const convTo = toLocalDate(nowIso, ds.settings.timezone);
+  const convFrom = addDays(convTo, -89);
+  const conv = quoteConversion(ds, convFrom, convTo, nowIso);
   const points: Briefing['points'] = [];
   const issues: string[] = [];
+  let promiseConflict = false;
+  let latestShip: string | null = null;
+  const requested = q.requestId ? ds.requests[q.requestId]?.requestedDueDate ?? null : null;
   input.lines.forEach((l, i) => {
     const a = input.analyses[i];
     if (!a) return;
     const m = marginBp(l.unitPrice, a.cost.unitCost);
     const pos = l.unitPrice >= a.suggestedPrice ? '제안가 이상' : `제안가(${a.suggestedPrice.toLocaleString('ko-KR')}원)보다 ${(a.suggestedPrice - l.unitPrice).toLocaleString('ko-KR')}원 낮음`;
     points.push({ text: `${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개 × ${l.unitPrice.toLocaleString('ko-KR')}원 — 원가 ${a.cost.unitCost.toLocaleString('ko-KR')}원, 마진 ${bpToPct(m)} (${pos})`, tone: m === null || m < ds.settings.minMarginBp ? 'danger' : 'success' });
-    if (a.feasibility.meetsRequest === false) issues.push(`${name(ds, 'products', l.productId)}: 요청 납기 불가(예상 출하 ${a.feasibility.shipDate ?? '미정'})`);
+    if (a.feasibility.meetsRequest === false) issues.push(`${name(ds, 'products', l.productId)}: 고객 요청 납기 ${a.feasibility.requestedDate} 불가(예상 출하 ${a.feasibility.shipDate ?? '미정'})`);
+    // the same rule quote.submit applies: the PROMISED date must be on or after the expected ship date
+    if (input.promised && (!a.feasibility.shipDate || a.feasibility.shipDate > input.promised)) {
+      promiseConflict = true;
+      issues.push(`${name(ds, 'products', l.productId)}: 약속 납기 ${input.promised}보다 예상 출하(${a.feasibility.shipDate ?? '계획 범위 밖'})가 늦어 제출 시 납기 충돌 확인이 필요합니다`);
+    }
+    if (a.feasibility.shipDate && (!latestShip || a.feasibility.shipDate > latestShip)) latestShip = a.feasibility.shipDate;
     if (a.producibleNow < l.qty) issues.push(`${name(ds, 'products', l.productId)}: 현재 재고로 ${a.producibleNow.toLocaleString('ko-KR')}개만 생산 가능(${a.limitingMaterialId ? `${name(ds, 'materials', a.limitingMaterialId)} 조달 필요` : '원재료 조달 필요 — 구매 담당 확인'})`);
   });
   for (const t of issues) points.push({ text: t, tone: 'warning' });
   if (cust) points.push({ text: `${cust.name}: 주문 ${cust.orders}건 · 누적 ${formatKRWCompact(cust.revenue)} · 견적 ${cust.quotesSent}건 발송${cust.marginBp !== null ? ` · 평균 마진 ${bpToPct(cust.marginBp)}` : ''}` });
-  if (conv.rateBp !== null) points.push({ text: `회사 전체 견적 전환율 ${bpToPct(conv.rateBp)} (결론 난 협상 ${conv.decided}건 기준)` });
+  if (conv.rateBp !== null) points.push({ text: `최근 90일 회사 견적 전환율 ${bpToPct(conv.rateBp)} (${convFrom} ~ ${convTo}, 결론 난 협상 ${conv.decided}건 기준 — 실증 화면과 같은 공식)` });
   const total = input.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   const lowest = input.analyses.reduce<number | null>((min, a, i) => (a ? Math.min(min ?? Infinity, marginBp(input.lines[i].unitPrice, a.cost.unitCost) ?? -Infinity) : min), null);
   const custName = name(ds, 'customers', q.customerId);
   const draft = [
     `${custName} 담당자님, 요청하신 견적을 보내드립니다.`,
     ...input.lines.map((l) => `· ${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개 — 단가 ${l.unitPrice.toLocaleString('ko-KR')}원(VAT 별도)`),
-    `· 납기: ${input.promised ?? '협의'}${issues.some((x) => x.includes('납기')) ? ' (요청하신 일정보다 늦어 조정 가능 여부를 함께 안내드립니다)' : ''}`,
+    promiseConflict || !input.promised
+      ? `· 납기: 협의 필요 — 현재 생산 일정상 ${latestShip ? `${latestShip} 출하 예정` : '일정 확인 후 안내'}입니다`
+      : `· 납기: ${input.promised}${requested && input.promised > requested ? ` (요청하신 ${requested}보다 늦어 조정 가능 여부를 함께 안내드립니다)` : ''}`,
     `· 견적 유효기간: ${q.validUntil}`,
     '수량이나 납기 조정이 필요하시면 이 화면에서 수정 요청을 남겨 주세요.',
   ].join('\n');
   return {
     ...base('quote', 'AI 견적 코멘트', nowIso, '원가·납기·거래처 이력 규칙 평가 + 문구 템플릿 — 외부 AI 미연결'),
-    headline: lowest === null ? '원가 정보가 없어 가격 평가를 할 수 없습니다.' : lowest < ds.settings.minMarginBp ? `최저 마진 ${bpToPct(lowest)}로 기준 미달 — 발송 전 대표 승인이 필요합니다. 견적 총액 ${formatKRW(total)}.` : `마진 기준을 충족합니다(최저 ${bpToPct(lowest)}). ${issues.length ? '다만 납기·자재 확인이 필요합니다.' : '바로 제출할 수 있습니다.'}`,
+    headline: lowest === null ? '원가 정보가 없어 가격 평가를 할 수 없습니다.' : lowest < ds.settings.minMarginBp ? `최저 마진 ${bpToPct(lowest)}로 기준 미달 — 발송 전 대표 승인이 필요합니다. 견적 총액 ${formatKRW(total)}.${promiseConflict ? ' 약속 납기도 다시 정해야 합니다.' : ''}` : promiseConflict ? `마진 기준은 충족하지만(최저 ${bpToPct(lowest)}) 약속 납기가 예상 출하일보다 빨라 이대로는 제출할 수 없습니다 — 납기를 ${latestShip ?? '다시'} 이후로 조정하세요.` : `마진 기준을 충족합니다(최저 ${bpToPct(lowest)}). ${issues.length ? '다만 납기·자재 확인이 필요합니다.' : input.promised ? '바로 제출할 수 있습니다.' : '약속 납기를 입력하면 제출할 수 있습니다.'}`,
     points,
     decisions: ['최종 단가 확정', '약속 납기 확정(위험 인지 시 사유 기록)', '발송 여부'],
     actions: [],
@@ -195,7 +214,8 @@ export function qualityBriefing(ds: DataSet, nowIso: string, opts: { money?: boo
   if (top) points.push({ text: `불량 1위 원인: ${top.cause} ${top.qty.toLocaleString('ko-KR')}개 (전체의 ${bpToPct(top.shareBp)})${pareto[1] ? ` · 2위 ${pareto[1].cause} ${bpToPct(pareto[1].shareBp)}` : ''}`, tone: 'warning' });
   if (flagged && cond) points.push({ text: `조건 신호: 배합 온도 ${flagged.label} 구간 불량률 ${bpToPct(flagged.rateBp)} — 전체 평균 ${bpToPct(cond.overallRateBp)}의 1.5배 이상 (배치 ${flagged.batches}건, 인과관계는 미확정)`, tone: 'danger' });
   else if (cond) points.push({ text: `배합 온도 구간별 불량률에 뚜렷한 차이 없음(표본 3배치 미만 구간은 판단 보류)` });
-  points.push({ text: `최근 30일 품질 손실 ${formatKRWCompact(copq.total)} — 재작업 ${formatKRWCompact(copq.reworkCost)}, 폐기·공정불량 ${formatKRWCompact(copq.scrapCost)}${copq.cancelledBatchCost ? `, 취소 배치 ${formatKRWCompact(copq.cancelledBatchCost)}` : ''}` });
+  if (opts.money !== false) points.push({ text: `최근 30일 품질 손실 ${formatKRWCompact(copq.total)} — 재작업 ${formatKRWCompact(copq.reworkCost)}, 폐기·공정불량 ${formatKRWCompact(copq.scrapCost)}${copq.cancelledBatchCost ? `, 취소 배치 ${formatKRWCompact(copq.cancelledBatchCost)}` : ''}` });
+  else if (copq.reworkUnits || copq.scrapUnits) points.push({ text: `최근 30일 재작업 ${copq.reworkUnits.toLocaleString('ko-KR')}개 · 폐기·공정불량 ${copq.scrapUnits.toLocaleString('ko-KR')}개 (손실 금액은 권한상 표시 안 함)` });
   if (pendingIns.length) points.push({ text: `판정·처리 대기 검사 ${pendingIns.length}건 — 대기 중에는 포장·출하가 멈춥니다`, tone: 'warning' });
   const focus = flagged ? `배합 온도 ${flagged.label} 구간 관리 기준 재확인` : top ? `“${top.cause}” 발생 공정 점검` : null;
   return {
@@ -219,16 +239,17 @@ export function inventoryBriefing(ds: DataSet, nowIso: string, opts: { money?: b
   const blocking = new Map<string, number>();
   for (const w of planned) for (const s of shortagesFor(ds, w.productId, w.qty, pos)) blocking.set(s.materialId, (blocking.get(s.materialId) ?? 0) + s.shortBy);
   const total = reorder.reduce((s, r) => s + r.estimatedCost, 0);
-  const points: Briefing['points'] = reorder.slice(0, 5).map((r) => ({ text: `${r.materialName}: ${qty(r.suggestedQty, r.unit)} 발주 제안(약 ${formatKRWCompact(r.estimatedCost)}) — 가용 ${qty(r.available, r.unit)}, 리드타임 ${r.leadTimeDays}일${r.coverDays !== null ? `, ${r.coverDays}일분 남음` : ''}`, tone: r.urgency === 'critical' ? 'danger' : 'warning' }));
+  const show = opts.money !== false;
+  const points: Briefing['points'] = reorder.slice(0, 5).map((r) => ({ text: `${r.materialName}: ${qty(r.suggestedQty, r.unit)} 발주 제안${show ? `(약 ${formatKRWCompact(r.estimatedCost)})` : ''} — 가용 ${qty(r.available, r.unit)}, 리드타임 ${r.leadTimeDays}일${r.coverDays !== null ? `, ${r.coverDays}일분 남음` : ''}`, tone: r.urgency === 'critical' ? 'danger' : 'warning' }));
   for (const [id, short] of blocking) points.push({ text: `생산 차단: ${name(ds, 'materials', id)} ${qty(short, ds.materials[id]?.unit ?? 'kg')} 부족으로 작업지시를 시작할 수 없습니다`, tone: 'danger' });
-  if (aged.length) points.push({ text: `장기·만료 임박 재고 ${aged.length}건, 금액 ${formatKRWCompact(aged.reduce((s, a) => s + a.value, 0))} — 가장 큰 건 ${aged[0].name} LOT ${aged[0].lotNo}(${aged[0].ageDays}일)` });
+  if (aged.length) points.push({ text: `장기·만료 임박 재고 ${aged.length}건${show ? `, 금액 ${formatKRWCompact(aged.reduce((s, a) => s + a.value, 0))}` : ''} — 가장 큰 건 ${aged[0].name} LOT ${aged[0].lotNo}(${aged[0].ageDays}일)` });
   return {
     ...base('inventory', 'AI 구매 브리핑', nowIso, '재발주점·계획 수요·리드타임 규칙 — 외부 AI 미연결'),
-    headline: reorder.length ? `이번 주 발주 ${reorder.length}종, 예상 ${formatKRWCompact(total)}. ${blocking.size ? `생산을 막는 자재 ${blocking.size}종부터 처리하세요.` : ''}` : '이번 주 추가 발주가 필요한 원재료가 없습니다.',
+    headline: reorder.length ? `이번 주 발주 ${reorder.length}종${show ? `, 예상 ${formatKRWCompact(total)}` : ''}. ${blocking.size ? `생산을 막는 자재 ${blocking.size}종부터 처리하세요.` : ''}` : '이번 주 추가 발주가 필요한 원재료가 없습니다.',
     points: points.length ? points : [{ text: '모든 원재료가 재발주점 위에 있습니다.', tone: 'success' }],
     decisions: ['발주 확정 품목·수량', '공급사·납기 확인', '장기 재고 소진(우선 투입) 여부'],
     actions: [{ label: '발주 관리', to: 'inventory' }],
-    draft: reorder.length ? { label: '구매 요청서 초안', text: ['[이번 주 원재료 발주 요청]', ...reorder.map((r) => `· ${r.materialName} ${qty(r.suggestedQty, r.unit)} — 예상 ${formatKRW(r.estimatedCost)} (${r.urgency === 'critical' ? '긴급' : '이번 주'})`), `합계 ${formatKRW(total)}`, '※ 금액은 현재 표준 단가 기준 추정이며, 확정 단가는 공급사 견적으로 갱신합니다.'].join('\n') } : undefined,
+    draft: reorder.length ? { label: '구매 요청서 초안', text: ['[이번 주 원재료 발주 요청]', ...reorder.map((r) => `· ${r.materialName} ${qty(r.suggestedQty, r.unit)}${show ? ` — 예상 ${formatKRW(r.estimatedCost)}` : ''} (${r.urgency === 'critical' ? '긴급' : '이번 주'})`), ...(show ? [`합계 ${formatKRW(total)}`, '※ 금액은 현재 표준 단가 기준 추정이며, 확정 단가는 공급사 견적으로 갱신합니다.'] : ['※ 금액은 구매 담당이 표준 단가로 채웁니다.'])].join('\n') } : undefined,
     basis: ['원장 기반 재고·예약', '평균 사용량·계획 수요', '리드타임·안전재고', '로트 입고일·유통기한'],
   };
 }
@@ -239,7 +260,10 @@ export function formulationBriefing(ds: DataSet, nowIso: string, input: { title:
   // without cost access the order must not encode cost either: ties break by code, and no "cheapest" pick
   const tie = (a: CandidateResult, b: CandidateResult) => (showCost ? a.costPerKg - b.costPerKg : a.code.localeCompare(b.code));
   const ranked = [...input.candidates].filter((c) => c.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? (b.passCount - a.passCount) || tie(a, b) : a.verdict === 'verified_match' ? -1 : 1));
-  const cheapestUntested = showCost ? [...input.candidates].filter((c) => c.verdict === 'needs_test' && c.violations.length === 0).sort((a, b) => a.costPerKg - b.costPerKg)[0] : undefined;
+  const firstCost = ranked[0]?.costPerKg ?? null;
+  // a "cost-saving" candidate must actually be cheaper than the first pick
+  const cheapestUntested = showCost && firstCost !== null ? [...input.candidates].filter((c) => c.verdict === 'needs_test' && c.violations.length === 0 && c.costPerKg < firstCost).sort((a, b) => a.costPerKg - b.costPerKg)[0] : undefined;
+  const meetsTargetCost = showCost && input.targetCostPerKg ? ranked.filter((c) => c.costPerKg <= input.targetCostPerKg!).length : null;
   const points: Briefing['points'] = ranked.slice(0, 3).map((c, i) => {
     const unverified = c.checks.filter((k) => k.status === 'unverified').map((k) => PROPERTY_META[k.key].label);
     return { text: `${i + 1}순위 ${c.code} — ${showCost ? `kg당 ${c.costPerKg.toLocaleString('ko-KR')}원` : '원가 비공개'}${showCost && input.targetCostPerKg ? (c.costPerKg <= input.targetCostPerKg ? ' (목표 원가 충족)' : ` (목표보다 ${(c.costPerKg - input.targetCostPerKg).toLocaleString('ko-KR')}원 높음)`) : ''} · ${c.verdict === 'verified_match' ? '검토 완료 시험으로 목표 충족' : `미검증 항목: ${unverified.join(', ') || '없음'}`}`, tone: c.verdict === 'verified_match' ? 'success' : 'warning' };
@@ -251,7 +275,7 @@ export function formulationBriefing(ds: DataSet, nowIso: string, input: { title:
   const first = ranked[0];
   return {
     ...base('formulation', 'AI 시험 우선순위', nowIso, '검증 데이터·원가 기반 순위 규칙 — 물성 예측 없음, 외부 AI 미연결'),
-    headline: first ? `${input.title}: 먼저 ${first.code}${cheapestUntested && cheapestUntested.code !== first.code ? `, 원가 절감 후보로 ${cheapestUntested.code}` : ''}를 시험하시길 권합니다.` : '조건을 만족할 수 있는 후보가 없습니다 — 목표 또는 제외 조건을 다시 확인하세요.',
+    headline: first ? `${input.title}: 먼저 ${first.code}${cheapestUntested && cheapestUntested.code !== first.code ? `, 원가 절감 후보로 ${cheapestUntested.code}(kg당 ${(firstCost! - cheapestUntested.costPerKg).toLocaleString('ko-KR')}원 낮음)` : ''}를 시험하시길 권합니다.${meetsTargetCost === 0 ? ` 단, 모든 후보가 목표 원가(kg당 ${input.targetCostPerKg!.toLocaleString('ko-KR')}원)보다 높습니다 — 목표 원가 재협의 또는 원료 대체 검토가 필요합니다.` : ''}` : '조건을 만족할 수 있는 후보가 없습니다 — 목표 또는 제외 조건을 다시 확인하세요.',
     points,
     decisions: ['시험할 후보 선택·시험 계획 등록', '측정 항목 확정', '승인권자 검토 일정'],
     actions: [{ label: '시험 목록', to: 'experiments' }],
@@ -269,17 +293,34 @@ export function replyBriefing(ds: DataSet, nowIso: string, requestId: string): B
     return { l, f };
   });
   const points: Briefing['points'] = lines.map(({ l, f }) => ({ text: `${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개 — 예상 출하 ${f.shipDate ?? '계산 불가'}${r.requestedDueDate ? (f.meetsRequest === false ? ` (희망 ${r.requestedDueDate} 불가)` : ` (희망 ${r.requestedDueDate} 가능)`) : ''}`, tone: f.meetsRequest === false ? 'warning' : 'success' }));
-  if (!lines.length) points.push({ text: `문의 내용: ${r.message.slice(0, 80)}${r.message.length > 80 ? '…' : ''}` });
+  // development requests: answer with the stated requirement and the linked project's real stage
+  const prj = r.linkedProjectId ? ds.projects[r.linkedProjectId] : null;
+  const req = r.requirement;
+  const targetText = req ? Object.entries(req.targets).map(([k, v]) => `${PROPERTY_META[k as PropertyKey]?.label ?? k} ${formatRange(v, ` ${PROPERTY_META[k as PropertyKey]?.unit ?? ''}`)}`).join(', ') : '';
+  const prjStage = prj ? (STAGE_LABEL[prj.status] ?? prj.status) : null;
+  const tests = prj ? Object.values(ds.experiments).filter((e) => e.projectId === prj.id && e.status !== 'cancelled') : [];
+  if (req) points.push({ text: `요구조건: ${targetText || '물성 조건 없음'}${req.excludedTags.length ? ` · 제외 조건 ${req.excludedTags.length}개` : ''}` });
+  if (prj) points.push({ text: `연결 과제 ${prj.code}: ${prjStage} · 시험 ${tests.length}건(검토 완료 ${tests.filter((e) => e.status === 'reviewed').length}건)`, tone: 'neutral' });
+  if (!lines.length && !req) points.push({ text: `문의 내용: ${r.message.slice(0, 80)}${r.message.length > 80 ? '…' : ''}` });
   const waitedH = Math.round((new Date(nowIso).getTime() - new Date(r.createdAt).getTime()) / 3_600_000);
-  points.push({ text: `접수 후 ${waitedH}시간 경과${r.dueBy && new Date(r.dueBy).getTime() < new Date(nowIso).getTime() ? ' — 응답 기준 시간 초과' : ''}`, tone: r.dueBy && new Date(r.dueBy).getTime() < new Date(nowIso).getTime() ? 'danger' : 'neutral' });
-  const draft = [
-    `${custName} ${r.requesterName || '담당자'}님, 문의 주셔서 감사합니다.`,
-    ...(lines.length
-      ? lines.map(({ l, f }) => `· ${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개: ${f.shipDate ? `${f.shipDate} 출하 가능${r.requestedDueDate && f.meetsRequest === false ? `(희망하신 ${r.requestedDueDate}보다 늦어 일정 조정을 협의드리고자 합니다)` : ''}` : '생산 일정 확인 후 다시 안내드리겠습니다'}`)
-      : ['· 문의하신 내용은 담당 부서에서 확인 중이며, 확인되는 대로 상세히 안내드리겠습니다.']),
-    lines.length ? '· 단가는 견적서로 별도 안내드리며, 이 포털에서 바로 확인하실 수 있습니다.' : '',
-    '추가로 필요하신 자료(TDS·성적서)가 있으면 말씀해 주세요.',
-  ].filter(Boolean).join('\n');
+  // response-time rule: the explicit due time, or the company SLA counted from submission
+  const overdue = r.dueBy ? new Date(r.dueBy).getTime() < new Date(nowIso).getTime() : waitedH >= ds.settings.requestSlaHours && !r.answeredAt;
+  points.push({ text: `접수 후 ${waitedH.toLocaleString('ko-KR')}시간 경과${overdue ? ` — 응답 기준(${ds.settings.requestSlaHours}시간) 초과` : ''}`, tone: overdue ? 'danger' : 'neutral' });
+  // the requester field often already contains the company name — never greet "가온창호 가온창호 구매담당님"
+  const baseName = custName.replace(/\(가상\)/g, '').trim();
+  const who = r.requesterName ? (baseName && r.requesterName.includes(baseName) ? r.requesterName : `${custName} ${r.requesterName}`) : `${custName} 담당자`;
+  const body: string[] =
+    r.type === 'development'
+      ? [
+          `· 요청하신 조건(${targetText || '요구 물성'})을 기준으로 검토하고 있습니다.`,
+          prj ? `· 현재 진행 단계: ${prjStage}${tests.length ? ` — 시험 ${tests.length}건 진행·완료` : ''}. 시험 결과가 확인되면 결과와 다음 일정을 바로 안내드리겠습니다.` : '· 담당 연구원이 배정되면 개발 가능 여부와 예상 일정을 안내드리겠습니다.',
+          '· 시험으로 확인되기 전의 물성은 확정 사양으로 안내드리지 않습니다.',
+        ]
+      : lines.length
+        ? lines.map(({ l, f }) => `· ${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개: ${f.shipDate ? `${f.shipDate} 출하 가능${r.requestedDueDate && f.meetsRequest === false ? `(희망하신 ${r.requestedDueDate}보다 늦어 일정 조정을 협의드리고자 합니다)` : ''}` : '생산 일정 확인 후 다시 안내드리겠습니다'}`)
+        : ['· 문의하신 내용은 담당 부서에서 확인 중이며, 확인되는 대로 상세히 안내드리겠습니다.'];
+  const priceLine = r.type === 'quote' || r.type === 'reorder' ? '· 단가는 견적서로 별도 안내드리며, 이 포털에서 바로 확인하실 수 있습니다.' : r.type === 'sample' ? '· 샘플 발송 일정이 정해지면 이 포털의 요청 상세에서 확인하실 수 있습니다.' : '';
+  const draft = [`${who}님, 문의 주셔서 감사합니다.`, ...body, priceLine, '추가로 필요하신 자료(TDS·성적서)가 있으면 말씀해 주세요.'].filter(Boolean).join('\n');
   return {
     ...base('reply', 'AI 회신 초안', nowIso, '스케줄러 출하일 + 회신 템플릿 — 외부 AI 미연결'),
     headline: `${custName}의 ${r.code} 요청에 대한 회신 초안을 만들었습니다. 확인·수정 후 보내세요.`,
