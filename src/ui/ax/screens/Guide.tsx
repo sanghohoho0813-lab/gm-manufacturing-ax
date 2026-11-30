@@ -155,7 +155,7 @@ export function GuideScreen() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-[0.78rem] text-muted">외부 AI API는 연결되어 있지 않습니다. ‘규칙 기반 · AI 연동 예정’ 표시가 있는 곳은 향후 서버에서만 LLM을 연결해 설명 문장을 만드는 위치입니다.</p>
+          <p className="mt-3 text-[0.78rem] text-muted">보라색 AI 버튼은 AI가 맡을 역할이 정해진 위치입니다. 지금은 규칙 기반 엔진이 실제 데이터로 브리핑·초안을 만들고, 승인 후 같은 버튼에 서버 전용 LLM을 연결합니다(외부 AI API는 아직 연결하지 않음).</p>
         </Section>
       )}
       {tab === 'roi' && (

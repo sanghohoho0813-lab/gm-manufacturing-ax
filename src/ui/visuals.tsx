@@ -4,6 +4,8 @@
  */
 
 import { cx } from './components/ui';
+import Image from 'next/image';
+import { productImage } from '@/config/assets';
 
 export function CartridgeArt({ color = '#E9EDF2', cap = 'rgb(var(--primary))', label = 'GM', className, title = '실란트 카트리지 일러스트' }: { color?: string; cap?: string; label?: string; className?: string; title?: string }) {
   const id = `cg-${label.replace(/[^a-z0-9]/gi, '')}-${color.replace('#', '')}`;
@@ -137,6 +139,15 @@ export function HeroBackdrop({ className }: { className?: string }) {
 }
 
 export function ProductVisual({ code, packageLabel, color, className }: { code: string; packageLabel: string; color?: string; className?: string }) {
+  const photo = productImage(code);
+  if (photo) {
+    return (
+      <div className={cx('relative overflow-hidden rounded-2xl bg-[#fefefe]', className)}>
+        <Image src={photo} alt={`${code} ${packageLabel} 제품 이미지(시안)`} fill unoptimized sizes="(max-width: 768px) 50vw, 33vw" className="object-contain p-2" />
+        <span className="absolute bottom-2 right-2 rounded-md bg-white/85 px-1.5 py-0.5 text-[0.62rem] text-muted">시안 이미지</span>
+      </div>
+    );
+  }
   const tint = color?.includes('흑') ? '#3a3f46' : color?.includes('회') ? '#a8afb7' : color?.includes('투명') ? '#eef3f7' : color?.includes('베이지') ? '#e7dcc8' : '#f1f3f5';
   return (
     <div className={cx('relative flex items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(circle_at_30%_20%,#ffffff_0%,rgb(var(--soft))_70%)]', className)}>

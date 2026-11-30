@@ -24,6 +24,9 @@
   --warning: 176 112 20;
   --danger: 194 65 45;
   --info: 47 111 214;
+  /* AI spots: one fixed violet→indigo signature across all themes (user request: AI must stand out) */
+  --ai: 124 58 237;
+  --ai-2: 79 70 229;
   --g-ops: 91 141 239;
   --g-growth: 215 154 67;
   --g-ax: 60 154 117;

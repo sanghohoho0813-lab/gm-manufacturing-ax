@@ -2,11 +2,10 @@
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import { Bot, Calculator, ChevronDown, Info } from 'lucide-react';
+import { Calculator, ChevronDown, Info } from 'lucide-react';
 import { useTenant } from '../data/TenantProvider';
 import { statusLabel, type MachineName } from '@/domain/stateMachines';
-import { Badge, Button, cx, StatusPill, type Tone } from '../components/ui';
-import { Modal } from '../components/overlay';
+import { Badge, cx, StatusPill, type Tone } from '../components/ui';
 import { formatGrams } from '@/domain/money';
 
 export function useNames() {
@@ -88,38 +87,6 @@ export function Explain({ title = '계산 근거', method, inputs, reasons, chil
   );
 }
 
-/** AI Ready marker: honest about what is rule-based today and where an AI API could plug in. */
-export function AiReady({ feature, reads, does, why }: { feature: string; reads: string[]; does: string; why: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button onClick={() => setOpen(true)} className="press inline-flex items-center gap-1 rounded-full border border-g-ax/40 bg-g-ax/10 px-2.5 py-0.5 text-[0.72rem] font-bold text-g-ax hover:bg-g-ax/15" data-testid="ai-ready">
-        <Bot className="h-3.5 w-3.5" /> 규칙 기반 · AI 연동 예정
-      </button>
-      <Modal open={open} onClose={() => setOpen(false)} title="이 기능에는 AI API가 연결될 예정입니다" size="sm" footer={<Button onClick={() => setOpen(false)}>확인</Button>}>
-        <div className="space-y-3 text-[0.86rem] text-ink-2">
-          <div className="font-bold text-ink">{feature}</div>
-          <div>
-            <div className="font-medium text-ink">무엇을 보나요?</div>
-            <ul className="list-disc pl-5">{reads.map((r) => <li key={r}>{r}</li>)}</ul>
-          </div>
-          <div>
-            <div className="font-medium text-ink">AI가 무엇을 하나요?</div>
-            <p>{does}</p>
-          </div>
-          <div>
-            <div className="font-medium text-ink">왜 필요한가요?</div>
-            <p>{why}</p>
-          </div>
-          <div className="rounded-xl bg-canvas p-3 text-[0.8rem]">
-            <div><b>현재 시연:</b> 규칙 기반 계산 (외부 AI 호출 없음)</div>
-            <div><b>향후:</b> 서버에서만 LLM API(Claude 등)를 연결해 근거 요약·설명 문장 생성 — 중요한 금전·생산 결정은 사람이 승인</div>
-          </div>
-        </div>
-      </Modal>
-    </>
-  );
-}
 
 export function DemoNote({ children }: { children: ReactNode }) {
   const { mode } = useTenant();

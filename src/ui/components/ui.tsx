@@ -120,15 +120,16 @@ export function Section({ title, desc, action, children, className, id }: { titl
 
 // ---------------------------------------------------------------- KPI
 export function Kpi({ label, value, sub, tone = 'neutral', icon, onClick, testId, hint }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; icon?: ReactNode; onClick?: () => void; testId?: string; hint?: ReactNode }) {
-  const ring: Record<Tone, string> = { neutral: '', primary: 'before:bg-primary', accent: 'before:bg-accent', success: 'before:bg-success', warning: 'before:bg-warning', danger: 'before:bg-danger', info: 'before:bg-info' };
+  // no one-sided colour bars (design decision): every KPI box has the same, slightly stronger full border;
+  // status is carried by the icon and the text, not by the box edge
+  void tone;
   const Comp = onClick ? 'button' : 'div';
   return (
     <Comp
       onClick={onClick}
       data-testid={testId}
       className={cx(
-        'relative w-full overflow-hidden rounded-2xl border border-line bg-raised p-4 text-left shadow-card before:absolute before:left-0 before:top-0 before:h-full before:w-1',
-        tone !== 'neutral' ? ring[tone] : 'before:bg-transparent',
+        'relative w-full overflow-hidden rounded-2xl border border-ink/[0.14] bg-raised p-4 text-left shadow-card',
         onClick && 'hover-lift press cursor-pointer',
       )}
     >

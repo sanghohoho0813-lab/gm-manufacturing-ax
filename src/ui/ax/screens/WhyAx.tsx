@@ -67,14 +67,14 @@ export function WhyAxScreen() {
                     </div>
                   )}
                   {s.kind === 'cards' && s.items && <div className="mt-3 grid gap-2 sm:grid-cols-2">{s.items.map((x) => <div key={x} className="rounded-xl bg-canvas px-3 py-2.5 text-[0.86rem]">{x}</div>)}</div>}
-                  {s.kind === 'timeline' && s.items && <ol className="mt-3 space-y-1.5 border-l-2 border-primary/30 pl-4">{s.items.map((x) => <li key={x} className="text-[0.86rem]">{x}</li>)}</ol>}
+                  {s.kind === 'timeline' && s.items && <ol className="mt-3 space-y-1.5">{s.items.map((x, i) => <li key={x} className="flex gap-2 text-[0.86rem]"><span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-soft text-[0.7rem] font-bold text-ink-2">{i + 1}</span>{x}</li>)}</ol>}
                   {s.kind === 'beforeAfter' && (
                     <div className="mt-3 grid gap-3 md:grid-cols-2">
                       <div className="rounded-xl border border-warning/30 bg-warning/5 p-3"><div className="mb-1 text-[0.8rem] font-bold text-warning">도입 전</div><ul className="list-disc space-y-0.5 pl-5 text-[0.86rem]">{s.before?.map((x) => <li key={x}>{x}</li>)}</ul></div>
                       <div className="rounded-xl border border-success/30 bg-success/5 p-3"><div className="mb-1 text-[0.8rem] font-bold text-success">AX 도입 후</div><ul className="list-disc space-y-0.5 pl-5 text-[0.86rem]">{s.after?.map((x) => <li key={x}>{x}</li>)}</ul></div>
                     </div>
                   )}
-                  {s.company && <div className="mt-3 rounded-xl border-l-4 border-highlight bg-soft/60 px-3 py-2.5 text-[0.86rem]"><b>이 회사라면</b> · {s.company}</div>}
+                  {s.company && <div className="mt-3 rounded-xl border border-ink/[0.14] bg-soft/60 px-3 py-2.5 text-[0.86rem]"><b>이 회사라면</b> · {s.company}</div>}
                 </div>
               </div>
             </Card>

@@ -1,12 +1,14 @@
 'use client';
 
+import { dashboardBriefing } from '@/domain/ai/briefings';
+import { AiButton } from '../AiAssist';
 import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowRight, Boxes, Factory, FlaskConical, Inbox, LineChart, ShieldCheck, Sparkles, TrendingDown, Wallet } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, CountUp, DemoBadge, Kpi, Notice, PageHeader, Section } from '../../components/ui';
 import { BarChart, HBar } from '../../charts/charts';
-import { AiReady, AxLink, DemoNote, Status, useAxHref, useNames } from '../common';
+import { AxLink, DemoNote, Status, useAxHref, useNames } from '../common';
 import { coachCandidates, missionsForRole } from '@/domain/coach';
 import { lateRisks, buildSchedule } from '@/domain/engines/scheduling';
 import { reorderSuggestions, agedStock, monthlyVolumes, stockPositions, averageDailyUsage } from '@/domain/engines/inventory';
@@ -71,6 +73,7 @@ export function Dashboard() {
         desc={isA ? '연구과제·배합 원가·생산 LOT·품질·고객 요청을 하나의 데이터로 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 처리할 일과 돈이 새는 곳(마진·원가·재고·불량·납기)을 한 화면에서 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.'}
         actions={
           <>
+            {can('cost.read') && <AiButton spot="dashboard" build={() => dashboardBriefing(eds, now)} />}
             <Button variant="secondary" size="sm" onClick={startTour} data-testid="start-tour">3단계 화면 안내</Button>
             <Button size="sm" onClick={() => router.push(href('why'))} variant="subtle">왜 이 AX를 만들었나요?</Button>
           </>
@@ -187,7 +190,7 @@ export function Dashboard() {
         )}
         {can('cost.read') && can('materialPrice.read') && (
           <Card>
-            <CardHeader title="원재료 가격 상승 영향" sub="최근 60일 단가 변경 반영 · 월 영향액" action={<AiReady feature="원가 영향 브리핑" reads={['원재료 단가 변경 이력', '제품별 배합·구성표', '최근 출하량']} does="단가 변경이 어떤 제품 마진에 얼마나 영향을 주는지 자연어로 요약합니다." why="여러 제품·원료를 동시에 비교해야 해 놓치기 쉽습니다." />} />
+            <CardHeader title="원재료 가격 상승 영향" sub="최근 60일 단가 변경 반영 · 월 영향액" />
             <div className="px-5 pb-5 pt-3">
               <ul className="mb-3 space-y-1 text-[0.82rem]">
                 {d.recentChanges.slice(0, 3).map((c) => (

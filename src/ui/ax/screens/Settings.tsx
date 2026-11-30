@@ -1,5 +1,6 @@
 'use client';
 
+import { AI_SPOTS } from '@/config/aiSpots';
 import { useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
@@ -227,15 +228,26 @@ export function SettingsScreen() {
         </Card>
       )}
       {tab === 'ai' && (
-        <Card className="p-5">
-          <Notice tone="info" title="외부 AI API: 연결되지 않음 (AI READY)">현재 모든 판단은 규칙·최적화·통계 계산으로 이뤄지며, 입력값과 계산 근거를 화면에 표시합니다. 외부 AI를 연결하면 서버에서만 호출하고, 키·비용·시간 제한과 실패 시 규칙 기반 결과로 대체하는 구조를 사용합니다.</Notice>
-          <ul className="mt-4 list-disc space-y-1 pl-5 text-[0.86rem] text-ink-2">
-            <li>견적 브리핑 문장 생성 — 계산된 원가·납기 근거를 고객 안내 문구로 요약</li>
-            <li>원가 영향 브리핑 — 단가 변경이 제품 마진에 주는 영향을 자연어로 요약</li>
-            {profile.type === 'materials_rnd' && <li>배합 후보 설명 — 후보별 장단점과 시험 우선순위를 연구원 메모로 정리(물성 예측 없음)</li>}
-          </ul>
-          <p className="mt-3 text-[0.78rem] text-muted">AI가 금전·계약·생산·안전에 관한 결정을 스스로 실행하지 않으며, 모든 실행은 담당자 승인 후 명령으로 기록됩니다.</p>
-        </Card>
+        <div className="space-y-4">
+          <Notice tone="info" title="AI 버튼 = AI가 맡을 역할이 정해진 위치">지금은 각 버튼이 규칙·최적화·통계 엔진으로 실제 데이터를 정리해 브리핑과 초안을 만듭니다(외부 AI API 미연결, 비용 없음). 승인 후 같은 버튼에 서버 전용 LLM을 연결하면, 같은 근거 묶음으로 문장을 쓰고 질문에 답합니다. 숫자는 항상 계산 엔진에서 나오고 LLM이 만들지 않습니다.</Notice>
+          <div className="overflow-x-auto rounded-2xl border border-line bg-raised">
+            <table className="w-full min-w-[860px] text-[0.82rem]" data-testid="ai-spots">
+              <thead className="text-left text-[0.76rem] text-muted"><tr><th className="px-4 py-2">AI 버튼(화면)</th><th>AI가 하는 일</th><th>읽는 데이터</th><th>사람이 결정</th><th className="pr-4">AI 연결 후</th></tr></thead>
+              <tbody>
+                {AI_SPOTS.filter((x) => x.types.includes(profile.type)).map((x) => (
+                  <tr key={x.id} className="border-t border-line align-top">
+                    <td className="px-4 py-2.5"><span className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-ai to-ai-2 px-2 py-0.5 text-[0.74rem] font-bold text-white">{x.label}</span><div className="mt-1 text-muted">{x.screen}</div></td>
+                    <td className="py-2.5 pr-3">{x.job}</td>
+                    <td className="py-2.5 pr-3 text-ink-2">{x.reads.join(', ')}</td>
+                    <td className="py-2.5 pr-3 text-ink-2">{x.humanDecides}</td>
+                    <td className="py-2.5 pr-4 text-ink-2">{x.next}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[0.78rem] text-muted">AI는 금전·계약·생산·안전에 관한 결정을 스스로 실행하지 않으며, 모든 실행은 담당자가 버튼으로 승인한 명령으로만 기록됩니다.</p>
+        </div>
       )}
       {tab === 'assets' && (
         <Card className="p-5">

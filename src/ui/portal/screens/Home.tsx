@@ -5,7 +5,9 @@ import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
 import { Badge, Card } from '../../components/ui';
 import { Icon } from '../../shell/icons';
+import Image from 'next/image';
 import { HeroBackdrop, CartridgeArt, PailArt, ProductVisual } from '../../visuals';
+import { portalBanner, quickActionImage } from '@/config/assets';
 import { usePortalHref } from '../PortalShell';
 import { orderCustomerStatus, requestCustomerStatus, quoteCustomerStatus } from '@/domain/customerStatus';
 
@@ -13,6 +15,7 @@ export function PortalHome() {
   const { profile, ds, member } = useTenant();
   const href = usePortalHref();
   const p = profile.portal;
+  const banner = portalBanner(profile.slug);
   const products = Object.values(ds.products).filter((x) => x.status === 'active').slice(0, 6);
   const me = member.customerId ? ds.customers[member.customerId] : null;
   const myQuotes = Object.values(ds.quotes).filter((q) => q.status === 'sent');
@@ -33,13 +36,20 @@ export function PortalHome() {
               <Link href={href(p.secondaryCta.path)} className="press inline-flex h-12 items-center rounded-xl border border-white/40 px-5 text-[0.92rem] font-bold text-white hover:bg-white/10">{p.secondaryCta.label}</Link>
             </div>
           </div>
-          <div className="relative hidden h-56 md:block" aria-hidden>
-            <div className="absolute bottom-0 right-10 flex items-end gap-3">
-              <CartridgeArt className="h-48 w-auto drop-shadow-2xl" label={profile.slug === 'gm' ? 'GS' : 'NS'} />
-              <CartridgeArt className="h-40 w-auto drop-shadow-2xl" color="#3a3f46" label={profile.slug === 'gm' ? 'GA' : 'NS'} />
-              <PailArt className="h-32 w-auto drop-shadow-2xl" label={profile.slug === 'gm' ? 'GM' : 'NS'} />
+          {banner ? (
+            <div className="relative h-44 md:h-72" aria-hidden>
+              <Image src={banner} alt="" fill unoptimized priority sizes="(max-width: 768px) 100vw, 45vw" className="object-contain object-bottom drop-shadow-2xl md:object-right-bottom" />
+              <span className="absolute bottom-0 right-0 rounded-md bg-black/30 px-1.5 py-0.5 text-[0.62rem] text-white/80">제품군 시안 이미지</span>
             </div>
-          </div>
+          ) : (
+            <div className="relative hidden h-56 md:block" aria-hidden>
+              <div className="absolute bottom-0 right-10 flex items-end gap-3">
+                <CartridgeArt className="h-48 w-auto drop-shadow-2xl" label={profile.slug === 'gm' ? 'GS' : 'NS'} />
+                <CartridgeArt className="h-40 w-auto drop-shadow-2xl" color="#3a3f46" label={profile.slug === 'gm' ? 'GA' : 'NS'} />
+                <PailArt className="h-32 w-auto drop-shadow-2xl" label={profile.slug === 'gm' ? 'GM' : 'NS'} />
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -58,14 +68,23 @@ export function PortalHome() {
 
       <section className="mt-8">
         <h2 className="sr-only">바로가기</h2>
-        <div className="scrollbar-thin -mx-4 flex gap-3 overflow-x-auto px-4 md:mx-0 md:grid md:grid-cols-6 md:px-0">
-          {p.quickActions.map((q) => (
-            <Link key={q.label} href={href(q.path)} className="hover-lift press flex min-w-[140px] flex-col items-start gap-2 rounded-2xl border border-line bg-raised p-4" data-testid={`qa-${q.path}`}>
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-soft"><Icon name={q.icon} className="h-5 w-5 text-primary" /></span>
-              <span className="text-[0.9rem] font-bold">{q.label}</span>
-              <span className="text-[0.74rem] text-muted">{q.desc}</span>
-            </Link>
-          ))}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {p.quickActions.map((q) => {
+            const img = quickActionImage(profile.slug, q.label);
+            return (
+              <Link key={q.label} href={href(q.path)} className="hover-lift press flex flex-col items-center gap-3 rounded-2xl border border-line bg-raised p-4 text-center md:flex-row md:p-5 md:text-left" data-testid={`qa-${q.path}`}>
+                {img ? (
+                  <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-soft/70 md:h-20 md:w-20"><Image src={img} alt="" fill unoptimized sizes="80px" className="object-contain p-1.5" /></span>
+                ) : (
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-soft"><Icon name={q.icon} className="h-6 w-6 text-primary" /></span>
+                )}
+                <span className="min-w-0">
+                  <span className="block text-[0.98rem] font-bold">{q.label}</span>
+                  <span className="mt-0.5 block text-[0.78rem] text-muted">{q.desc}</span>
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </section>
 

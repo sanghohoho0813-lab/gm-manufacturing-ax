@@ -28,6 +28,8 @@ const config: Config = {
         warning: v('warning'),
         danger: v('danger'),
         info: v('info'),
+        ai: v('ai'),
+        'ai-2': v('ai-2'),
         g: {
           ops: v('g-ops'),
           growth: v('g-growth'),

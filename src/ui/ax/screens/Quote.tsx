@@ -7,7 +7,9 @@ import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Textarea } from '../../components/ui';
 import { StackedBar } from '../../charts/charts';
 import { Modal, useToast } from '../../components/overlay';
-import { AiReady, AxLink, Explain, Status, useAxHref, useNames } from '../common';
+import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
+import { AiButton } from '../AiAssist';
+import { quoteBriefing } from '@/domain/ai/briefings';
 import { analyzeQuoteLine } from '@/domain/engines/quoteAnalysis';
 import { bpToPct, formatKRW, marginBp } from '@/domain/money';
 import { formatDateTime } from '@/domain/calendar';
@@ -30,6 +32,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [promised, setPromised] = useState('');
   const [note, setNote] = useState('');
+  const [custNote, setCustNote] = useState('');
   const [returnNote, setReturnNote] = useState('');
   const [modal, setModal] = useState<'return' | 'cancel' | null>(null);
   const [dueRisk, setDueRisk] = useState<Record<string, unknown> | null>(null);
@@ -38,6 +41,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
     setLines(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice })));
     setPromised(q.promisedDate ?? '');
     setNote(q.internalNote);
+    setCustNote(q.customerNote);
   }, [q?.id, q?.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const request = q?.requestId ? ds.requests[q.requestId] : null;
   const analyses = useMemo(() => {
@@ -53,13 +57,13 @@ export function QuoteWorkbench({ id }: { id: string }) {
   }, [eds, lines, promised, now, q, can, request?.requestedDueDate]);
   if (!q) return <Notice tone="warning" title="견적을 찾을 수 없습니다." />;
   const editable = q.status === 'draft' && canRun('quote.update');
-  const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote;
+  const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote || custNote !== q.customerNote;
   const total = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   const totalCost = q.lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0);
   const ev = { [q.id]: q.version };
 
   async function save() {
-    return run('quote.update', { quoteId: q.id, lines, promisedDate: promised || null, internalNote: note }, { expectedVersions: ev });
+    return run('quote.update', { quoteId: q.id, lines, promisedDate: promised || null, internalNote: note, customerNote: custNote }, { expectedVersions: ev });
   }
   async function submit(acceptDueRisk = false) {
     if (dirty) {
@@ -115,7 +119,6 @@ export function QuoteWorkbench({ id }: { id: string }) {
                     <div className="text-[1.02rem] font-bold">{names.product(l.productId)}</div>
                     <div className="text-[0.78rem] text-muted">{names.productCode(l.productId)} · {ds.products[l.productId]?.packageLabel}</div>
                   </div>
-                  {a && <AiReady feature="견적 브리핑 문장 생성" reads={['원가 구성', '생산 가능 수량', '공정 부하·예상 출하일', '거래처 주문 이력']} does="계산된 근거를 고객 안내 문구와 내부 메모로 요약합니다." why="견적마다 설명을 직접 쓰는 시간을 줄입니다." />}
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <Field label="수량(개)" htmlFor={`qty-${i}`}>
@@ -171,10 +174,13 @@ export function QuoteWorkbench({ id }: { id: string }) {
         </div>
         <div className="space-y-5">
           <Card>
-            <CardHeader title="견적 조건" />
+            <CardHeader title="견적 조건" action={can('cost.read') ? <AiButton spot="quote" size="sm" build={() => quoteBriefing(eds, now, { quoteId: q.id, analyses, lines, promised: promised || null })} onInsert={editable ? setCustNote : undefined} insertLabel="고객 안내에 넣기" /> : undefined} />
             <div className="space-y-3 px-5 pb-5 pt-3">
               <Field label="약속 납기" htmlFor="promised" hint={request?.requestedDueDate ? `고객 희망 납기 ${request.requestedDueDate}` : undefined}>
                 <Input id="promised" type="date" value={promised} disabled={!editable} onChange={(e) => setPromised(e.target.value)} data-testid="quote-promised" />
+              </Field>
+              <Field label="고객 안내(고객 화면에 표시)" htmlFor="qcust" hint="AI 견적 코멘트의 초안을 넣고 수정할 수 있습니다">
+                <Textarea id="qcust" value={custNote} disabled={!editable} onChange={(e) => setCustNote(e.target.value)} data-testid="quote-customer-note" />
               </Field>
               <Field label="내부 메모(고객 비공개)" htmlFor="qnote">
                 <Textarea id="qnote" value={note} disabled={!editable} onChange={(e) => setNote(e.target.value)} />

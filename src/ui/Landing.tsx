@@ -1,5 +1,7 @@
 'use client';
 
+import Image from 'next/image';
+import { portalBanner } from '@/config/assets';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Boxes, Building2, CheckCircle2, Factory, FlaskConical, Presentation, RefreshCcw, ShieldCheck, Store } from 'lucide-react';
@@ -76,13 +78,18 @@ export function Landing() {
             return (
               <article key={p.slug} className="flex animate-fade-up flex-col overflow-hidden rounded-3xl border border-line bg-raised shadow-lift" data-testid={`type-card-${p.slug}`}>
                 <div className="relative overflow-hidden bg-shell px-6 pb-5 pt-6 text-on-shell">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
+                  {portalBanner(p.slug) && (
+                    <div className="pointer-events-none absolute -bottom-3 right-0 hidden h-36 w-56 sm:block" aria-hidden>
+                      <Image src={portalBanner(p.slug)!} alt="" fill unoptimized sizes="224px" className="object-contain object-right-bottom drop-shadow-xl" />
+                    </div>
+                  )}
+                  <div className="relative flex items-start justify-between gap-3">
+                    <div className="sm:max-w-[60%]">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-on-shell/10 px-2.5 py-0.5 text-[0.72rem] font-bold text-wordmark">TYPE {p.typeCode} · {p.typeLabel}</span>
                       <h3 className="mt-2 text-[1.45rem] font-bold">{p.companyName}</h3>
                       <p className="mt-1 text-[0.86rem] text-on-shell-muted">{p.tagline}</p>
                     </div>
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-on-shell/10">
+                    <span className={cx('flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-on-shell/10', portalBanner(p.slug) && 'sm:hidden')}>
                       <TIcon className="h-6 w-6 text-wordmark" />
                     </span>
                   </div>
