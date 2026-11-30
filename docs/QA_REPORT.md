@@ -9,12 +9,12 @@
 |---|---|---|
 | 타입 검사 | `npm run typecheck` | ✓ 오류 0 |
 | 린트(편측 테두리·가장자리 막대 금지 규칙 포함) | `npm run lint` (경고 0 허용) | ✓ 경고·오류 0 |
-| 단위·통합 테스트 | `npm test` | ✓ **71/71** (엔진 골든값, AI 8개 dispatcher·브리핑, v5.1 레드팀 회귀 11건, 디자인 가드, 문서-코드 동기화 3종, 폐쇄 루프, 이전 레드팀 회귀) |
+| 단위·통합 테스트 | `npm test` | ✓ **77/77** (엔진 골든값, AI 8개 dispatcher·브리핑, 레드팀 회귀, 디자인 가드(가장자리 막대 포함), 문서-코드 동기화 3종, 폐쇄 루프, v5.2 설정 이관·미리보기 경로 검사) |
 | DB 테스트(격리 Postgres 16) | `npm run test:db` | ✓ **14/14** (LIVE AI·견적 분석: 역할 거부·배합 비공개·조작 id 4xx·잘못된 날짜 400·코치 금액 숨김 포함) |
 | 빌드 | `npm run build` | ✓ |
-| E2E(DEMO) | `npx playwright test --trace off` | ✓ **35/35** (기존 19 + 보기 모드·서체·테두리(7테마)·CSP 7 + UX 레드팀·재검토 회귀 9) |
-| E2E(LIVE 빌드 + 격리 DB) | `npm run e2e:live` | ✓ **3/3** |
-| 스모크 | `SMOKE_URL=http://localhost:3200 npm run smoke` | ✓ 주요 경로 200 + DEMO에서 LIVE API 404 |
+| E2E(DEMO) | `npx playwright test --trace off` | ✓ **55/55** = PC 44(기존 35 + v5.2 기기 전환·헤더·설정·레드팀 회귀 9) + **실제 모바일 컨텍스트 11**(Q18~Q23·레드팀 회귀) |
+| E2E(LIVE 빌드 + 격리 DB) | `npm run e2e:live` | ✓ **5/5** (+ LIVE 모바일 헤더·왼쪽 메뉴, LIVE 고객 미리보기 차단·문구) |
+| 스모크(빌드 대조) | `SMOKE_URL=http://localhost:3200 EXPECT_SHA=36db7df npm run smoke` | ✓ 주요 경로 200 + DEMO에서 LIVE API 404 + **build 36db7df5b010 일치**(로컬 프로덕션 빌드) |
 | 테스트 유효성 확인 | 수정 2곳을 일부러 되돌려 실행 | ✓ 되돌린 견적 역할 초기화 → E2E 실패(단가 1350 노출 검출), 되돌린 사이드바 막대 → lint 실패 + Q15 E2E 실패 확인 후 원복 |
 
 ### NOT RUN (실행하지 않음)
