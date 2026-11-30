@@ -1,6 +1,6 @@
 # QA_REPORT — 품질 검증 보고
 
-> 기준: v5.1 (Q01~Q12 유지 + Q13~Q17 추가) · 브랜치 `claude/inspiring-albattani-om8shk` · 검증일 2026-11-30(UTC) · 환경: 격리된 클라우드 컨테이너(Node 22, Chromium/Playwright, 로컬 Postgres 16)
+> 기준: v5.1 (Q01~Q12 유지 + Q13~Q17 추가) · 브랜치 `claude/inspiring-albattani-om8shk` · 최종 검증 코드 `9b4f8b6` · 검증일 2026-11-30(UTC) · 환경: 격리된 클라우드 컨테이너(Node 22, Chromium/Playwright, 로컬 Postgres 16)
 > **점수 원칙**: 자동 테스트·재현 가능한 확인으로 **검증된 항목만** 반영. 실행하지 않은 항목은 NOT RUN. 모든 점수는 개발자 자체 평가이며 외부 감사·실사용 검증이 아닙니다.
 
 ## 1. 실행 결과 (마지막 코드 기준, 이 세션에서 실제 실행)
@@ -12,8 +12,9 @@
 | 단위·통합 테스트 | `npm test` | ✓ **71/71** (엔진 골든값, AI 8개 dispatcher·브리핑, v5.1 레드팀 회귀 11건, 디자인 가드, 문서-코드 동기화 3종, 폐쇄 루프, 이전 레드팀 회귀) |
 | DB 테스트(격리 Postgres 16) | `npm run test:db` | ✓ **14/14** (LIVE AI·견적 분석: 역할 거부·배합 비공개·조작 id 4xx·잘못된 날짜 400·코치 금액 숨김 포함) |
 | 빌드 | `npm run build` | ✓ |
-| E2E(DEMO) | `npx playwright test --trace off` | ✓ **32/32** (기존 19 + 보기 모드·서체·테두리·CSP 7 + UX 레드팀 회귀 6) |
+| E2E(DEMO) | `npx playwright test --trace off` | ✓ **35/35** (기존 19 + 보기 모드·서체·테두리(7테마)·CSP 7 + UX 레드팀·재검토 회귀 9) |
 | E2E(LIVE 빌드 + 격리 DB) | `npm run e2e:live` | ✓ **3/3** |
+| 스모크 | `SMOKE_URL=http://localhost:3200 npm run smoke` | ✓ 주요 경로 200 + DEMO에서 LIVE API 404 |
 | 테스트 유효성 확인 | 수정 2곳을 일부러 되돌려 실행 | ✓ 되돌린 견적 역할 초기화 → E2E 실패(단가 1350 노출 검출), 되돌린 사이드바 막대 → lint 실패 + Q15 E2E 실패 확인 후 원복 |
 
 ### NOT RUN (실행하지 않음)

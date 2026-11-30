@@ -6,7 +6,7 @@
 
 | 구분 | 상태 |
 |---|---|
-| 시연(DEMO) | 두 기업 유형 전 흐름 + 기본/간편 보기 + AI 버튼 8개 동작, E2E 32/32 |
+| 시연(DEMO) | 두 기업 유형 전 흐름 + 기본/간편 보기 + AI 버튼 8개 동작, E2E 35/35 |
 | 운영(LIVE) 기반 | 스키마·무결성 트리거·RLS·서버 API(서버 AI·견적 분석 포함)·인증·백업/복원 — **로컬 격리 Postgres**에서 DB 14/14, LIVE E2E 3/3 |
 | 실계정(Supabase/Vercel) | **NOT RUN** — 계정·승인 대기 |
 | 품질 점수(검증 항목만, 자체 평가) | Production Readiness 81 · Product 89 · Strategy 85 (QA_REPORT) — v5.1 지향 95 미달 |
