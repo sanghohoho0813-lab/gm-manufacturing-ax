@@ -80,7 +80,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                   <div className="mt-1 text-[1.3rem] font-bold">{busiest ? `${busiest.name} ${Math.round(busiest.utilizationBp / 100)}%` : '—'}</div>
                   <div className="text-[0.84rem] text-ink-2">{busiest && busiest.utilizationBp >= 8000 ? '병목 — 이 공정이 납기를 결정합니다' : '여유 있음'}</div>
                 </div>
-                <button onClick={() => { setTab('workorders'); setOpenReq((n) => n + 1); router.replace(href('planning?tab=workorders')); }} className="hover-lift press rounded-2xl border border-line bg-raised p-5 text-left">
+                <button onClick={() => { setTab('workorders'); setOpenReq((n) => n + 1); router.replace(href('planning?tab=workorders'), { scroll: false }); }} className="hover-lift press rounded-2xl border border-line bg-raised p-5 text-left">
                   <div className="text-[0.9rem] text-ink-2">진행 중 작업지시</div>
                   <div className="num mt-1 text-[1.3rem] font-bold">{active.length}건</div>
                   <div className="text-[0.84rem] text-primary">작업지시 목록 열기</div>
@@ -90,7 +90,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
           );
         })()}
       >
-      <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`planning?tab=${v}`)); }} tabs={[{ value: 'plan', label: '생산계획' }, { value: 'workorders', label: '작업지시 목록', count: wos.filter((w) => w.status !== 'completed').length }]} />
+      <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`planning?tab=${v}`), { scroll: false }); }} tabs={[{ value: 'plan', label: '생산계획' }, { value: 'workorders', label: '작업지시 목록', count: wos.filter((w) => w.status !== 'completed').length }]} />
       {tab === 'plan' ? (
         <>
           <div className="mb-6 grid gap-5 xl:grid-cols-3">

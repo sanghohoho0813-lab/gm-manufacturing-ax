@@ -61,7 +61,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
           const toReceive = orders.filter((o) => o.status === 'shipped');
           const running = orders.filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status));
           const activeReq = requests.filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
-          const go = (t: TabKey) => { setTab(t); setOpenReq((n) => n + 1); router.replace(href(`my?tab=${t}`)); };
+          const go = (t: TabKey) => { setTab(t); setOpenReq((n) => n + 1); router.replace(href(`my?tab=${t}`), { scroll: false }); };
           return (
             <div className="mt-4 space-y-3">
               {decide.length > 0 && (
@@ -96,7 +96,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
         })()}
       >
       <div className="mt-4">
-        <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`my?tab=${v}`)); }} tabs={[{ value: 'requests', label: '요청', count: requests.length }, { value: 'quotes', label: '견적', count: quotes.filter((q) => q.status === 'sent').length }, { value: 'orders', label: '주문·배송', count: orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length }, { value: 'samples', label: '샘플', count: samples.length }]} />
+        <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`my?tab=${v}`), { scroll: false }); }} tabs={[{ value: 'requests', label: '요청', count: requests.length }, { value: 'quotes', label: '견적', count: quotes.filter((q) => q.status === 'sent').length }, { value: 'orders', label: '주문·배송', count: orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length }, { value: 'samples', label: '샘플', count: samples.length }]} />
       </div>
       {tab === 'requests' && (
         <ul className="space-y-2" data-testid="my-requests">
