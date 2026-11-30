@@ -19,6 +19,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    // v5.2: a REAL mobile context (touch, mobile UA, DPR, isMobile) — kept separate from the desktop 390px iframe tests.
+    // Actual Android/iOS hardware and in-app browsers are NOT this; they are recorded as NOT RUN unless checked by hand.
+    { name: 'mobile', testDir: './tests/e2e-mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
     command: `npx next start -p ${PORT}`,

@@ -30,6 +30,11 @@
   --info: 47 111 214;
   /* AI spots: one fixed violet→indigo signature across all themes (user request: AI must stand out) */
   --ai: 124 58 237;
+  /* v5.2 view-density colours (theme independent, calm): 기본 = blue, 간편 = mint/teal */
+  --view-std-bg: 234 241 255;
+  --view-std-fg: 49 91 157;
+  --view-simple-bg: 229 245 239;
+  --view-simple-fg: 23 101 79;
   --font-sans: 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --ai-2: 79 70 229;
   --g-ops: 91 141 239;

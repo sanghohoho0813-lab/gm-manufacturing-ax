@@ -36,22 +36,27 @@ test('demo data of the two company types is isolated (reset one, the other keeps
 test('device view: PC+Mobile renders the same route in a real 390px frame and syncs routes', async ({ page }) => {
   await freshStart(page);
   await page.goto('/sme/ax');
-  await page.getByTestId('device-switch').getByRole('tab', { name: /PC\+Mobile/ }).click();
+  await page.getByTestId('device-switch-dual').click();
   await expect(page.getByTestId('dual-view')).toBeVisible();
   const frame = page.frameLocator('[data-testid="device-frame"]');
   await expect(frame.getByRole('heading', { name: '대표 운영 대시보드' })).toBeVisible();
-  // frame width is a real 390px viewport and the device switch is NOT rendered inside (no recursion)
+  // frame width is a real 390px viewport; inside it there is no preview stage, no host bar and no nested frame
+  // (v5.2: its settings may REQUEST a change from the host — tested in v52-device.spec.ts)
   const inner = await page.locator('[data-testid="device-frame"]').evaluate((el: HTMLIFrameElement) => el.contentWindow!.innerWidth);
   expect(inner).toBe(390);
-  await expect(frame.getByTestId('device-switch')).toHaveCount(0);
+  await expect(frame.getByTestId('device-switch')).toBeHidden();
+  await expect(frame.getByTestId('device-host-bar')).toHaveCount(0);
+  await expect(frame.locator('iframe')).toHaveCount(0);
   // PC navigation → frame follows
   await page.getByTestId('nav-inventory').click();
   await expect(frame.getByRole('heading', { name: '원재료·재고' })).toBeVisible();
   // mobile mode keeps working and persists after reload
-  await page.getByTestId('device-switch').getByRole('tab', { name: /^Mobile$/ }).click();
+  // the host bar keeps every option in every preview (v5.2 DeviceControlHost)
+  await page.getByTestId('host-device-switch-mobile').click();
   await page.reload();
   await expect(page.getByTestId('mobile-stage')).toBeVisible();
-  await page.getByTestId('device-switch').getByRole('tab', { name: /^PC$/ }).click();
+  await expect(page.getByTestId('device-exit')).toBeVisible();
+  await page.getByTestId('host-device-switch-pc').click();
   await expect(page.getByTestId('dual-view')).toHaveCount(0);
 });
 

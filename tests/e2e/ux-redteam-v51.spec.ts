@@ -100,7 +100,7 @@ test('P2 (re-review): the header clock is fully visible at 1024–1700px', async
     const ctx = await browser.newContext({ viewport: { width, height: 800 } });
     const page = await ctx.newPage();
     await page.goto('/sme/ax');
-    const clock = page.locator('header [aria-label="현재 날짜와 시각"]');
+    const clock = page.locator('[data-testid="ax-header"] [data-testid="header-clock"]');
     await expect(clock).toContainText(/\d{2}:\d{2}/);
     const ok = await clock.evaluate((el) => {
       const r = el.getBoundingClientRect();

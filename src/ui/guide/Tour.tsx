@@ -30,6 +30,7 @@ export function TourOverlay() {
   const inFrame = useInFrame();
   const [step, setStep] = useState<number | null>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
+  const [inMenu, setInMenu] = useState(false);
   useEffect(() => {
     const on = () => setStep(0);
     window.addEventListener('gmx:tour-start', on);
@@ -39,10 +40,15 @@ export function TourOverlay() {
     if (step === null) return;
     const find = () => {
       // the same target can exist in the simple summary and the (hidden) full view — use the visible one
-      const el = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${STEPS[step].target}"]`)).find((x) => x.offsetParent !== null) ?? null;
-      if (el && el.offsetParent !== null) {
-        el.scrollIntoView({ block: 'nearest' });
-        setRect(el.getBoundingClientRect());
+      const visible = (x: HTMLElement) => x.offsetParent !== null || getComputedStyle(x).position === 'fixed';
+      const el = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${STEPS[step].target}"]`)).find(visible) ?? null;
+      // on a phone the sidebar, role switch and portal link live in the full menu: point at the menu button
+      const fallback = el ? null : Array.from(document.querySelectorAll<HTMLElement>('[data-tour-fallback]')).find(visible) ?? null;
+      const target = el ?? fallback;
+      setInMenu(!el && !!fallback);
+      if (target) {
+        target.scrollIntoView({ block: 'nearest' });
+        setRect(target.getBoundingClientRect());
       } else setRect(null);
     };
     find();
@@ -83,7 +89,8 @@ export function TourOverlay() {
         <div className="text-[0.72rem] font-bold text-primary">가이드 {step + 1}/{STEPS.length}</div>
         <div className="mt-1 text-[0.98rem] font-bold text-ink">{s.title}</div>
         <p className="mt-1 text-[0.84rem] leading-relaxed text-ink-2">{s.body}</p>
-        {!rect && <p className="mt-1 text-[0.74rem] text-muted">지금 화면에는 이 위치가 보이지 않습니다(작은 화면에서는 메뉴 안에 있을 수 있습니다).</p>}
+        {inMenu && <p className="mt-1 text-[0.74rem] text-muted" data-testid="tour-in-menu">이 화면 크기에서는 ☰ 전체 메뉴 안에 있습니다.</p>}
+        {!rect && <p className="mt-1 text-[0.74rem] text-muted">지금 화면에는 이 위치가 보이지 않습니다.</p>}
         <div className="mt-3 flex justify-between gap-2">
           <Button size="sm" variant="ghost" onClick={() => setStep(null)} data-testid="tour-skip">건너뛰기</Button>
           <div className="flex gap-2">

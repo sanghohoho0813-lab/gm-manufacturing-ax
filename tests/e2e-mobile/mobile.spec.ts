@@ -1,0 +1,299 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { freshStart, noHorizontalOverflow, watchErrors } from '../e2e/helpers';
+
+/**
+ * v5.2 Q18–Q23 in a REAL mobile context (Pixel 7 descriptor: isMobile, hasTouch, mobile UA, DPR).
+ * This is not the desktop 390px iframe preview (that is tested in tests/e2e). Real Android/iOS
+ * hardware and in-app browsers are NOT covered here (QA_REPORT: NOT RUN).
+ */
+
+const CLOCK = /^\d{4}\.\d{2}\.\d{2} \([일월화수목금토]\)\s*\d{2}:\d{2}:\d{2}$/;
+
+async function asRole(page: Page, slug: 'sme' | 'gm', surface: 'ax' | 'portal', memberId: string) {
+  await page.evaluate(([s, f, m]) => localStorage.setItem(`gmx:session:v1:${s}:${f}`, m), [slug, surface, memberId] as const);
+}
+
+async function clockText(page: Page, scope: string): Promise<string> {
+  return (await page.locator(`${scope} [data-testid="header-clock"]`).innerText()).replace(/\s+/g, ' ').trim();
+}
+
+/** Menu items of the PC sidebar for a role (desktop context), in order. */
+async function desktopMenu(browser: Browser, slug: 'sme' | 'gm', memberId: string): Promise<string[]> {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p = await ctx.newPage();
+  await freshStart(p);
+  await asRole(p, slug, 'ax', memberId);
+  await p.goto(`/${slug}/ax`);
+  await expect(p.locator('nav[aria-label="주요 메뉴"] [data-nav-item]').first()).toBeVisible();
+  const items = await p.locator('nav[aria-label="주요 메뉴"] [data-nav-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav-item')!));
+  await ctx.close();
+  return items;
+}
+
+test('Q20: AX and portal headers show date, weekday and HH:mm:ss at 360/390/430px, ticking, never cut, real data mode', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  for (const width of [360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [url, scope] of [['/sme/ax', '[data-testid="ax-mobile-header"]'], ['/gm/portal', '[data-testid="portal-header"]']] as const) {
+      await page.goto(url);
+      const clock = page.locator(`${scope} [data-testid="header-clock"]`);
+      await expect(clock).toBeVisible();
+      await expect.poll(() => clockText(page, scope)).toMatch(CLOCK);
+      const first = await clockText(page, scope);
+      await expect.poll(() => clockText(page, scope), { timeout: 3000 }).not.toBe(first);
+      // fully inside the viewport and not truncated
+      const ok = await clock.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth && el.scrollWidth <= Math.ceil(r.width) + 1; });
+      expect(ok, `${url} ${width}px clock clipped`).toBe(true);
+      // the header is sticky: still visible after scrolling
+      await page.mouse.wheel(0, 1500);
+      await expect(clock).toBeInViewport();
+      await expect(page.locator(`${scope} [data-testid="data-mode"]`).first()).toContainText('DEMO');
+      await noHorizontalOverflow(page);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('Q21: hamburger and bottom "전체" open the SAME left drawer; same order/permissions as the PC sidebar; current item; close by X/Esc/back', async ({ page, browser }) => {
+  for (const [slug, memberId] of [['sme', 'sme_u_owner'], ['sme', 'sme_u_prod'], ['gm', 'gm_u_res'], ['gm', 'gm_u_qc']] as const) {
+    const pc = await desktopMenu(browser, slug, memberId);
+    await freshStart(page);
+    await asRole(page, slug, 'ax', memberId);
+    await page.goto(`/${slug}/ax/planning`);
+    for (const opener of ['mobile-menu', 'mobile-more']) {
+      await page.getByTestId(opener).click();
+      const panel = page.locator('[data-testid="mobile-drawer"] [data-side="left"]');
+      await expect(panel).toBeVisible();
+      const box = (await panel.boundingBox())!;
+      const vp = page.viewportSize()!;
+      expect(box.x, 'drawer starts at the left edge').toBeLessThanOrEqual(1);
+      expect(box.y, 'drawer is full height, not a bottom sheet').toBeLessThanOrEqual(1);
+      expect(box.height).toBeGreaterThan(vp.height * 0.9);
+      expect(box.width).toBeLessThanOrEqual(Math.min(vp.width * 0.88, 340) + 1);
+      const mobile = await page.locator('[data-testid="mobile-drawer"] [data-nav-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav-item')!));
+      expect(mobile, `${memberId} menu order/permissions`).toEqual(pc);
+      await expect(page.locator('[data-testid="mobile-drawer"] [aria-current="page"]')).toHaveAttribute('data-nav-item', 'planning');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('mobile-drawer')).toHaveCount(0);
+    }
+  }
+  // back button closes the menu and stays on the page; focus returns to the opener; last item reachable
+  await freshStart(page);
+  await page.goto('/sme/ax/planning');
+  await page.getByTestId('mobile-menu').click();
+  await expect(page.getByTestId('mobile-drawer')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('mobile-drawer')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sme\/ax\/planning$/);
+  await expect(page.getByTestId('mobile-menu')).toBeFocused();
+  await page.getByTestId('mobile-more').click();
+  const last = page.locator('[data-testid="mobile-drawer"] [data-nav-item]').last();
+  await last.scrollIntoViewIfNeeded();
+  await last.click();
+  await expect(page.getByTestId('mobile-drawer')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sme\/ax\/settings$/);
+  // one back press returns to the previous page (no leftover menu history entry)
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sme\/ax\/planning$/);
+});
+
+test('Q21: the portal menu is also a left drawer from both entries and holds every PC portal entry', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/portal/products');
+  for (const opener of ['portal-menu', 'portal-more']) {
+    await page.getByTestId(opener).click();
+    const panel = page.locator('[data-testid="portal-drawer"] [data-side="left"]');
+    await expect(panel).toBeVisible();
+    expect((await panel.boundingBox())!.x).toBeLessThanOrEqual(1);
+    for (const id of ['pdrawer-home', 'pdrawer-products', 'pdrawer-finder', 'pdrawer-documents', 'pdrawer-my', 'pdrawer-future', 'drawer-settings', 'drawer-customer-switch', 'drawer-to-ax', 'drawer-portal-to-select']) {
+      await expect(page.getByTestId(id), id).toBeVisible();
+    }
+    await expect(page.getByTestId('pdrawer-products')).toHaveAttribute('aria-current', 'page');
+    await page.getByTestId('nav-drawer-close').click();
+    await expect(page.getByTestId('portal-drawer')).toHaveCount(0);
+  }
+});
+
+test('Q19: on a phone every device view is selectable and the way back never disappears (incl. reload, frame request, rotation)', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax/inventory');
+  // 1 tap to settings, 1 tap to a view
+  await page.getByTestId('mobile-settings').click();
+  await page.getByTestId('ss-device-switch-pc').click();
+  await expect(page.getByTestId('pc-stage')).toBeVisible();
+  const pcFrame = page.frameLocator('[data-testid="device-frame-pc"]');
+  await expect(pcFrame.getByRole('heading', { name: '원재료·재고' })).toBeVisible(); // same route
+  expect(await page.locator('[data-testid="device-frame-pc"]').evaluate((el: HTMLIFrameElement) => el.contentWindow!.innerWidth)).toBe(1280);
+  await expect(page.getByTestId('device-exit')).toBeVisible();
+  await noHorizontalOverflow(page);
+  // reload keeps the mode AND the controls
+  await page.reload();
+  await expect(page.getByTestId('pc-stage')).toBeVisible();
+  await expect(page.getByTestId('host-device-switch')).toBeVisible();
+  // PC → PC+모바일 (compare, says it is tabs) → 모바일 (= actual) → PC → exit
+  await page.getByTestId('host-device-switch-dual').click();
+  await expect(page.getByTestId('compare-stage')).toBeVisible();
+  await expect(page.getByTestId('device-host-label')).toContainText('탭');
+  await page.getByTestId('compare-tab-mobile').click();
+  await expect(page.frameLocator('[data-testid="device-frame"]').getByRole('heading', { name: '원재료·재고' })).toBeVisible();
+  await page.getByTestId('host-device-switch-mobile').click();
+  await expect(page.getByTestId('ax-mobile-header')).toBeVisible();
+  await page.getByTestId('mobile-settings').click();
+  await page.getByTestId('ss-device-switch-pc').click();
+  await expect(page.getByTestId('pc-stage')).toBeVisible();
+  // a choice made INSIDE the preview goes to the host (no nested preview): the frame's own settings
+  await pcFrame.getByTestId('open-settings').click();
+  await pcFrame.getByTestId('ss-device-switch-mobile').click();
+  await expect(page.getByTestId('pc-stage')).toHaveCount(0);
+  await expect(page.getByTestId('ax-mobile-header')).toBeVisible();
+  // rotation (landscape phone, still < 1024px) keeps the controls
+  await page.getByTestId('mobile-settings').click();
+  await page.getByTestId('ss-device-switch-dual').click();
+  await page.setViewportSize({ width: 915, height: 412 });
+  await expect(page.getByTestId('compare-stage')).toBeVisible();
+  await expect(page.getByTestId('device-exit')).toBeVisible();
+  await page.getByTestId('device-exit').click();
+  await expect(page.getByTestId('compare-stage')).toHaveCount(0);
+  await page.setViewportSize({ width: 412, height: 915 });
+  // a stale or broken stored value never traps the user
+  await page.evaluate(() => localStorage.setItem('gmx:prefs:v1', JSON.stringify({ deviceView: 'bogus' })));
+  await page.reload();
+  await expect(page.getByTestId('ax-mobile-header')).toBeVisible();
+  // a preview URL opened directly (?frame=mobile) is a normal page with its menu and settings
+  await page.goto('/sme/ax?frame=mobile');
+  await expect(page.getByTestId('mobile-settings')).toBeVisible();
+  await expect(page.getByTestId('mobile-menu')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Q19: portal on a phone — device views and the way back work the same', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/portal/products');
+  await page.getByTestId('portal-settings').click();
+  await page.getByTestId('ss-device-switch-pc').click();
+  await expect(page.getByTestId('pc-stage')).toBeVisible();
+  await expect(page.frameLocator('[data-testid="device-frame-pc"]').getByTestId('portal-header')).toBeVisible();
+  await page.getByTestId('device-exit').click();
+  await expect(page.getByTestId('portal-header')).toBeVisible();
+});
+
+test('Q22: the same screen settings on phone and PC (AX + portal); view colours, icons and aria are distinct', async ({ page, browser }) => {
+  const optionIds = async (p: Page) => p.locator('[data-testid="screen-settings"] [data-testid]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!).filter((id) => /^ss-/.test(id)).sort());
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.getByTestId('mobile-settings').click();
+  const mobileAx = await optionIds(page);
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const dp = await desk.newPage();
+  await freshStart(dp);
+  await dp.goto('/sme/ax');
+  await dp.getByTestId('open-settings').click();
+  expect(mobileAx).toEqual(await optionIds(dp));
+  for (const id of ['ss-view-toggle-standard', 'ss-view-toggle-simple', 'ss-device-switch-auto', 'ss-device-switch-pc', 'ss-device-switch-mobile', 'ss-device-switch-dual', 'ss-theme-t1', 'ss-theme-t7', 'ss-font-scale', 'ss-motion', 'ss-tour']) expect(mobileAx, id).toContain(id);
+  // portal: same option set as AX except the AX-only help entry
+  await page.goto('/sme/portal');
+  await page.getByTestId('portal-settings').click();
+  const mobilePortal = await optionIds(page);
+  expect(mobilePortal).toEqual(mobileAx.filter((x) => x !== 'ss-tour'));
+  await dp.goto('/sme/portal');
+  await dp.getByTestId('portal-settings').click();
+  expect(await optionIds(dp)).toEqual(mobilePortal);
+  await desk.close();
+  // settings really apply on the phone
+  await page.getByTestId('ss-theme-t4').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 't4');
+  await page.getByTestId('ss-font-scale').getByRole('tab', { name: '크게' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-font', 'lg');
+  // 기본 = soft blue, 간편 = soft mint; selected = background + ring + check + aria-checked (not colour alone)
+  const std = page.getByTestId('ss-view-toggle-standard');
+  const simple = page.getByTestId('ss-view-toggle-simple');
+  await expect(std).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => std.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(234, 241, 255)');
+  await simple.click();
+  await expect(simple).toHaveAttribute('aria-checked', 'true');
+  await expect(std).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => simple.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(229, 245, 239)');
+  expect(await simple.locator('svg').count()).toBeGreaterThanOrEqual(2); // mode icon + check
+  await expect(page.locator('html')).toHaveAttribute('data-view', 'simple');
+});
+
+test('Q18: business on a real phone — customer requests a quote, staff (switched in the full menu) sees it and a worker records a step', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/portal');
+  await page.getByTestId('portal-more').click();
+  await page.getByTestId('pdrawer-cta').or(page.getByTestId('pdrawer-request-quote')).first().click();
+  await expect(page).toHaveURL(/\/sme\/portal\/request\/quote/);
+  await page.getByTestId('req-product-0').selectOption('sme_pr110');
+  await page.getByTestId('req-qty-0').fill('500');
+  await page.getByTestId('req-message').fill('모바일 견적 요청');
+  await page.getByTestId('req-submit').click();
+  await expect(page.getByTestId('request-done')).toBeVisible();
+  const code = (await page.getByTestId('request-done').locator('b').textContent())!.trim();
+  // to the AX from the full menu, switch role there, open the inbox from the bottom bar
+  await page.getByTestId('portal-more').click();
+  await page.getByTestId('drawer-to-ax').click();
+  await page.waitForURL(/\/sme\/ax/);
+  await page.getByTestId('mobile-more').click();
+  await page.locator('[data-testid="mobile-drawer"] [data-testid="role-switch"]').selectOption('sme_u_sales');
+  await page.keyboard.press('Escape');
+  await page.locator('nav[aria-label="하단 메뉴"]').getByText('요청·주문').click();
+  await expect(page).toHaveURL(/\/sme\/ax\/requests/);
+  // the PC table is in the DOM but hidden on a phone: act on the visible card
+  await page.getByTestId('requests-table').getByText(code).locator('visible=true').first().click();
+  await expect(page.getByTestId('req-receive')).toBeVisible();
+  // worker: open an in-progress work order and record a step
+  await page.getByTestId('mobile-more').click();
+  await page.locator('[data-testid="mobile-drawer"] [data-testid="role-switch"]').selectOption('sme_u_prod');
+  await page.keyboard.press('Escape');
+  const wo = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!); return Object.values(d.workOrders as Record<string, { id: string; status: string }>).find((w) => w.status === 'in_progress')!.id; });
+  await page.goto(`/sme/ax/work-orders/${wo}`);
+  await expect(page.getByTestId('step-form')).toBeVisible();
+  await page.getByTestId('step-submit').click();
+  await expect(page.getByText(/실적을 저장했습니다/).first()).toBeVisible();
+  // the PC table's column sort exists on the phone as a select
+  await page.goto('/sme/ax/planning?tab=workorders');
+  await expect(page.getByTestId('wo-table-mobile-sort')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Q18: PC-only entry points are reachable on a phone (tour, AI, portal link, company switch, role, theme, demo customer, future)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await expect(page.getByTestId('start-tour')).toBeVisible();
+  await expect(page.getByTestId('ai-dashboard')).toBeVisible();
+  await page.getByTestId('mobile-menu').click();
+  for (const id of ['role-switch', 'drawer-to-portal', 'drawer-to-select', 'drawer-settings', 'drawer-location']) await expect(page.locator(`[data-testid="mobile-drawer"] [data-testid="${id}"]`), id).toBeVisible();
+  await page.keyboard.press('Escape');
+  // the tour points at the menu button for items that live in the full menu on a phone
+  await page.getByTestId('start-tour').click();
+  await expect(page.getByTestId('tour-in-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // breadcrumb shows the group on a phone
+  await page.goto('/sme/ax/planning');
+  await expect(page.getByTestId('breadcrumb')).toContainText('운영');
+  await page.goto('/sme/portal');
+  await page.getByTestId('portal-more').click();
+  await page.getByTestId('pdrawer-future').click();
+  await expect(page.getByTestId('future-sheet')).toBeVisible();
+});
+
+test('Q23: 360/390/430/768px with large text and the simple view — no page overflow, header and bottom bar usable', async ({ page }) => {
+  await freshStart(page);
+  await page.evaluate(() => localStorage.setItem('gmx:prefs:v1', JSON.stringify({ font: 'lg', view: 'simple', theme: 't6' })));
+  const routes = ['/sme/ax', '/sme/ax/requests', '/sme/ax/planning', '/sme/ax/inventory', '/sme/ax/quality', '/gm/ax/rnd', '/gm/ax/formulation', '/sme/portal', '/sme/portal/products', '/sme/portal/my', '/gm/portal/finder'];
+  for (const width of [360, 390, 430, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const r of routes) {
+      await page.goto(r);
+      await expect(page.locator('main')).toBeVisible();
+      await noHorizontalOverflow(page);
+      // touch targets of the menu entries are at least 44px
+      const opener = r.includes('/ax') ? page.getByTestId('mobile-menu') : page.getByTestId('portal-menu');
+      const b = (await opener.boundingBox())!;
+      expect(b.height, `${r} menu button height`).toBeGreaterThanOrEqual(44);
+    }
+  }
+});

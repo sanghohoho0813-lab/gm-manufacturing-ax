@@ -1,10 +1,12 @@
 'use client';
 
-import { Breadcrumb, ViewToggle } from './ViewMode';
+import { Breadcrumb, CurrentLocationText, ViewToggle } from './ViewMode';
+import { HeaderClock } from './HeaderClock';
+import { ScreenSettingsButton, ScreenSettingsHost, ViewStatus, openScreenSettings } from './ScreenSettings';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { ArrowLeftRight, LayoutGrid, Menu, MoreHorizontal, Store, UserRound } from 'lucide-react';
+import { ArrowLeftRight, LayoutGrid, Menu, Store, UserRound } from 'lucide-react';
 import { useTenant } from '../data/TenantProvider';
 import type { MenuItem, ModuleKey } from '@/config/tenants';
 import type { Capability } from '@/domain/permissions';
@@ -12,8 +14,8 @@ import { ROLE_LABEL } from '@/domain/permissions';
 import { cx, DemoBadge } from '../components/ui';
 import { GROUP_STYLE, Icon } from './icons';
 import { DeviceStage, DeviceSwitch, useDualMode } from './device';
-import { formatClock, useClock, useInFrame } from './hooks';
-import { Drawer } from '../components/overlay';
+import { useInFrame } from './hooks';
+import { NavigationDrawer } from '../components/overlay';
 import { CourseRunner } from '../guide/CourseRunner';
 import { TourOverlay } from '../guide/Tour';
 
@@ -70,10 +72,59 @@ function Wordmark({ compact }: { compact?: boolean }) {
   );
 }
 
-function Sidebar({ compact }: { compact: boolean }) {
-  const { base, mode } = useTenant();
+/**
+ * ONE menu definition for the PC sidebar and the mobile left drawer (v5.2 §1.2/§4): same groups,
+ * same order, same role filter (useVisibleMenu), same icons, same current-location marking.
+ */
+function NavGroups({ compact = false, tone, onNavigate }: { compact?: boolean; tone: 'shell' | 'drawer'; onNavigate?: (href: string) => void }) {
+  const { base } = useTenant();
   const pathname = usePathname();
   const groups = useVisibleMenu();
+  const shell = tone === 'shell';
+  return (
+    <>
+      {groups.map((g) => (
+        <div key={g.key} className="mb-4" data-nav-group={g.key}>
+          {!compact && <div className={cx('mb-1.5 px-3 text-[0.74rem] font-bold uppercase tracking-wider', shell ? 'nav-label' : 'text-muted')}>{g.label}</div>}
+          <ul className="flex flex-col gap-0.5">
+            {g.items.map((it) => {
+              const active = isActive(pathname, base, it);
+              const st = GROUP_STYLE[g.key];
+              const to = `${base}/ax${it.path ? `/${it.path}` : ''}`;
+              return (
+                <li key={it.key}>
+                  <Link
+                    href={to}
+                    onClick={onNavigate ? (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onNavigate(to); } : undefined}
+                    aria-current={active ? 'page' : undefined}
+                    data-testid={shell ? `nav-${it.key}` : `drawer-nav-${it.key}`}
+                    data-nav-item={it.key}
+                    className={cx(
+                      'press group relative flex items-center rounded-xl transition-colors',
+                      compact ? 'flex-col gap-1 px-1 py-2 text-center text-[0.66rem] font-medium' : 'min-h-[44px] gap-3 px-3 py-2.5 text-[0.95rem]',
+                      shell
+                        ? active ? 'bg-on-shell/10 font-bold text-on-shell' : 'font-medium text-on-shell-muted hover:bg-on-shell/5 hover:text-on-shell'
+                        : active ? 'bg-soft font-bold text-ink ring-1 ring-line' : 'font-medium text-ink-2 hover:bg-soft/60',
+                    )}
+                  >
+                    <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', st.tile)}>
+                      <Icon name={it.icon} className={cx('h-[18px] w-[18px]', st.icon)} />
+                    </span>
+                    <span className={cx(compact ? 'leading-tight' : 'truncate')}>{it.label}</span>
+                    {active && !compact && <span className="ml-auto text-[0.7rem] font-bold opacity-80">현재</span>}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Sidebar({ compact }: { compact: boolean }) {
+  const { base, mode } = useTenant();
   return (
     <nav aria-label="주요 메뉴" className={cx('sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r bg-shell lg:flex', compact ? 'w-[92px]' : 'w-[280px]')} style={{ borderColor: 'rgb(var(--shell-border))' }} data-tour="sidebar">
       <div className={cx('px-5 pb-4 pt-5', compact && 'px-2')}>
@@ -88,36 +139,7 @@ function Sidebar({ compact }: { compact: boolean }) {
         )}
       </div>
       <div className="scrollbar-thin flex-1 overflow-y-auto px-3 pb-4">
-        {groups.map((g) => (
-          <div key={g.key} className="mb-4">
-            {!compact && <div className="nav-label mb-1.5 px-3 text-[0.74rem] font-bold uppercase tracking-wider">{g.label}</div>}
-            <ul className="flex flex-col gap-0.5">
-              {g.items.map((it) => {
-                const active = isActive(pathname, base, it);
-                const st = GROUP_STYLE[g.key];
-                return (
-                  <li key={it.key}>
-                    <Link
-                      href={`${base}/ax${it.path ? `/${it.path}` : ''}`}
-                      aria-current={active ? 'page' : undefined}
-                      data-testid={`nav-${it.key}`}
-                      className={cx(
-                        'press group relative flex items-center rounded-xl font-medium transition-colors',
-                        compact ? 'flex-col gap-1 px-1 py-2 text-center text-[0.66rem]' : 'gap-3 px-3 py-2.5 text-[0.95rem]',
-                        active ? 'bg-on-shell/10 text-on-shell' : 'text-on-shell-muted hover:bg-on-shell/5 hover:text-on-shell',
-                      )}
-                    >
-                      <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', st.tile)}>
-                        <Icon name={it.icon} className={cx('h-[18px] w-[18px]', st.icon)} />
-                      </span>
-                      <span className={cx(compact ? 'leading-tight' : 'truncate')}>{it.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+        <NavGroups compact={compact} tone="shell" />
         {/* fade hint: more menu items below when the window is short */}
         <div className="pointer-events-none sticky -bottom-4 -mx-3 h-8 bg-gradient-to-t from-shell to-transparent" aria-hidden />
       </div>
@@ -131,22 +153,13 @@ function Sidebar({ compact }: { compact: boolean }) {
   );
 }
 
-export function DemoClock({ compact }: { compact?: boolean }) {
-  const d = useClock();
-  if (!d) return <span className="num inline-block w-[170px] text-[0.82rem] text-muted" aria-hidden>&nbsp;</span>;
-  const c = formatClock(d);
-  return (
-    <span className="num shrink-0 whitespace-nowrap text-[0.82rem] text-ink-2" aria-label="현재 날짜와 시각">
-      {compact ? (
-        <>
-          <span className="font-medium">{c.short}</span> <span className="text-muted">{c.time}</span>
-        </>
-      ) : (
-        <>
-          <span className="font-medium"><span className="hidden min-[1700px]:inline">{c.date}</span><span className="hidden xl:inline min-[1700px]:hidden">{c.short}</span></span> <span className="text-muted">{c.time}</span>
-        </>
-      )}
-    </span>
+/** The REAL data mode of this screen (derived from the app mode — never a hard-coded "DEMO"). */
+export function DataModeBadge({ tone = 'default' }: { tone?: 'default' | 'shell' }) {
+  const { mode } = useTenant();
+  return mode === 'DEMO' ? (
+    <span className={cx('inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[0.68rem] font-bold', tone === 'shell' ? 'bg-on-shell/15 text-on-shell' : 'bg-warning/10 text-warning ring-1 ring-warning/25')} data-testid="data-mode">DEMO<span className="hidden min-[400px]:inline">&nbsp;· 가상 데이터</span></span>
+  ) : (
+    <span className={cx('inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[0.68rem] font-bold', tone === 'shell' ? 'bg-on-shell/15 text-on-shell' : 'bg-success/10 text-success ring-1 ring-success/25')} data-testid="data-mode">실제 운영</span>
   );
 }
 
@@ -155,7 +168,7 @@ export function Freshness() {
   const t = new Date(ds.meta.lastUpdatedAt);
   const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(t);
   return (
-    <span className="hidden items-center gap-1.5 whitespace-nowrap text-[0.74rem] text-muted 2xl:inline-flex" data-testid="freshness">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.72rem] font-medium tracking-normal text-muted" data-testid="freshness">
       {mode === 'DEMO' ? <DemoBadge /> : <span className="rounded-md bg-success/10 px-1.5 py-0.5 text-[0.68rem] font-bold text-success">LIVE</span>}
       마지막 업데이트 <span className="num">{time}</span>
     </span>
@@ -197,18 +210,22 @@ function HeaderLinks({ compact }: { compact?: boolean }) {
 }
 
 function DesktopHeader({ compact }: { compact: boolean }) {
+  // one clock element; when the header is narrow (below 1280px, or the PC half of PC+모바일) the clock and
+  // data mode move to a second line instead of being shortened or cut (v5.2 §3)
+  const two = compact ? 'w-full order-2 border-t border-line/70 py-1' : 'w-full order-2 border-t border-line/70 py-1 xl:order-1 xl:w-auto xl:border-0 xl:py-0';
   return (
-    <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex">
-      <div className="flex min-w-0 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap">
-        <DemoClock compact={compact} />
-        {/* the freshness line yields first when the header gets crowded — the clock is never clipped */}
-        {!compact && <span className="hidden min-w-0 truncate min-[1700px]:inline"><Freshness /></span>}
+    <header className="sticky top-0 z-30 hidden flex-wrap items-center justify-between gap-x-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex" data-testid="ax-header">
+      <div className={cx('flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap', two)} data-testid="ax-header-status">
+        <HeaderClock />
+        <DataModeBadge />
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className={cx('order-1 ml-auto flex h-14 shrink-0 items-center gap-2', !compact && 'xl:order-2 xl:h-16')}>
         <ViewToggle compact={compact} header />
         <RoleSwitch />
-        <HeaderLinks compact={compact} />
-        <DeviceSwitch />
+        <HeaderLinks compact />
+        {/* device controls: the segmented switch when there is room, otherwise the settings gear holds them */}
+        {!compact && <span className="hidden min-[1440px]:inline-flex"><DeviceSwitch /></span>}
+        <ScreenSettingsButton />
       </div>
     </header>
   );
@@ -217,15 +234,20 @@ function DesktopHeader({ compact }: { compact: boolean }) {
 function MobileHeader({ onMenu }: { onMenu: () => void }) {
   const { profile } = useTenant();
   return (
-    <header className="safe-top sticky top-0 z-30 flex h-14 items-center justify-between gap-2 bg-shell px-3 lg:hidden">
-      <button onClick={onMenu} className="press rounded-lg p-2 text-on-shell" aria-label="전체 메뉴 열기" data-testid="mobile-menu">
-        <Menu className="h-6 w-6" />
-      </button>
-      <div className="min-w-0 flex-1 text-center leading-tight">
-        <div className="truncate text-[0.88rem] font-bold text-on-shell">{profile.shortName}</div>
-        <div className="text-[0.68rem] font-bold text-wordmark">{profile.axName} · DEMO</div>
+    <header className="safe-top sticky top-0 z-30 bg-shell lg:hidden" data-testid="ax-mobile-header">
+      <div className="flex h-12 items-center justify-between gap-2 px-2">
+        <button onClick={onMenu} className="press flex h-11 w-11 items-center justify-center rounded-lg text-on-shell" aria-label="전체 메뉴 열기" data-testid="mobile-menu" data-tour-fallback>
+          <Menu className="h-6 w-6" />
+        </button>
+        <div className="min-w-0 flex-1 text-center leading-tight">
+          <div className="truncate text-[0.86rem] font-bold text-on-shell">{profile.shortName}</div>
+          <div className="flex items-center justify-center gap-1.5"><span className="truncate text-[0.66rem] font-bold text-wordmark">{profile.axName}</span><DataModeBadge tone="shell" /></div>
+        </div>
+        <ScreenSettingsButton tone="shell" testId="mobile-settings" />
       </div>
-      <div className="w-10" />
+      <div className="flex h-7 items-center justify-center border-t px-2" style={{ borderColor: 'rgb(var(--shell-border))' }}>
+        <HeaderClock tone="shell" />
+      </div>
     </header>
   );
 }
@@ -261,54 +283,63 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
           </Link>
         );
       })}
-      <button onClick={onMore} className="press flex flex-col items-center gap-0.5 py-2 text-[0.7rem] text-muted" data-testid="mobile-more">
-        <MoreHorizontal className="h-5 w-5" />
-        더보기
+      <button onClick={onMore} className="press flex min-h-[44px] flex-col items-center gap-0.5 py-2 text-[0.7rem] text-muted" aria-label="전체 메뉴 열기" data-testid="mobile-more">
+        <Menu className="h-5 w-5" />
+        전체
       </button>
     </nav>
   );
 }
 
 function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const groups = useVisibleMenu();
-  const { base, mode } = useTenant();
+  const { base, mode, profile, member } = useTenant();
   return (
-    <Drawer open={open} onClose={onClose} title="전체 메뉴" testId="mobile-drawer">
-      <div className="mb-4 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2"><span className="text-[0.84rem] font-medium text-ink-2">화면 보기</span><ViewToggle testId="view-toggle-mobile" /></div>
-        <DemoClock compact />
-        <RoleSwitch />
-        <div className={mode === 'LIVE' ? 'hidden' : 'flex flex-wrap gap-2'}>
-          <Link onClick={onClose} href={`${base}/portal`} className="press inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]"><Store className="h-4 w-4 text-g-growth" /> 고객 화면 보기</Link>
-          <Link onClick={onClose} href="/" className="press inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]"><LayoutGrid className="h-4 w-4" /> 기업 유형 선택</Link>
-        </div>
-      </div>
-      {groups.map((g) => (
-        <div key={g.key} className="mb-4">
-          <div className="mb-1.5 text-[0.76rem] font-bold text-muted">{g.label}</div>
-          <ul className="grid grid-cols-2 gap-2">
-            {g.items.map((it) => (
-              <li key={it.key}>
-                <Link href={`${base}/ax${it.path ? `/${it.path}` : ''}`} onClick={onClose} className="press flex items-center gap-2 rounded-xl border border-line bg-raised p-3 text-[0.86rem] font-medium">
-                  <span className={cx('flex h-8 w-8 items-center justify-center rounded-lg', GROUP_STYLE[g.key].tile)}>
-                    <Icon name={it.icon} className={cx('h-[18px] w-[18px]', GROUP_STYLE[g.key].icon)} />
-                  </span>
-                  {it.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </Drawer>
+    <NavigationDrawer
+      open={open}
+      onClose={onClose}
+      title="전체 메뉴"
+      testId="mobile-drawer"
+      footer={<div className="text-[0.7rem] leading-relaxed text-muted"><div className="font-bold text-ink-2">GM MANUFACTURING INTELLIGENCE</div>Developed by 미래에이아이랩 (MIRAE AI LAB)</div>}
+    >
+      {(navigate) => (
+        <>
+          <div className="mb-4 space-y-2 rounded-2xl border border-line bg-canvas p-3" data-testid="drawer-top">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate text-[0.92rem] font-bold">{profile.shortName}</div>
+                <div className="text-[0.74rem] text-ink-2">{mode === 'LIVE' ? `${member.name} · ${ROLE_LABEL[member.role]}` : profile.axName}</div>
+              </div>
+              <DataModeBadge />
+            </div>
+            <div className="text-[0.76rem] text-ink-2" data-testid="drawer-location">현재 위치: <CurrentLocationText /></div>
+            <div className="flex items-center justify-between gap-2">
+              <ViewStatus />
+              <button type="button" onClick={() => { onClose(); setTimeout(openScreenSettings, 60); }} className="press inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
+            </div>
+            {mode === 'DEMO' && (
+              <div className="space-y-2 border-t border-line pt-2">
+                <RoleSwitch />
+                <div className="flex flex-wrap gap-2">
+                  <Link href={`${base}/portal`} onClick={(e) => { e.preventDefault(); navigate(`${base}/portal`); }} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-portal"><Store className="h-4 w-4 text-g-growth" /> 고객 화면 보기</Link>
+                  <Link href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-select"><LayoutGrid className="h-4 w-4" /> 기업 유형 선택</Link>
+                </div>
+              </div>
+            )}
+          </div>
+          <NavGroups tone="drawer" onNavigate={navigate} />
+        </>
+      )}
+    </NavigationDrawer>
   );
 }
 
 export function Watermark() {
   const { mode } = useTenant();
   return (
-    <div className="mt-10 flex select-none items-center justify-between gap-3 border-t border-line pt-4 text-[0.7rem] font-bold tracking-[0.16em] text-ink/35" aria-label="제작 표시">
+    <div className="mt-10 flex select-none flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-[0.7rem] font-bold tracking-[0.16em] text-ink/35" aria-label="제작 표시">
       <span>MIRAE AI LAB · 미래에이아이랩</span>
+      {/* data freshness: a separate field from the live clock, shown on every device (v5.2 §3) */}
+      <Freshness />
       <span>{mode === 'DEMO' ? 'DEMO SAMPLE · 제안·시연용' : 'LIVE'}</span>
     </div>
   );
@@ -323,12 +354,8 @@ export function AxShell({ children }: { children: ReactNode }) {
     <DeviceStage
       toolbar={
         <>
-          <DemoClock />
-          <div className="flex items-center gap-2">
-            <RoleSwitch />
-            <HeaderLinks />
-            <DeviceSwitch />
-          </div>
+          <RoleSwitch />
+          <HeaderLinks compact />
         </>
       }
     >
@@ -347,6 +374,7 @@ export function AxShell({ children }: { children: ReactNode }) {
       </div>
       <MobileBottomNav onMore={() => setMenu(true)} />
       <MobileMenu open={menu} onClose={() => setMenu(false)} />
+      <ScreenSettingsHost surface="ax" />
       <CourseRunner />
       <TourOverlay />
     </DeviceStage>

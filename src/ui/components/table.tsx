@@ -124,12 +124,34 @@ export function DataTable<T>({
             </div>
           </div>
           <div className="flex flex-col gap-2 md:hidden">
+            {columns.some((c) => c.sort) && (
+              // the PC table sorts by clicking a column header; the phone gets the same sorts as a select
+              <label className="flex items-center justify-end gap-2 text-[0.8rem] text-ink-2">
+                정렬
+                <select
+                  className="min-h-[40px] rounded-lg border border-line bg-raised px-2 text-[0.82rem]"
+                  value={sort ? `${sort.key}:${sort.dir}` : ''}
+                  onChange={(e) => {
+                    const [key, dir] = e.target.value.split(':');
+                    setSort(key ? { key, dir: dir as 'asc' | 'desc' } : null);
+                  }}
+                  data-testid={testId ? `${testId}-mobile-sort` : 'mobile-sort'}
+                >
+                  <option value="">기본 순서</option>
+                  {columns.filter((c) => c.sort).flatMap((c) => [
+                    <option key={`${c.key}:desc`} value={`${c.key}:desc`}>{c.header} ↓</option>,
+                    <option key={`${c.key}:asc`} value={`${c.key}:asc`}>{c.header} ↑</option>,
+                  ])}
+                </select>
+              </label>
+            )}
             {filtered.map((r) => {
               const primary = columns.find((c) => c.primary) ?? columns[0];
               return (
                 <div
                   key={rowKey(r)}
                   onClick={onRowClick ? () => onRowClick(r) : undefined}
+                  onKeyDown={onRowClick ? (e) => (e.key === 'Enter' || e.key === ' ') && onRowClick(r) : undefined}
                   role={onRowClick ? 'button' : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   className={cx('press rounded-2xl border border-line bg-raised p-4 shadow-card', onRowClick && 'active:bg-soft/50')}
@@ -137,11 +159,12 @@ export function DataTable<T>({
                   <div className="mb-2 text-[0.95rem] font-bold text-ink">{primary.cell(r)}</div>
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
                     {columns
-                      .filter((c) => c !== primary && !c.hideOnMobile)
+                      .filter((c) => c !== primary)
                       .map((c) => (
-                        <div key={c.key} className="min-w-0">
+                        // v5.2: no column is dropped on a phone — long text columns take the full card width instead
+                        <div key={c.key} className={cx('min-w-0', c.hideOnMobile && 'col-span-2')}>
                           <dt className="text-[0.72rem] text-muted">{c.header}</dt>
-                          <dd className="num truncate text-[0.84rem] text-ink">{c.cell(r)}</dd>
+                          <dd className={cx('num text-[0.84rem] text-ink', c.hideOnMobile ? 'break-words' : 'truncate')}>{c.cell(r)}</dd>
                         </div>
                       ))}
                   </dl>

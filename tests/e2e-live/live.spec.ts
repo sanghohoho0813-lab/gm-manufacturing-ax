@@ -32,7 +32,28 @@ test('LIVE: owner sees the empty-company workspace with server data and no demo 
   await expect(page.getByTestId('backup-download')).toBeHidden();
   await page.goto('/live/ax/products');
   await expect(page.locator('main')).toContainText('검증 실란트');
+  // v5.2 header contract in LIVE: real data mode (never a hard-coded DEMO), full live clock
+  await expect(page.locator('[data-testid="ax-header"] [data-testid="data-mode"]')).toHaveText('실제 운영');
+  await expect(page.locator('[data-testid="ax-header"] [data-testid="header-clock"]')).toHaveText(/\d{4}\.\d{2}\.\d{2} \([일월화수목금토]\)\s*\d{2}:\d{2}:\d{2}/);
   expect(errors).toEqual([]);
+});
+
+test('LIVE on a phone: header shows the real mode and clock; the left menu has no demo controls', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await as(page, 'owner');
+  await page.goto('/live/ax');
+  const header = page.getByTestId('ax-mobile-header');
+  await expect(header.getByTestId('data-mode')).toHaveText('실제 운영');
+  await expect(header.getByTestId('header-clock')).toBeVisible();
+  await expect(header).not.toContainText('DEMO');
+  await page.getByTestId('mobile-more').click();
+  const drawer = page.getByTestId('mobile-drawer');
+  await expect(drawer.locator('[data-side="left"]')).toBeVisible();
+  await expect(drawer.getByTestId('role-switch')).toHaveCount(0);
+  await expect(drawer.getByTestId('drawer-to-portal')).toHaveCount(0);
+  await expect(drawer.getByTestId('drawer-settings')).toBeVisible();
+  await ctx.close();
 });
 
 test('LIVE: customer submits a quote request in the portal; sales sees it; customer cannot open the AX', async ({ browser }) => {

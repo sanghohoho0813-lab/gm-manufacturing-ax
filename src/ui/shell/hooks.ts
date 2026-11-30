@@ -37,9 +37,16 @@ export function useMediaQuery(q: string): boolean {
 export function useClock(intervalMs = 1000): Date | null {
   const [d, setD] = useState<Date | null>(null);
   useEffect(() => {
-    setD(new Date());
-    const t = setInterval(() => setD(new Date()), intervalMs);
-    return () => clearInterval(t);
+    const tick = () => setD(new Date());
+    tick();
+    const t = setInterval(tick, intervalMs);
+    // a background tab's timers are throttled: refresh at once when the tab becomes visible again
+    const onVis = () => document.visibilityState === 'visible' && tick();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [intervalMs]);
   return d;
 }

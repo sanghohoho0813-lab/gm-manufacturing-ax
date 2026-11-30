@@ -16,7 +16,13 @@ export type FontScale = 'sm' | 'md' | 'lg';
  * details on request. Independent from theme, font scale, role, device view and DEMO/LIVE.
  */
 export type ViewDensity = 'standard' | 'simple';
-export type DeviceView = 'pc' | 'mobile' | 'dual';
+/**
+ * Device view (v5.2). `auto` = 실제 기기에 맞게 보기 (normal responsive app on the physical device).
+ * `pc` / `mobile` / `dual` are previews when they differ from the device: on a desktop `pc` is the
+ * real app and `mobile` / `dual` render the same app in a real 390px frame; on a phone `mobile` is
+ * the real app and `pc` / `dual` render a real 1280px frame. A preview never removes the controls.
+ */
+export type DeviceView = 'auto' | 'pc' | 'mobile' | 'dual';
 export interface Prefs {
   theme: ThemeDef['id'];
   font: FontScale;
@@ -27,16 +33,21 @@ export interface Prefs {
 }
 
 const KEY = 'gmx:prefs:v1';
-const DEFAULT: Prefs = { theme: DEFAULT_THEME, font: 'md', reducedMotion: false, deviceView: 'pc', view: 'standard', tourDone: {} };
+const DEFAULT: Prefs = { theme: DEFAULT_THEME, font: 'md', reducedMotion: false, deviceView: 'auto', view: 'standard', tourDone: {} };
+/** Marker written with every save since v5.2: older stored `deviceView: 'pc'` was a default, not a choice. */
+const DEVICE_V = 2;
 
 export function readPrefs(): Prefs {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) return DEFAULT;
-    const p = { ...DEFAULT, ...(JSON.parse(raw) as Partial<Prefs>) };
+    const stored = JSON.parse(raw) as Partial<Prefs> & { deviceV?: number };
+    const p = { ...DEFAULT, ...stored };
+    // migration: before v5.2 every save wrote deviceView 'pc' (also on phones, where no switch existed)
+    if (stored.deviceV !== DEVICE_V && stored.deviceView === 'pc') p.deviceView = 'auto';
     if (!THEMES.some((t) => t.id === p.theme)) p.theme = DEFAULT_THEME;
     if (!['sm', 'md', 'lg'].includes(p.font)) p.font = 'md';
-    if (!['pc', 'mobile', 'dual'].includes(p.deviceView)) p.deviceView = 'pc';
+    if (!['auto', 'pc', 'mobile', 'dual'].includes(p.deviceView)) p.deviceView = 'auto';
     if (p.view !== 'simple' && p.view !== 'standard') p.view = 'standard';
     return p;
   } catch {
@@ -67,6 +78,25 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     setPrefs(p);
     apply(p);
     setReady(true);
+    // a frame (390px / 1280px preview) asks the host to change the device view — the host owns the controls
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      const frames = Array.from(document.querySelectorAll('iframe[data-testid^="device-frame"]')) as HTMLIFrameElement[];
+      if (!frames.some((f) => f.contentWindow === e.source)) return;
+      const d = e.data as { type?: string; view?: unknown };
+      if (d?.type !== 'gmx:device' || !['auto', 'pc', 'mobile', 'dual'].includes(String(d.view))) return;
+      setPrefs((cur) => {
+        const next = { ...cur, deviceView: d.view as DeviceView };
+        try {
+          window.localStorage.setItem(KEY, JSON.stringify({ ...next, deviceV: DEVICE_V }));
+        } catch {
+          /* ignore */
+        }
+        apply(next);
+        return next;
+      });
+    };
+    window.addEventListener('message', onMsg);
     const onStorage = (e: StorageEvent) => {
       if (e.key !== KEY) return;
       const next = readPrefs();
@@ -74,13 +104,16 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       apply(next);
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('message', onMsg);
+    };
   }, []);
   const set = useCallback((patch: Partial<Prefs>) => {
     setPrefs((cur) => {
       const next = { ...cur, ...patch };
       try {
-        window.localStorage.setItem(KEY, JSON.stringify(next));
+        window.localStorage.setItem(KEY, JSON.stringify({ ...next, deviceV: DEVICE_V }));
       } catch {
         /* storage unavailable: keep in memory */
       }

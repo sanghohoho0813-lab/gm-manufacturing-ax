@@ -3,11 +3,14 @@
 import { ViewToggle } from '../shell/ViewMode';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
-import { ArrowLeftRight, Briefcase, FileText, Home, LayoutGrid, Menu, MoreHorizontal, Search, UserRound } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowLeftRight, Briefcase, FileText, Home, LayoutGrid, Menu, Search, UserRound } from 'lucide-react';
 import { useTenant } from '../data/TenantProvider';
 import { Badge, cx, DemoBadge } from '../components/ui';
-import { Drawer, Modal } from '../components/overlay';
+import { Modal, NavigationDrawer } from '../components/overlay';
+import { HeaderClock } from '../shell/HeaderClock';
+import { ScreenSettingsButton, ScreenSettingsHost, ViewStatus, openScreenSettings } from '../shell/ScreenSettings';
+import { DataModeBadge } from '../shell/AxShell';
 import { DeviceStage, DeviceSwitch } from '../shell/device';
 import { useInFrame } from '../shell/hooks';
 import { CourseRunner } from '../guide/CourseRunner';
@@ -38,7 +41,8 @@ function DemoBar() {
           </select>
         </label>
       </div>
-      <div className="flex items-center gap-3">
+      {/* on phones these three are in the full menu (Business AX, 기업 유형 선택) and ⚙ 화면 설정 (기기 보기) */}
+      <div className="hidden items-center gap-3 md:flex">
         <Link href={`${base}/ax`} className="inline-flex items-center gap-1 font-bold text-white hover:underline" data-testid="to-ax">
           <Briefcase className="h-3.5 w-3.5" /> Business AX 보기
         </Link>
@@ -46,6 +50,25 @@ function DemoBar() {
           <ArrowLeftRight className="h-3.5 w-3.5" /> 기업 유형 선택
         </Link>
         <DeviceSwitch />
+      </div>
+    </div>
+  );
+}
+
+/** The presenter's demo controls, also inside the full menu on phones (same functions as the demo bar). */
+function DemoControls({ onGo }: { onGo: (to: string) => void }) {
+  const { customers, member, setMember, base } = useTenant();
+  return (
+    <div className="space-y-2 border-t border-line pt-2" data-testid="drawer-demo">
+      <label className="flex items-center gap-2 text-[0.8rem]">
+        <span className="shrink-0 text-ink-2">시연 거래처</span>
+        <select value={member.id} onChange={(e) => setMember(e.target.value)} className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-line bg-raised px-2 text-[0.82rem]" data-testid="drawer-customer-switch">
+          {customers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => onGo(`${base}/ax`)} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-to-ax"><Briefcase className="h-4 w-4" /> Business AX 보기</button>
+        <button type="button" onClick={() => onGo('/')} className="press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line px-3 text-[0.84rem]" data-testid="drawer-portal-to-select"><ArrowLeftRight className="h-4 w-4" /> 기업 유형 선택</button>
       </div>
     </div>
   );
@@ -82,23 +105,41 @@ function FutureSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
 }
 
 export function PortalShell({ children }: { children: ReactNode }) {
-  const { profile, member, ds } = useTenant();
+  const { profile, member, ds, mode } = useTenant();
   const href = usePortalHref();
   const pathname = usePathname();
   const inFrame = useInFrame();
   const [menu, setMenu] = useState(false);
   const [future, setFuture] = useState(false);
+  useEffect(() => {
+    const on = () => setFuture(true);
+    window.addEventListener('gmx:open-future', on);
+    return () => window.removeEventListener('gmx:open-future', on);
+  }, []);
   const me = member.customerId ? ds.customers[member.customerId] : null;
   const pendingActions = Object.values(ds.quotes).filter((q) => q.status === 'sent').length + Object.values(ds.shipments).filter((s) => s.status === 'shipped').length + Object.values(ds.samples).filter((s) => s.status === 'shipped').length;
   const nav = profile.portal.nav;
   const isActive = (p: string) => pathname.startsWith(href(p));
   return (
-    <DeviceStage toolbar={<DemoBar />}>
+    <DeviceStage>
       <div className="min-h-[100dvh] bg-canvas" data-portal>
         <DemoBar />
-        <header className="sticky top-0 z-30 border-b border-line bg-raised/95 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-line bg-raised/95 backdrop-blur" data-testid="portal-header">
+          {/* v5.2 header contract: real data mode + date/weekday/HH:mm:ss + settings, on every width */}
+          <div className="border-b border-line/70 bg-canvas/70">
+            <div className="mx-auto flex h-9 max-w-[1240px] items-center justify-between gap-2 px-3 md:px-6">
+              <div className="flex min-w-0 items-center gap-2">
+                <DataModeBadge />
+                <span className="hidden truncate text-[0.72rem] text-muted md:inline">{profile.companyName} 고객 플랫폼</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <HeaderClock />
+                <ScreenSettingsButton testId="portal-settings" className="h-8 w-8" />
+              </div>
+            </div>
+          </div>
           <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-4 md:px-6">
-            <button className="press rounded-lg p-2 md:hidden" onClick={() => setMenu(true)} aria-label="전체 메뉴 열기" data-testid="portal-menu"><Menu className="h-6 w-6" /></button>
+            <button className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-lg" onClick={() => setMenu(true)} aria-label="전체 메뉴 열기" data-testid="portal-menu" data-tour-fallback><Menu className="h-6 w-6" /></button>
             <Link href={href('')} className="flex items-center gap-2" aria-label="고객 플랫폼 홈">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-shell"><span className="text-[0.74rem] font-extrabold text-wordmark">{profile.slug === 'gm' ? 'GM' : 'NS'}</span></span>
               <span className="hidden whitespace-nowrap leading-tight sm:block"><span className="block text-[0.92rem] font-bold">{profile.shortName}</span><span className="hidden text-[0.68rem] text-muted xl:block">{profile.portal.brandLine}</span></span>
@@ -141,17 +182,56 @@ export function PortalShell({ children }: { children: ReactNode }) {
               </Link>
             );
           })}
-          <button onClick={() => setMenu(true)} className="press flex flex-col items-center gap-0.5 py-2 text-[0.7rem] text-muted"><MoreHorizontal className="h-5 w-5" /> 더보기</button>
+          <button onClick={() => setMenu(true)} className="press flex min-h-[44px] flex-col items-center gap-0.5 py-2 text-[0.7rem] text-muted" aria-label="전체 메뉴 열기" data-testid="portal-more"><Menu className="h-5 w-5" /> 전체</button>
         </nav>
       </div>
-      <Drawer open={menu} onClose={() => setMenu(false)} title="메뉴" testId="portal-drawer">
-        <ul className="space-y-1.5">
-          {nav.map((n) => <li key={n.path}><Link onClick={() => setMenu(false)} href={href(n.path)} className="press block rounded-xl border border-line px-4 py-3 text-[0.92rem] font-medium">{n.label}</Link></li>)}
-          {profile.portal.quickActions.map((q) => <li key={q.label}><Link onClick={() => setMenu(false)} href={href(q.path)} className="press block rounded-xl px-4 py-2.5 text-[0.86rem] text-ink-2">{q.label}</Link></li>)}
-          <li className="flex items-center justify-between gap-2 rounded-xl border border-line px-4 py-3"><span className="text-[0.9rem] font-medium">화면 보기</span><ViewToggle compact testId="portal-view-toggle-mobile" /></li>
-          <li><button onClick={() => { setMenu(false); setFuture(true); }} className="press block w-full rounded-xl border border-dashed border-line px-4 py-3 text-left text-[0.86rem] text-muted">향후 확장 기능 보기</button></li>
-        </ul>
-      </Drawer>
+      <NavigationDrawer
+        open={menu}
+        onClose={() => setMenu(false)}
+        title="전체 메뉴"
+        testId="portal-drawer"
+        footer={<div className="text-[0.7rem] text-muted">{profile.companyName} 고객 플랫폼 · Developed by 미래에이아이랩 (MIRAE AI LAB)</div>}
+      >
+        {(navigate) => {
+          const go = (to: string) => (e: React.MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); navigate(to); };
+          const item = (to: string, label: string, active: boolean, testId: string) => (
+            <li key={testId}>
+              <Link href={to} onClick={go(to)} aria-current={active ? 'page' : undefined} data-testid={testId} className={cx('press flex min-h-[44px] items-center justify-between rounded-xl px-4 py-2.5 text-[0.92rem]', active ? 'bg-soft font-bold text-ink ring-1 ring-line' : 'font-medium text-ink-2 hover:bg-soft/60')}>
+                {label}{active && <span className="text-[0.7rem] font-bold opacity-80">현재</span>}
+              </Link>
+            </li>
+          );
+          const navPaths = new Set(nav.map((n) => n.path));
+          return (
+            <>
+              <div className="mb-4 space-y-2 rounded-2xl border border-line bg-canvas p-3" data-testid="drawer-top">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0"><div className="truncate text-[0.92rem] font-bold">{profile.shortName}</div><div className="truncate text-[0.74rem] text-ink-2">{me?.name ?? '내 계정'}</div></div>
+                  <DataModeBadge />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <ViewStatus />
+                  <button type="button" onClick={() => { setMenu(false); setTimeout(openScreenSettings, 60); }} className="press inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
+                </div>
+                {mode === 'DEMO' && <DemoControls onGo={navigate} />}
+              </div>
+              <div className="mb-1.5 px-3 text-[0.74rem] font-bold text-muted">고객 메뉴</div>
+              <ul className="mb-4 flex flex-col gap-0.5" data-testid="portal-drawer-nav">
+                {item(href(''), '홈', pathname === href(''), 'pdrawer-home')}
+                {nav.map((n) => item(href(n.path), n.label, isActive(n.path), `pdrawer-${n.path.replace(/\//g, '-')}`))}
+                {!navPaths.has('my') && item(href('my'), '내 요청·주문', isActive('my'), 'pdrawer-my')}
+                {!navPaths.has(profile.portal.primaryCta.path) && item(href(profile.portal.primaryCta.path), profile.portal.primaryCta.label, isActive(profile.portal.primaryCta.path), 'pdrawer-cta')}
+              </ul>
+              <div className="mb-1.5 px-3 text-[0.74rem] font-bold text-muted">바로가기</div>
+              <ul className="mb-4 flex flex-col gap-0.5">
+                {profile.portal.quickActions.map((q) => item(href(q.path), q.label, false, `pdrawer-qa-${q.path.replace(/\//g, '-')}`))}
+              </ul>
+              <button type="button" onClick={() => { setMenu(false); setFuture(true); }} className="press block min-h-[44px] w-full rounded-xl border border-dashed border-line px-4 py-3 text-left text-[0.86rem] text-muted" data-testid="pdrawer-future">향후 확장 기능 보기</button>
+            </>
+          );
+        }}
+      </NavigationDrawer>
+      <ScreenSettingsHost surface="portal" />
       <FutureSheet open={future} onClose={() => setFuture(false)} />
       {!inFrame && <CourseRunner />}
     </DeviceStage>

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter } from 'next/navigation';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { cx, ErrorBox } from './ui';
 
@@ -119,6 +120,71 @@ export function Drawer({ open, onClose, title, children, footer, testId, wide }:
           {children}
         </div>
         {footer && <div className="safe-bottom flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * v5.2 FULL MENU — always a LEFT side drawer on every surface and width (never a bottom sheet).
+ * Closes on X, backdrop, Escape and the browser back button; restores focus; keeps scroll lock clean.
+ * `navigate(href)` closes the drawer and then opens the page, so "back" never needs two presses.
+ */
+export function NavigationDrawer({ open, onClose, title, children, footer, testId }: { open: boolean; onClose: () => void; title: ReactNode; children: (navigate: (href: string) => void) => ReactNode; footer?: ReactNode; testId?: string }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const pending = useRef<string | null>(null);
+  const pushed = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // the back button closes the menu: one history entry while it is open
+  useEffect(() => {
+    if (!open) return;
+    try {
+      window.history.pushState({ ...(window.history.state ?? {}), gmxNav: true }, '');
+      pushed.current = true;
+    } catch {
+      pushed.current = false;
+    }
+    const onPop = () => {
+      pushed.current = false;
+      const to = pending.current;
+      pending.current = null;
+      closeRef.current();
+      if (to) router.push(to);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [open, router]);
+  // stable callbacks: the focus/scroll-lock effect must not re-run on every render
+  const close = useCallback(() => {
+    if (pushed.current && (window.history.state as { gmxNav?: boolean } | null)?.gmxNav) window.history.back(); // onPop closes
+    else closeRef.current();
+  }, []);
+  const navigate = useCallback((to: string) => {
+    if (pushed.current && (window.history.state as { gmxNav?: boolean } | null)?.gmxNav) {
+      pending.current = to;
+      window.history.back();
+    } else {
+      closeRef.current();
+      router.push(to);
+    }
+  }, [router]);
+  useLockAndFocus(open, close, panel);
+  if (!open || typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[60]" data-testid={testId}>
+      <div className="absolute inset-0 bg-ink/40" onClick={close} aria-hidden />
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : '전체 메뉴'} tabIndex={-1} className="safe-top absolute inset-y-0 left-0 flex w-[min(88vw,340px)] animate-drawer-left flex-col rounded-r-3xl bg-raised shadow-frame" data-side="left">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <h2 className="text-[1.02rem] font-bold text-ink">{title}</h2>
+          <button data-close onClick={close} className="press flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-ink" aria-label="전체 메뉴 닫기" data-testid="nav-drawer-close">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-3 py-3">{children(navigate)}</div>
+        {footer && <div className="safe-bottom border-t border-line px-4 py-3">{footer}</div>}
       </div>
     </div>,
     document.body,

@@ -132,8 +132,8 @@ export function Dashboard() {
 
       {/* Today */}
       <Card className="mb-6 overflow-hidden" data-tour="coach-card">
-        <div className="flex flex-col gap-4 p-5 md:flex-row md:items-start">
-          <div className="flex shrink-0 items-center gap-3 md:w-56">
+        <div className="flex flex-col gap-4 p-5 xl:flex-row xl:items-start">
+          <div className="flex shrink-0 items-center gap-3 xl:w-56">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-g-ax/15"><Sparkles className="h-5 w-5 text-g-ax" /></span>
             <div>
               <div className="text-[1rem] font-bold">오늘의 AX</div>

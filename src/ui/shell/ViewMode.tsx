@@ -3,35 +3,53 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, ChevronRight, LayoutList, Sparkle } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, LayoutList, LayoutPanelTop } from 'lucide-react';
 import { usePrefs } from '../prefs';
 import { cx } from '../components/ui';
 import { useTenant } from '../data/TenantProvider';
 
-/** 기본 보기 / 간편하게 보기 switch — the current state is always written out in words. */
+/**
+ * 기본 보기 / 간편하게 보기 switch (v5.2): 기본 = soft blue + list icon, 간편 = soft mint/teal +
+ * single-card icon (not the AI sparkle — AI keeps its fixed violet). The selected option has a soft
+ * full background, an equal 4-side ring, a check mark and its name in words; aria-checked always.
+ * Not to be confused with the device view (PC / 모바일).
+ */
+const VIEW_STYLE = {
+  standard: { on: 'bg-[rgb(var(--view-std-bg))] text-[rgb(var(--view-std-fg))] ring-1 ring-[rgb(var(--view-std-fg)/0.35)]', icon: 'text-[rgb(var(--view-std-fg))]' },
+  simple: { on: 'bg-[rgb(var(--view-simple-bg))] text-[rgb(var(--view-simple-fg))] ring-1 ring-[rgb(var(--view-simple-fg)/0.35)]', icon: 'text-[rgb(var(--view-simple-fg))]' },
+} as const;
+
 export function ViewToggle({ compact, testId = 'view-toggle', header }: { compact?: boolean; testId?: string; header?: boolean }) {
   const { view, set } = usePrefs();
   const opts = [
-    { v: 'standard' as const, full: '기본 보기', short: '기본', icon: <LayoutList className="h-4 w-4" aria-hidden /> },
-    { v: 'simple' as const, full: '간편하게 보기', short: '간편', icon: <Sparkle className="h-4 w-4" aria-hidden /> },
+    { v: 'standard' as const, full: '기본 보기', short: '기본', Icon: LayoutList },
+    { v: 'simple' as const, full: '간편하게 보기', short: '간편', Icon: LayoutPanelTop },
   ];
   return (
     <div className="inline-flex shrink-0 rounded-xl border border-line bg-canvas p-1" role="radiogroup" aria-label="화면 보기 방식" data-testid={testId}>
-      {opts.map((o) => (
-        <button
-          key={o.v}
-          role="radio"
-          aria-checked={view === o.v}
-          title={o.full}
-          aria-label={o.full}
-          onClick={() => set({ view: o.v })}
-          className={cx('press inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] font-medium', view === o.v ? 'bg-raised text-ink shadow-card' : 'text-muted hover:text-ink')}
-          data-testid={`${testId}-${o.v}`}
-        >
-          {o.icon}
-          {compact ? o.short : header ? <><span className="hidden min-[1700px]:inline">{o.full}</span><span className="hidden xl:inline min-[1700px]:hidden">{o.short}</span></> : <><span className="hidden 2xl:inline">{o.full}</span><span className="2xl:hidden">{o.short}</span></>}
-        </button>
-      ))}
+      {opts.map((o) => {
+        const on = view === o.v;
+        // the selected option always shows its name; in a narrow header the other one may be icon-only
+        const label = compact ? o.short : header ? (on ? <><span className="hidden min-[1700px]:inline">{o.full}</span><span className="min-[1700px]:hidden">{o.short}</span></> : <><span className="hidden min-[1700px]:inline">{o.full}</span><span className="hidden xl:inline min-[1700px]:hidden">{o.short}</span></>) : o.full;
+        return (
+          <button
+            key={o.v}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={o.full}
+            aria-label={o.full}
+            onClick={() => set({ view: o.v })}
+            className={cx('press inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] font-medium', on ? `${VIEW_STYLE[o.v].on} font-bold` : 'text-muted hover:text-ink')}
+            data-testid={`${testId}-${o.v}`}
+            data-view-option={o.v}
+          >
+            <o.Icon className={cx('h-4 w-4', VIEW_STYLE[o.v].icon)} aria-hidden />
+            {label}
+            {on && <Check className="h-3.5 w-3.5" aria-hidden />}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -111,8 +129,7 @@ const DETAIL_LABEL: Record<string, { parent: string; label: string }> = {
   customers: { parent: 'customers', label: '거래처 상세' },
 };
 
-/** 업무 그룹 › 현재 화면 › 상세 — shown on every AX screen (PC and mobile). */
-export function Breadcrumb() {
+function useLocation() {
   const { profile, base } = useTenant();
   const pathname = usePathname() ?? '';
   const rest = pathname.replace(`${base}/ax`, '').split('/').filter(Boolean);
@@ -134,13 +151,25 @@ export function Breadcrumb() {
     screen = home ? { label: home.label, path: '' } : null;
   }
   const detail = a && b && DETAIL_LABEL[a] ? DETAIL_LABEL[a].label : a === 'why' ? '왜 이 AX인가' : a === 'experiments' && !b ? '시험·실험' : null;
+  return { base, group, screen, detail };
+}
+
+/** "운영 › 생산계획 › 작업지시" as plain text (full menu header). */
+export function CurrentLocationText() {
+  const { group, screen, detail } = useLocation();
+  return <span className="font-medium text-ink">{[group, screen?.label, detail].filter(Boolean).join(' › ')}</span>;
+}
+
+/** 업무 그룹 › 현재 화면 › 상세 — shown on every AX screen (PC and mobile; wraps instead of hiding on phones). */
+export function Breadcrumb() {
+  const { base, group, screen, detail } = useLocation();
   return (
-    <nav aria-label="현재 위치" className="mb-3 flex min-w-0 items-center gap-1 overflow-hidden text-[0.8rem] text-muted" data-testid="breadcrumb">
-      {group && <span className="hidden shrink-0 sm:inline">{group}</span>}
-      {group && <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden />}
+    <nav aria-label="현재 위치" className="mb-3 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[0.8rem] text-muted" data-testid="breadcrumb">
+      {group && <span className="shrink-0">{group}</span>}
+      {group && <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />}
       {screen && (detail ? <Link href={`${base}/ax${screen.path ? `/${screen.path}` : ''}`} className="shrink-0 hover:text-ink hover:underline">{screen.label}</Link> : <span className="font-semibold text-ink-2" aria-current="page">{screen.label}</span>)}
       {detail && <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-      {detail && <span className="truncate font-semibold text-ink-2" aria-current="page">{detail}</span>}
+      {detail && <span className="min-w-0 break-words font-semibold text-ink-2" aria-current="page">{detail}</span>}
     </nav>
   );
 }

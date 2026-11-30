@@ -1,20 +1,17 @@
 'use client';
 
-import { ViewToggle } from '../../shell/ViewMode';
+import { ScreenSettingsPanel } from '../../shell/ScreenSettings';
 import { AI_SPOTS } from '@/config/aiSpots';
 import { useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
-import { usePrefs, type FontScale } from '../../prefs';
-import { THEMES } from '@/config/themes';
-import { Badge, Button, Card, CardHeader, DemoBadge, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Segmented, Select, Tabs, cx } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, DemoBadge, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Select, Tabs, cx } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { DataTable } from '../../components/table';
 import { CAPABILITIES, COMMAND_PERMISSIONS, ROLE_LABEL } from '@/domain/permissions';
 import type { AuditEntry, DataSet, ProcessStepConfig, Role } from '@/domain/types';
 import { formatDateTime } from '@/domain/calendar';
-import { startTour } from '../../guide/Tour';
 import { useAxHref } from '../common';
 import { LiveAdmin } from '../../live/LiveAdmin';
 
@@ -47,7 +44,6 @@ function csvParse(text: string): Record<string, string>[] {
 
 export function SettingsScreen() {
   const { ds, profile, mode, canRun, can, staff, member, setMember, reset, rawForExport, replaceAll } = useTenant();
-  const prefs = usePrefs();
   const sp = useSearchParams();
   const router = useRouter();
   const href = useAxHref();
@@ -102,36 +98,10 @@ export function SettingsScreen() {
         ]}
       />
       {tab === 'display' && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <Card className="p-5 lg:col-span-2">
-            <div className="mb-3 font-bold">테마 (7가지 공식 테마)</div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" role="radiogroup" aria-label="테마">
-              {THEMES.map((t) => (
-                <button key={t.id} role="radio" aria-checked={prefs.theme === t.id} onClick={() => prefs.set({ theme: t.id })} className={cx('hover-lift press rounded-2xl border p-3 text-left', prefs.theme === t.id ? 'border-primary ring-2 ring-primary/25' : 'border-line')} data-testid={`theme-${t.id}`}>
-                  <div className="flex overflow-hidden rounded-lg ring-1 ring-line">{t.swatch.map((c) => <span key={c} className="h-8 flex-1" style={{ background: c }} />)}</div>
-                  <div className="mt-2 text-[0.86rem] font-bold">{t.name}</div>
-                  <div className="text-[0.72rem] text-muted">Shell · Primary · Secondary · Accent · Highlight · Soft</div>
-                </button>
-              ))}
-            </div>
-          </Card>
-          <Card className="p-5">
-            <div className="mb-3 font-bold">글자 크기</div>
-            <Segmented<FontScale> testId="font-scale" value={prefs.font} onChange={(v) => prefs.set({ font: v })} options={[{ value: 'sm', label: '작게' }, { value: 'md', label: '기본' }, { value: 'lg', label: '크게' }]} />
-            <p className="mt-2 text-[0.78rem] text-muted">PC·모바일·미리보기 화면에 같이 적용됩니다.</p>
-          </Card>
-          <Card className="p-5">
-            <div className="mb-1 font-bold">화면 보기</div>
-            <p className="mb-3 text-[0.8rem] text-ink-2">간편하게 보기는 오늘 할 일과 핵심 숫자를 먼저 보여주고, 상세는 펼쳐서 봅니다. 기능·권한·데이터·계산은 두 보기에서 같습니다.</p>
-            <ViewToggle testId="settings-view-toggle" />
-          </Card>
-          <Card className="p-5">
-            <div className="mb-3 font-bold">모션</div>
-            <Segmented value={prefs.reducedMotion ? 'reduced' : 'full'} onChange={(v) => prefs.set({ reducedMotion: v === 'reduced' })} options={[{ value: 'full', label: '기본' }, { value: 'reduced', label: '모션 줄이기' }]} />
-            <p className="mt-2 text-[0.78rem] text-muted">장식 애니메이션을 줄이고 상태 변화 표시는 유지합니다.</p>
-            <Button className="mt-4" variant="secondary" size="sm" onClick={() => { router.push(href('')); setTimeout(startTour, 350); }}>튜토리얼 다시 보기</Button>
-          </Card>
-        </div>
+        <Card className="p-5">
+          <p className="mb-4 text-[0.82rem] text-ink-2">이 화면과 상단 ⚙ 화면 설정은 같은 설정입니다(PC·모바일·미리보기 모두 같은 항목).</p>
+          <ScreenSettingsPanel surface="ax" ids={{ view: 'settings-view-toggle', device: 'settings-device-switch', font: 'font-scale', motion: 'settings-motion', themePrefix: 'theme-' }} />
+        </Card>
       )}
       {tab === 'roles' && (
         <div className="space-y-5">
