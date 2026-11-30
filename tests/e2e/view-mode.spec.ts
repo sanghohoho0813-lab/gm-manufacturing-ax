@@ -167,7 +167,7 @@ test('CSP: pages run without violations; fetch/beacon/image requests to foreign 
     await page.waitForTimeout(300);
   }
   await page.goto('/sme/ax');
-  await page.getByTestId('device-switch').getByText('PC+Mobile').click(); // same-origin 390px iframe must load under the CSP
+  await page.getByTestId('device-switch').getByRole('tab', { name: 'PC+Mobile' }).click(); // same-origin 390px iframe must load under the CSP
   await expect(page.getByTestId('device-frame')).toBeVisible();
   await page.waitForTimeout(800);
   expect(violations).toEqual([]);

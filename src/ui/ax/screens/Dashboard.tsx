@@ -68,14 +68,14 @@ export function Dashboard() {
   const visible = new Set(menu.flatMap((g) => g.items.map((it) => it.key as string)));
   const role = actor.role;
   const tileDefs: { roles: string[]; module: string; label: string; value: string; note: string; to: string }[] = [
+    { roles: ['production'], module: 'planning', label: '진행 중 작업지시', value: `${d.activeWo.length}건`, note: '현재 공정·실적 입력', to: 'planning?tab=workorders' },
     { roles: ['owner', 'manager', 'sales', 'production'], module: 'planning', label: '납기 위험 주문', value: `${d.risks.length}건`, note: d.risks[0] ? `${d.risks[0].orderCode} 최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음', to: 'planning' },
-    { roles: ['owner', 'manager', 'purchasing', 'production'], module: 'inventory', label: '긴급 발주 필요 원재료', value: `${critical.length}종`, note: critical[0] ? `${critical[0].materialName} 먼저` : '부족 없음', to: 'inventory' },
+    { roles: ['owner', 'manager', 'purchasing'], module: 'inventory', label: '긴급 발주 필요 원재료', value: `${critical.length}종`, note: critical[0] ? `${critical[0].materialName} 먼저` : '부족 없음', to: 'inventory' },
     { roles: ['purchasing'], module: 'inventory', label: '발주 검토 원재료', value: `${d.reorder.length}종`, note: d.reorder.length ? '재발주점 이하 — 수량·공급사 확인' : '재발주 필요 없음', to: 'inventory' },
     { roles: ['owner', 'manager', 'researcher', 'quality'], module: 'rnd', label: '검토 기다리는 시험', value: `${expReview.length}건`, note: expReview.length ? '입력자와 다른 검토자 확인 필요' : '대기 없음', to: 'experiments' },
     { roles: ['researcher'], module: 'rnd', label: '진행 중 개발 과제', value: `${projects.filter((p) => !['transferred', 'dropped'].includes(p.status)).length}건`, note: '과제별 다음 시험 확인', to: 'rnd' },
     { roles: ['owner', 'manager', 'sales'], module: 'requests', label: '처리 기다리는 견적·요청', value: `${d.waitingReq + d.pendingQuotes}건`, note: `접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`, to: 'requests' },
     { roles: ['production', 'quality'], module: 'quality', label: '판정 기다리는 검사', value: `${d.pendingIns.length}건`, note: d.pendingIns.length ? '판정 전에는 포장·출하가 멈춥니다' : '대기 없음', to: 'quality' },
-    { roles: ['production'], module: 'planning', label: '진행 중 작업지시', value: `${d.activeWo.length}건`, note: '현재 공정·실적 입력', to: 'planning?tab=workorders' },
   ];
   const simpleTiles = tileDefs.filter((t) => t.roles.includes(role) && visible.has(t.module)).slice(0, 3);
   const showMoney = can('cost.read');

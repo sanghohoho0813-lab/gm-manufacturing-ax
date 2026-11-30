@@ -174,7 +174,7 @@ export function quoteBriefing(ds: DataSet, nowIso: string, input: { quoteId: str
   });
   for (const t of issues) points.push({ text: t, tone: 'warning' });
   if (cust) points.push({ text: `${cust.name}: 주문 ${cust.orders}건 · 누적 ${formatKRWCompact(cust.revenue)} · 견적 ${cust.quotesSent}건 발송${cust.marginBp !== null ? ` · 평균 마진 ${bpToPct(cust.marginBp)}` : ''}` });
-  if (conv.rateBp !== null) points.push({ text: `최근 90일 회사 견적 전환율 ${bpToPct(conv.rateBp)} (${convFrom} ~ ${convTo}, 결론 난 협상 ${conv.decided}건 기준 — 실증 화면과 같은 공식)` });
+  if (conv.rateBp !== null) points.push({ text: `최근 90일 회사 견적 전환율 ${bpToPct(conv.rateBp, 2)} (${convFrom} ~ ${convTo}, 결론 난 협상 ${conv.decided}건 기준 — 실증 화면과 같은 공식)` });
   const total = input.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   const lowest = input.analyses.reduce<number | null>((min, a, i) => (a ? Math.min(min ?? Infinity, marginBp(input.lines[i].unitPrice, a.cost.unitCost) ?? -Infinity) : min), null);
   const custName = name(ds, 'customers', q.customerId);

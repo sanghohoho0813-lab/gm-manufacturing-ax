@@ -94,7 +94,10 @@ export function CoachScreen() {
                       <Button variant="ghost" onClick={() => { setDismiss(rec); setReason(''); }}>무시(사유)</Button>
                     </>
                   ) : (
-                    <Button onClick={() => router.push(href(list[0].route))} data-testid="simple-coach-go">바로 처리</Button>
+                    <>
+                      <Button onClick={() => router.push(href(list[0].route))} data-testid="simple-coach-go">바로 처리</Button>
+                      {list[0].role !== actor.role && <span className="self-center text-[0.8rem] text-muted">담당: {ROLE_LABEL[list[0].role]} — 채택·보류 기록은 담당 역할이 합니다</span>}
+                    </>
                   );
                 })()}
               </div>

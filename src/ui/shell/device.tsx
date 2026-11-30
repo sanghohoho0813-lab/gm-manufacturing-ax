@@ -35,11 +35,12 @@ export function DeviceSwitch() {
       size="sm"
       value={deviceView}
       onChange={(v) => set({ deviceView: v })}
-      options={[
-        { value: 'pc', label: 'PC', icon: <Monitor className="h-3.5 w-3.5" /> },
-        { value: 'mobile', label: 'Mobile', icon: <Smartphone className="h-3.5 w-3.5" /> },
-        { value: 'dual', label: 'PC+Mobile', icon: <Columns2 className="h-3.5 w-3.5" /> },
-      ]}
+      // narrower headers show the label of the selected view only (icons + accessible names for the rest)
+      options={([
+        { value: 'pc', text: 'PC', icon: <Monitor className="h-3.5 w-3.5" /> },
+        { value: 'mobile', text: 'Mobile', icon: <Smartphone className="h-3.5 w-3.5" /> },
+        { value: 'dual', text: 'PC+Mobile', icon: <Columns2 className="h-3.5 w-3.5" /> },
+      ] as const).map((o) => ({ value: o.value, icon: o.icon, ariaLabel: o.text, label: <span className={deviceView === o.value ? undefined : 'hidden min-[1700px]:inline'}>{o.text}</span> }))}
     />
   );
 }

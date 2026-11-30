@@ -143,7 +143,7 @@ export function DemoClock({ compact }: { compact?: boolean }) {
         </>
       ) : (
         <>
-          <span className="font-medium"><span className="hidden 2xl:inline">{c.date}</span><span className="2xl:hidden">{c.short}</span></span> <span className="text-muted">{c.time}</span>
+          <span className="font-medium"><span className="hidden min-[1700px]:inline">{c.date}</span><span className="hidden xl:inline min-[1700px]:hidden">{c.short}</span></span> <span className="text-muted">{c.time}</span>
         </>
       )}
     </span>
@@ -169,7 +169,7 @@ export function RoleSwitch() {
     <label className="inline-flex items-center gap-1.5" data-tour="role">
       <UserRound className="h-4 w-4 text-muted" aria-hidden />
       <span className="sr-only">시연 역할 전환</span>
-      <select value={member.id} onChange={(e) => setMember(e.target.value)} className="h-9 max-w-[170px] rounded-lg border border-line bg-raised px-2 text-[0.78rem] text-ink" data-testid="role-switch">
+      <select value={member.id} onChange={(e) => setMember(e.target.value)} className="h-9 max-w-[124px] rounded-lg border border-line bg-raised px-2 text-[0.78rem] text-ink min-[1700px]:max-w-[170px]" data-testid="role-switch">
         {staff.map((m) => (
           <option key={m.id} value={m.id}>
             {ROLE_LABEL[m.role]} · {m.name}
@@ -187,10 +187,10 @@ function HeaderLinks({ compact }: { compact?: boolean }) {
   return (
     <>
       <Link href={`${base}/portal`} className="press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.78rem] font-medium text-ink hover:border-primary/40" data-testid="to-portal" data-tour="surface">
-        <Store className="h-4 w-4 text-g-growth" /> {compact ? '고객 화면' : '고객 화면 보기'}
+        <Store className="h-4 w-4 text-g-growth" /> {compact ? '고객 화면' : <><span className="hidden min-[1700px]:inline">고객 화면 보기</span><span className="min-[1700px]:hidden">고객 화면</span></>}
       </Link>
       <Link href="/" title="기업 유형 선택" aria-label="기업 유형 선택" className="press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] text-ink-2 hover:bg-soft/60" data-testid="to-select">
-        <ArrowLeftRight className="h-4 w-4" /> {!compact && <><span className="hidden 2xl:inline">기업 유형 선택</span><span className="2xl:hidden">유형 선택</span></>}
+        <ArrowLeftRight className="h-4 w-4" /> {!compact && <span className="hidden min-[1700px]:inline">기업 유형 선택</span>}
       </Link>
     </>
   );
@@ -199,13 +199,13 @@ function HeaderLinks({ compact }: { compact?: boolean }) {
 function DesktopHeader({ compact }: { compact: boolean }) {
   return (
     <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-3 border-b border-line bg-raised/90 px-6 backdrop-blur lg:flex">
-      <div className="flex min-w-0 shrink items-center gap-3 overflow-hidden whitespace-nowrap">
+      <div className="flex min-w-0 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap">
         <DemoClock compact={compact} />
         {/* the freshness line yields first when the header gets crowded — the clock is never clipped */}
-        {!compact && <span className="hidden min-w-0 truncate 2xl:inline"><Freshness /></span>}
+        {!compact && <span className="hidden min-w-0 truncate min-[1700px]:inline"><Freshness /></span>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <ViewToggle compact={compact} />
+        <ViewToggle compact={compact} header />
         <RoleSwitch />
         <HeaderLinks compact={compact} />
         <DeviceSwitch />

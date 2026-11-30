@@ -27,6 +27,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<'plan' | 'workorders'>((sp.get('tab') as 'plan' | 'workorders') || initialTab || 'plan');
   const [openReq, setOpenReq] = useState(0);
+  const [showDone, setShowDone] = useState(false);
   const [sim, setSim] = useState<{ woId: string; priority: number } | null>(null);
   const d = useMemo(() => {
     const sched = buildSchedule(eds, now);
@@ -228,7 +229,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
       ) : (
         <DataTable<WorkOrder>
           testId="wo-table"
-          rows={wos}
+          rows={showDone ? wos : wos.filter((w) => w.status !== 'completed')}
           rowKey={(w) => w.id}
           onRowClick={(w) => router.push(href(`work-orders/${w.id}`))}
           search={(w) => `${w.code} ${w.lotNo} ${names.product(w.productId)}`}
@@ -241,7 +242,13 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
             { key: 'status', header: '상태', cell: (w) => <Status machine="workOrder" status={w.status} /> },
             { key: 'start', header: '착수', sort: (w) => w.plannedStart, cell: (w) => w.plannedStart },
           ]}
-          toolbar={<span className="text-[0.78rem] text-muted"><Play className="mr-1 inline h-3.5 w-3.5" />작업지시를 눌러 공정 실적을 입력합니다(모바일 현장 입력 지원)</span>}
+          toolbar={
+            <span className="flex flex-wrap items-center gap-3 text-[0.78rem] text-muted">
+              <span><Play className="mr-1 inline h-3.5 w-3.5" />작업지시를 눌러 공정 실적을 입력합니다(모바일 현장 입력 지원)</span>
+              {/* completed work orders are history — shown on request so the open work stays on one screen */}
+              <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} data-testid="wo-show-done" /> 완료된 작업 포함({wos.filter((w) => w.status === 'completed').length}건)</label>
+            </span>
+          }
         />
       )}
       <p className="mt-6 text-[0.74rem] text-muted">계획 기준일 {d.sched.today} · 근무일 월~금 · 출하 리드 {ds.settings.shippingLeadDays}영업일</p>

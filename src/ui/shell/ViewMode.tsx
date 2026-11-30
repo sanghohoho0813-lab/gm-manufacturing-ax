@@ -9,7 +9,7 @@ import { cx } from '../components/ui';
 import { useTenant } from '../data/TenantProvider';
 
 /** 기본 보기 / 간편하게 보기 switch — the current state is always written out in words. */
-export function ViewToggle({ compact, testId = 'view-toggle' }: { compact?: boolean; testId?: string }) {
+export function ViewToggle({ compact, testId = 'view-toggle', header }: { compact?: boolean; testId?: string; header?: boolean }) {
   const { view, set } = usePrefs();
   const opts = [
     { v: 'standard' as const, full: '기본 보기', short: '기본', icon: <LayoutList className="h-4 w-4" aria-hidden /> },
@@ -23,12 +23,13 @@ export function ViewToggle({ compact, testId = 'view-toggle' }: { compact?: bool
           role="radio"
           aria-checked={view === o.v}
           title={o.full}
+          aria-label={o.full}
           onClick={() => set({ view: o.v })}
           className={cx('press inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[0.78rem] font-medium', view === o.v ? 'bg-raised text-ink shadow-card' : 'text-muted hover:text-ink')}
           data-testid={`${testId}-${o.v}`}
         >
           {o.icon}
-          {compact ? o.short : <><span className="hidden 2xl:inline">{o.full}</span><span className="2xl:hidden">{o.short}</span></>}
+          {compact ? o.short : header ? <><span className="hidden min-[1700px]:inline">{o.full}</span><span className="hidden xl:inline min-[1700px]:hidden">{o.short}</span></> : <><span className="hidden 2xl:inline">{o.full}</span><span className="2xl:hidden">{o.short}</span></>}
         </button>
       ))}
     </div>
@@ -70,12 +71,17 @@ export function ViewSplit({ summary, more, children, storageKey, openWhen = fals
     }
   }, [key]);
   // a specific tab/detail asked for by the user opens the full view once — and it can still be folded again
+  const [scrollReq, setScrollReq] = useState(0);
   useEffect(() => {
     if (!openWhen || !simple) return;
     setOpen(true);
-    // bring the requested part into view (on a phone it starts far below the summary)
-    requestAnimationFrame(() => contentRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-  }, [openWhen]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the request flips on
+    setScrollReq((n) => n + 1);
+  }, [openWhen]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the request changes
+  // scroll AFTER the content is committed un-hidden (on a phone it starts far below the summary)
+  useEffect(() => {
+    if (!scrollReq || !open) return;
+    contentRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [scrollReq, open]);
   const toggle = () => setOpen(!open);
   return (
     <>

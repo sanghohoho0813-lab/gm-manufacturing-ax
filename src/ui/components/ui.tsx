@@ -361,7 +361,7 @@ export function CountUp({ value, format = (v: number) => Math.round(v).toLocaleS
 }
 
 // ---------------------------------------------------------------- Segmented control
-export function Segmented<T extends string>({ value, onChange, options, size = 'md', testId }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; icon?: ReactNode }[]; size?: 'sm' | 'md'; testId?: string }) {
+export function Segmented<T extends string>({ value, onChange, options, size = 'md', testId }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; icon?: ReactNode; ariaLabel?: string }[]; size?: 'sm' | 'md'; testId?: string }) {
   return (
     <div className="inline-flex rounded-xl border border-line bg-canvas p-1" role="tablist" data-testid={testId}>
       {options.map((o) => (
@@ -369,6 +369,8 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
           key={o.value}
           role="tab"
           aria-selected={value === o.value}
+          aria-label={o.ariaLabel}
+          title={o.ariaLabel}
           onClick={() => onChange(o.value)}
           className={cx('press inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg font-medium', size === 'sm' ? 'h-8 px-2.5 text-[0.78rem]' : 'h-9 px-3 text-[0.84rem]', value === o.value ? 'bg-raised text-ink shadow-card' : 'text-muted hover:text-ink')}
         >

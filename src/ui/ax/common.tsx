@@ -47,7 +47,11 @@ export function AxLink({ to, children, className, testId }: { to: string; childr
 
 export function useAxHref() {
   const { base } = useTenant();
-  return (to: string) => `${base}/ax${to.startsWith('/') ? to : `/${to}`}`;
+  // targets may be stored as "/ax/quality" (recommendations, also persisted in LIVE) or "quality" — never double "/ax"
+  return (to: string) => {
+    const path = to.replace(/^\/?ax(?=\/|\?|$)/, '').replace(/^\/?/, '/');
+    return `${base}/ax${path === '/' ? '' : path}`;
+  };
 }
 
 /** "계산 근거" — inputs, method and reasons for every recommendation / computed value. */
