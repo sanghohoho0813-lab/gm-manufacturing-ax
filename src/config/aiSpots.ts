@@ -67,7 +67,7 @@ export const AI_SPOTS: AiSpot[] = [
     next: 'LLM이 거래처 성향에 맞춰 문구를 다듬고 협상 포인트 제시',
   },
   {
-    id: 'quality', label: 'AI 품질 브리핑', screen: '품질·시험', types: ['materials_rnd', 'general_mfg'],
+    id: 'quality', label: 'AI 품질 브리핑', screen: '품질검사(GM)·품질관리(누리실링)', types: ['materials_rnd', 'general_mfg'],
     roles: ['owner', 'manager', 'quality', 'production'], method: 'STATISTICAL',
     job: '불량 원인 상위 항목과 공정 조건 신호(표본 수 포함)를 묶어 이번 주 개선 과제 1개를 제안합니다.',
     reads: ['불량 파레토(30일)', '조건 구간별 불량률', '품질 손실비용', '검사 대기'],

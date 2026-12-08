@@ -37,7 +37,11 @@ export function InventoryScreen() {
     for (const m of Object.values(eds.materials)) usage[m.id] = averageDailyUsage(eds, m.id, now);
     return { pos, fg, usage, reorder: reorderSuggestions(eds, now), aged: agedStock(eds, now), value: inventoryValue(eds), turnover: materialTurnover(eds, now) };
   }, [eds, now]);
-  const materials = Object.values(ds.materials);
+  // v5.3: the list opens with what can stop production — engine reorder urgency first, then below safety stock, then days of cover
+  const reorderOf = new Map(d.reorder.map((r) => [r.materialId, r]));
+  const risk = (m: Material) => { const r = reorderOf.get(m.id); return r?.urgency === 'critical' ? 0 : r ? 1 : d.pos[m.id].available < m.safetyStock ? 2 : 3; };
+  const cover = (m: Material) => (d.usage[m.id] ? d.pos[m.id].available / d.usage[m.id] : Number.POSITIVE_INFINITY);
+  const materials = Object.values(ds.materials).sort((a, b) => risk(a) - risk(b) || cover(a) - cover(b) || a.name.localeCompare(b.name));
   const pos = Object.values(ds.purchaseOrders).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const excess = materials.filter((m) => m.category !== 'packaging' && d.usage[m.id] > 0 && d.pos[m.id].available / d.usage[m.id] > 60);
   const showPrice = can('materialPrice.read');
@@ -83,12 +87,24 @@ export function InventoryScreen() {
           search={(m) => `${m.code} ${m.name} ${m.supplier}`}
           columns={[
             { key: 'name', header: '원재료', primary: true, cell: (m) => <span><span className="font-medium">{m.name}</span> <span className="text-[0.74rem] text-muted">{m.code}</span></span>, sort: (m) => m.name },
+            {
+              key: 'state', header: '상태', sort: risk, cell: (m) => {
+                const r = reorderOf.get(m.id);
+                const k = risk(m);
+                return (
+                  <span className="flex flex-wrap items-center gap-1.5" data-testid={`material-state-${m.id}`}>
+                    <Badge tone={k === 0 ? 'danger' : k < 3 ? 'warning' : 'neutral'}>{k === 0 ? '긴급 발주' : k === 1 ? '발주 필요' : k === 2 ? '안전재고 미만' : '정상'}</Badge>
+                    {r && canRun('purchase.create') && <Button size="sm" variant="secondary" loading={pending} onClick={(e) => { e.stopPropagation(); createPo(m.id, r.suggestedQty); }} data-testid={`row-po-${m.id}`}>발주 초안</Button>}
+                  </span>
+                );
+              },
+            },
             { key: 'cat', header: '분류', cell: (m) => CATEGORY_LABEL[m.category] },
             { key: 'onhand', header: '실재고', align: 'right', sort: (m) => d.pos[m.id].onHand, cell: (m) => qtyText(d.pos[m.id].onHand, m.unit) },
             { key: 'reserved', header: '예약', align: 'right', cell: (m) => qtyText(d.pos[m.id].reserved, m.unit) },
             { key: 'avail', header: '가용', align: 'right', sort: (m) => d.pos[m.id].available, cell: (m) => <span className={d.pos[m.id].available < m.safetyStock ? 'font-bold text-danger' : ''}>{qtyText(d.pos[m.id].available, m.unit)}</span> },
-            { key: 'cover', header: '사용 가능 일수', align: 'right', sort: (m) => (d.usage[m.id] ? d.pos[m.id].available / d.usage[m.id] : 9999), cell: (m) => (d.usage[m.id] > 0 ? `${Math.floor(d.pos[m.id].available / d.usage[m.id])}일` : '—') },
-            ...(showPrice ? [{ key: 'price', header: '단가', align: 'right' as const, cell: (m: Material) => `${m.price.toLocaleString('ko-KR')}원/${m.unit}` }] : []),
+            { key: 'cover', header: '사용 가능 일수', align: 'right', sort: (m) => (d.usage[m.id] ? d.pos[m.id].available / d.usage[m.id] : 9999), cell: (m) => (d.usage[m.id] > 0 ? `${Math.floor(d.pos[m.id].available / d.usage[m.id])}일` : <span className="text-muted" title="최근 출고 기록이 없어 일평균 사용량을 계산할 수 없습니다">사용 이력 없음</span>) },
+            ...(showPrice ? [{ key: 'price', header: '단가', align: 'right' as const, cell: (m: Material) => `${m.price.toLocaleString('ko-KR')}원/${m.unit === 'ea' ? '개' : m.unit}` }] : []),
           ]}
         />
       )}

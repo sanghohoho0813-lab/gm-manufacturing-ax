@@ -48,7 +48,7 @@ export function Landing() {
                 고객 요청이 들어오면 원가·재고·생산능력을 계산해 견적과 납기를 정하고, 생산·품질·출하·실제 원가까지 같은 업무 번호로 이어집니다. 두 가지 기업 유형 중 하나를 골라 직접 눌러 보세요.
               </p>
               <div className="mt-6 flex flex-wrap gap-2">
-                {['실제 계산 엔진(규칙·최적화·통계)', 'PC · Mobile · PC+Mobile', '고객 ↔ 직원 양방향 연동', '실증(Proof Event) 기록'].map((t) => (
+                {['실제 계산 엔진(규칙·최적화·통계)', 'PC · Mobile · PC+Mobile', '고객 ↔ 직원 양방향 연동', '실증 증거 기록'].map((t) => (
                   <span key={t} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[0.78rem] text-white/90">
                     <CheckCircle2 className="h-3.5 w-3.5 text-[rgb(var(--wordmark))]" /> {t}
                   </span>
@@ -145,7 +145,7 @@ export function Landing() {
               {[
                 ['고객 행동', '견적·샘플·개발·재주문 요청이 같은 번호로 내부 업무함에 생성'],
                 ['AX 판단', '원가·재고·공정 부하·납기를 계산해 근거와 함께 추천 (LLM 미사용 규칙·최적화·통계)'],
-                ['결과·실증', '생산·품질·출하·실제 원가가 고객 화면과 성과 지표(Proof Event)에 반영'],
+                ['결과·실증', '생산·품질·출하·실제 원가가 고객 화면과 성과 지표·증거 기록에 반영'],
               ].map(([t, d]) => (
                 <div key={t} className="rounded-2xl bg-soft/60 p-4">
                   <div className="text-[0.92rem] font-bold">{t}</div>

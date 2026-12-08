@@ -71,7 +71,7 @@ export const PROOF_EVENT_LABEL: Record<string, string> = {
   'settings.processUpdated': '공정 설정 변경',
   'product.priceUpdated': '기준 판매가 변경',
   'master.productRegistered': '제품·기준 BOM 등록',
-  'baseline.locked': 'Baseline 잠금',
+  'baseline.locked': '도입 전 기준값 확정',
   'request.submitted': '고객 요청 접수',
   'request.received': '요청 담당자 접수',
   'request.answered': '고객 회신',

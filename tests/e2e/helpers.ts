@@ -33,8 +33,11 @@ export async function expectToast(page: Page, text: string | RegExp) {
 }
 
 export async function noHorizontalOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow, 'horizontal overflow (px)').toBeLessThanOrEqual(1);
+  // compare with the layout viewport (clientWidth), not innerWidth: a phone zooms out to fit an overflowing page,
+  // which grows innerWidth to the page width and would hide the overflow (found in round 5 on /ax/planning)
+  const m = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, scale: window.visualViewport?.scale ?? 1 }));
+  expect(m.overflow, 'horizontal overflow (px)').toBeLessThanOrEqual(1);
+  expect(m.scale, 'page is not zoomed out to fit').toBeGreaterThanOrEqual(0.99);
 }
 
 export async function noStuckOverlay(page: Page) {

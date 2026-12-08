@@ -3,15 +3,16 @@
 import { CONDITION_META, conditionLabel } from '@/domain/conditions';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, CheckCircle2, ChevronDown, CircleDot, ShieldCheck } from 'lucide-react';
+import { Check, ChevronDown, ShieldCheck } from 'lucide-react';
 import { useSimple } from '../../shell/ViewMode';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, NumberStepper, PageHeader, Textarea, cx } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { AxLink, Status, qtyText, useAxHref, useNames } from '../common';
 import { executableSteps } from '@/domain/engines/scheduling';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate } from '@/domain/calendar';
 import { useDraft } from '../../hooks/useDraft';
+import { ProgressSteps } from '../../components/progress';
 
 const CAUSES = ['기포 혼입', '충진량 편차', '점도 이상', '이물 혼입', '외관 불량', '기타'];
 const COND_LABEL: Record<string, string> = Object.fromEntries(Object.keys(CONDITION_META).map((k) => [k, conditionLabel(k)]));
@@ -61,12 +62,11 @@ export function WorkOrderScreen({ id }: { id: string }) {
         eyebrow={<AxLink to="planning?tab=workorders">← 작업지시 목록</AxLink>}
         title={`${wo.code} · ${names.product(wo.productId)}`}
         badge={<Status machine="workOrder" status={wo.status} />}
-        desc={`LOT ${wo.lotNo || '작업 시작 시 배정'} · ${wo.qty.toLocaleString('ko-KR')}개 · 착수 ${wo.plannedStart}${wo.reworkCount ? ` · 재작업 ${wo.reworkCount}회` : ''}`}
+        desc={`LOT ${wo.lotNo || '작업 시작 시 배정'} · ${wo.qty.toLocaleString('ko-KR')}개 · 착수 ${formatLocalDate(wo.plannedStart)}${wo.reworkCount ? ` · 재작업 ${wo.reworkCount}회` : ''}`}
         mobileBar
         actions={
           <>
             {wo.status === 'planned' && canRun('workOrder.release') && <Button size="lg" loading={pending} onClick={() => run('workOrder.release', { workOrderId: wo.id }, { expectedVersions: ev }).then((r) => r.ok && toast('원재료를 확보하고 작업을 시작했습니다.'))} data-testid="wo-release">작업 시작(자재 확보)</Button>}
-            {!['completed', 'cancelled'].includes(wo.status) && canRun('workOrder.cancel') && <Button size="sm" variant="ghost" onClick={() => setCancel('')}>작업 취소</Button>}
           </>
         }
       />
@@ -81,18 +81,16 @@ export function WorkOrderScreen({ id }: { id: string }) {
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(((wo.status === 'completed' ? steps.length : wo.currentStepIndex) / Math.max(1, steps.length)) * 100)}%` }} /></div>
         </div>
       )}
-      <ol hidden={simple} className="scrollbar-thin mb-6 mt-2 flex gap-2 overflow-x-auto pb-1" aria-label="공정 진행">
-        {steps.map((s, i) => {
-          const done = wo.status === 'completed' || i < wo.currentStepIndex;
-          const cur = i === wo.currentStepIndex && wo.status !== 'completed';
-          return (
-            <li key={s.id} className={cx('flex min-w-[110px] flex-1 items-center gap-2 rounded-xl border px-3 py-2.5 text-[0.84rem]', done ? 'border-success/30 bg-success/5' : cur ? 'border-primary bg-primary/5 font-bold' : 'border-line bg-raised text-muted')}>
-              {done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success" /> : cur ? <CircleDot className="h-4 w-4 shrink-0 text-primary" /> : <span className="h-4 w-4 shrink-0 rounded-full border border-line" />}
-              {s.name}
-            </li>
-          );
-        })}
-      </ol>
+      {!simple && (
+        <ProgressSteps
+          steps={steps.map((s) => ({ key: s.id, label: s.name }))}
+          current={wo.status === 'planned' ? -1 : wo.currentStepIndex}
+          done={wo.status === 'completed'}
+          label="공정 진행"
+          testId="wo-progress"
+          terminal={wo.status === 'cancelled' ? <>취소된 작업지시입니다{wo.cancelReason ? ` — ${wo.cancelReason}` : ''}.</> : undefined}
+        />
+      )}
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
@@ -214,6 +212,13 @@ export function WorkOrderScreen({ id }: { id: string }) {
           </Card>
         </div>
       </div>
+      {/* destructive action: at the end of the page (PC and phone alike), never the first button under the title */}
+      {!['completed', 'cancelled'].includes(wo.status) && canRun('workOrder.cancel') && (
+        <div className="mt-6 flex flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="wo-manage">
+          <p className="text-[0.82rem] text-ink-2">작업을 멈춰야 하나요? 취소하면 예약된 원재료가 해제됩니다(사유 필수).</p>
+          <Button size="sm" variant="ghost" onClick={() => setCancel('')} data-testid="wo-cancel">작업지시 취소</Button>
+        </div>
+      )}
       <Modal open={!!correct} onClose={() => setCorrect(null)} title="공정 실적 정정" size="sm" footer={<><Button variant="secondary" onClick={() => setCorrect(null)}>취소</Button><Button disabled={!correct || correct.reason.trim().length < 2} loading={pending} onClick={async () => { if (!correct) return; const r = await run('workOrder.correctStep', { stepRecordId: correct.id, goodQty: correct.good, reason: correct.reason }); if (r.ok) { setCorrect(null); toast('정정 기록을 남겼습니다.'); } }}>정정 저장</Button></>}>
         {correct && (
           <div className="space-y-3">

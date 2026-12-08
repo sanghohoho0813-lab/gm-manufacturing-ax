@@ -4,7 +4,10 @@ import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
-import { Badge, Card } from '../../components/ui';
+import { Badge, Card, cx } from '../../components/ui';
+import { formatKRW } from '@/domain/money';
+import { formatLocalDate } from '@/domain/calendar';
+import type { Quote, Shipment } from '@/domain/types';
 import { Icon } from '../../shell/icons';
 import Image from 'next/image';
 import { HeroBackdrop, CartridgeArt, PailArt, ProductVisual } from '../../visuals';
@@ -12,6 +15,44 @@ import { portalBanner, quickActionImage } from '@/config/assets';
 import { usePortalHref } from '../PortalShell';
 import { orderCustomerStatus, requestCustomerStatus, quoteCustomerStatus } from '@/domain/customerStatus';
 import { TONE } from './My';
+
+/**
+ * The customer's open decisions first (v5.3): a quote waiting for their answer (amount + deadline, one
+ * tap from accepting) and deliveries to confirm on arrival. Only the customer's own records reach this
+ * screen (role projection), so nothing here can show another company's data.
+ */
+function DecideCard({ quotes, shipments, simple }: { quotes: Quote[]; shipments: Shipment[]; simple?: boolean }) {
+  const href = usePortalHref();
+  const { ds } = useTenant();
+  if (!quotes.length && !shipments.length) return null;
+  const q = [...quotes].sort((a, b) => a.validUntil.localeCompare(b.validUntil))[0];
+  const sh = shipments[0];
+  const total = q ? q.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0) : 0;
+  const n = quotes.length + shipments.length;
+  return (
+    <section className={cx('flex flex-col gap-3 rounded-2xl bg-accent/[0.07] p-5 ring-1 ring-accent/30', !simple && 'mb-5')} aria-labelledby="decide-title" data-testid="portal-decide">
+      <div className="text-[0.78rem] font-bold text-accent" id="decide-title">확인이 필요한 일 {n}건</div>
+      {q && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="text-[1.05rem] font-bold">견적 {q.code} · {formatKRW(total)}{quotes.length > 1 ? ` 외 ${quotes.length - 1}건` : ''}</div>
+            <p className="text-[0.84rem] text-ink-2">유효기간 {formatLocalDate(q.validUntil)}까지 · 납기 {q.promisedDate ? formatLocalDate(q.promisedDate) : '협의'} — 수락하면 바로 주문이 접수됩니다.</p>
+          </div>
+          <Link href={href('my?tab=quotes')} className="press inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-5 text-[0.92rem] font-bold text-on-primary hover:brightness-110" data-testid="portal-decide-quote">견적 확인·수락 <ArrowRight className="h-4 w-4" /></Link>
+        </div>
+      )}
+      {sh && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="text-[1.05rem] font-bold">배송 중 · 주문 {ds.orders[sh.orderId]?.code ?? ''}{shipments.length > 1 ? ` 외 ${shipments.length - 1}건` : ''}</div>
+            <p className="text-[0.84rem] text-ink-2">{sh.carrier} {sh.trackingNo} — 도착하면 수령 확인을 눌러 주세요.</p>
+          </div>
+          <Link href={href(`orders/${sh.orderId}`)} className={cx('press inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-5 text-[0.92rem] font-bold', q ? 'border border-line bg-raised text-ink' : 'bg-primary text-on-primary hover:brightness-110')} data-testid="portal-decide-receipt">배송 확인·수령 <ArrowRight className="h-4 w-4" /></Link>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function PortalHome() {
   const { profile, ds, member } = useTenant();
@@ -21,6 +62,7 @@ export function PortalHome() {
   const products = Object.values(ds.products).filter((x) => x.status === 'active').slice(0, 6);
   const me = member.customerId ? ds.customers[member.customerId] : null;
   const myQuotes = Object.values(ds.quotes).filter((q) => q.status === 'sent');
+  const myDeliveries = Object.values(ds.shipments).filter((x) => x.status === 'shipped' && !x.receivedConfirmedByCustomer);
   const myOrders = Object.values(ds.orders).filter((o) => !['closed', 'cancelled', 'delivered'].includes(o.status));
   const myReq = Object.values(ds.requests).filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
   const apps = [...new Set(Object.values(ds.products).flatMap((x) => x.applications))].slice(0, 6);
@@ -31,6 +73,7 @@ export function PortalHome() {
         more="제품·메뉴 전체 보기"
         summary={
           <div className="space-y-4">
+            {me && <DecideCard quotes={myQuotes} shipments={myDeliveries} simple />}
             <section className="rounded-3xl bg-shell p-6 text-on-shell" aria-labelledby="ph-simple">
               <p className="text-[0.82rem] font-semibold text-wordmark">{p.brandLine}</p>
               <h1 id="ph-simple" className="mt-1 text-[1.5rem] font-bold leading-snug">{p.heroTitle}</h1>
@@ -53,6 +96,7 @@ export function PortalHome() {
           </div>
         }
       >
+      {me && <DecideCard quotes={myQuotes} shipments={myDeliveries} />}
       <section className="relative -mx-4 overflow-hidden rounded-none text-white md:mx-0 md:rounded-3xl">
         <HeroBackdrop />
         <div className="relative grid items-center gap-6 px-6 py-10 md:grid-cols-[1.3fr_1fr] md:px-10 md:py-14">

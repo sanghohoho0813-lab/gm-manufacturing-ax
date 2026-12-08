@@ -54,7 +54,7 @@ export function QualityScreen() {
 
   return (
     <div>
-      <PageHeader title={ds.meta.type === 'materials_rnd' ? '품질·시험' : '품질관리'} desc="검사 결과는 제품 규격(최소·최대)과 자동 비교해 합격/불합격을 판정합니다. 불합격은 재작업·폐기·특채 중 하나로 처리해야 다음 공정으로 넘어갑니다."  actions={<AiButton spot="quality" request={{ spot: 'quality' }} />} />
+      <PageHeader title={ds.meta.type === 'materials_rnd' ? '품질검사' : '품질관리'} desc="검사 결과는 제품 규격(최소·최대)과 자동 비교해 합격/불합격을 판정합니다. 불합격은 재작업·폐기·특채 중 하나로 처리해야 다음 공정으로 넘어갑니다."  actions={<AiButton spot="quality" request={{ spot: 'quality' }} />} />
       <ErrorBox error={error} onDismiss={clearError} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'inspect', label: '검사 대기·처리', count: pending_.length }, { value: 'analysis', label: '불량·편차 분석' }, { value: 'trace', label: 'LOT 추적' }]} />
       {tab === 'inspect' && (

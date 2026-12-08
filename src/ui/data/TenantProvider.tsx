@@ -45,7 +45,8 @@ export interface TenantCtx {
 
 const Ctx = createContext<TenantCtx | null>(null);
 
-const DEFAULT_PORTAL_MEMBER: Record<string, string> = { gm: 'gm_cu_c07', sme: 'sme_cu_c01' };
+// v5.3: the demo portal opens as a customer who has something to decide (sme: a sent quote · gm: a delivery to confirm + a development request)
+const DEFAULT_PORTAL_MEMBER: Record<string, string> = { gm: 'gm_cu_c06', sme: 'sme_cu_c04' };
 const sessionKey = (slug: string, surface: Surface) => `gmx:session:v1:${slug}:${surface}`;
 
 function readSession(slug: string, surface: Surface): string | null {

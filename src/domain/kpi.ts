@@ -39,7 +39,7 @@ export const KPI_CONTRACTS: KpiContract[] = [
     key: 'b_copq', type: 'general_mfg', category: 'COST', name: '불량·재작업·폐기 손실비용', unit: '원/30일',
     formula: 'Σ(재작업 수량 × 재작업 단가) + Σ(폐기·공정불량 수량 × 표준 단위원가)',
     numerator: '재작업·폐기 비용 합계', denominator: '— (30일 합계)', period: '최근 30일(롤링)',
-    comparison: '도입 전 30일(Baseline Lock) vs 도입 후 같은 길이 기간, 제품 구성 비율 병기',
+    comparison: '도입 전 30일(기준값 확정) vs 도입 후 같은 길이 기간, 제품 구성 비율 병기',
     minSample: 10, sampleUnit: '작업지시', source: '공정 실적·품질검사 처리 기록(실제 입력)',
     missing: '공정 실적이 없는 작업지시는 제외하고 커버리지(%)를 표시',
     confounders: '제품 구성 변화, 신규 작업자, 원료 LOT 변경, 설비 정비', owner: '공장장', lowerIsBetter: true,
@@ -60,7 +60,7 @@ export const KPI_CONTRACTS: KpiContract[] = [
   {
     key: 'b_quote_response', type: 'general_mfg', category: 'SUPPORT', name: '견적 응답시간(중앙값)', unit: '시간',
     formula: '견적 발송 시각 − 고객 요청 접수 시각의 중앙값', numerator: '—', denominator: '—', period: '최근 90일 발송 견적',
-    comparison: '도입 전 수기 견적 처리시간 실측(Baseline)', minSample: 10, sampleUnit: '발송 견적', source: '요청·견적 이력',
+    comparison: '도입 전 수기 견적 처리시간 실측(기준값)', minSample: 10, sampleUnit: '발송 견적', source: '요청·견적 이력',
     missing: '고객 요청 없이 작성된 견적 제외', confounders: '견적 난이도, 담당자 부재', owner: '영업 책임자', lowerIsBetter: true,
   },
   // ------------------------------------------------ TYPE A (materials R&D)
@@ -68,7 +68,7 @@ export const KPI_CONTRACTS: KpiContract[] = [
     key: 'a_material_cost', type: 'materials_rnd', category: 'COST', name: 'kg당 배합 재료원가(동일 단가 기준)', unit: '원/kg',
     formula: 'Σ(생산 kg × 사용 배합의 kg당 재료원가) ÷ Σ생산 kg — 비교 시 두 기간 모두 같은 단가표 적용',
     numerator: '생산량 가중 재료원가', denominator: '생산 kg', period: '최근 90일 생산',
-    comparison: '단가 변동 효과를 제거하기 위해 Baseline 배합과 현재 배합을 동일 단가표로 재계산', minSample: 10, sampleUnit: '작업지시',
+    comparison: '단가 변동 효과를 제거하기 위해 기준 배합과 현재 배합을 동일 단가표로 재계산', minSample: 10, sampleUnit: '작업지시',
     source: '승인 배합·작업지시 생산 기록', missing: '배합이 연결되지 않은 생산은 제외', confounders: '제품 구성 변화, 원료 단가 변동(정규화로 제거)', owner: '연구소장', lowerIsBetter: true,
   },
   {

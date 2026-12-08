@@ -220,7 +220,7 @@ export function PortalOrderDetail({ id }: { id: string }) {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const o = ds.orders[id];
-  if (!o) return <Notice tone="warning" title="주문을 찾을 수 없습니다." />;
+  if (!o) return <NotFound what="주문" />;
   const s = orderCustomerStatus(ds, o);
   const steps = executableSteps(ds);
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
@@ -279,7 +279,7 @@ export function PortalRequestDetail({ id }: { id: string }) {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const r = ds.requests[id];
-  if (!r) return <Notice tone="warning" title="요청을 찾을 수 없습니다." />;
+  if (!r) return <NotFound what="요청" />;
   const s = requestCustomerStatus(ds, r);
   const prj = r.linkedProjectId ? ds.projects[r.linkedProjectId] : null;
   const exps = prj ? Object.values(ds.experiments).filter((e) => e.projectId === prj.id && e.status !== 'cancelled') : [];
@@ -309,6 +309,22 @@ export function PortalRequestDetail({ id }: { id: string }) {
         {r.message && <p className="mt-2 whitespace-pre-wrap text-[0.86rem] text-ink-2">{r.message}</p>}
         {r.answer && <Notice tone="success" title="담당자 회신">{r.answer}</Notice>}
       </Card>
+    </div>
+  );
+}
+
+/** A record this customer cannot see (another company's, or a wrong address): say why and give the way back. */
+function NotFound({ what }: { what: '주문' | '요청' }) {
+  const href = usePortalHref();
+  return (
+    <div className="mx-auto max-w-lg py-10" data-testid="portal-not-found">
+      <Notice tone="warning" title={`${what}을(를) 찾을 수 없습니다.`}>
+        주소가 잘못되었거나, 다른 회사의 {what}이라 이 계정에서는 볼 수 없습니다.
+      </Notice>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link href={href('my')} className="press inline-flex min-h-[44px] items-center rounded-xl bg-primary px-4 text-[0.88rem] font-bold text-on-primary" data-testid="portal-not-found-my">내 요청·주문으로</Link>
+        <Link href={href('')} className="press inline-flex min-h-[44px] items-center rounded-xl border border-line px-4 text-[0.88rem]">고객 플랫폼 홈</Link>
+      </div>
     </div>
   );
 }

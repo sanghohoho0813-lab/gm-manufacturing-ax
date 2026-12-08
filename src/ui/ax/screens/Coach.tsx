@@ -127,15 +127,16 @@ export function CoachScreen() {
               <div className="mt-3">
                 <Explain method={METHOD[c.method]} inputs={c.inputs as Record<string, string | number>} reasons={['추천 → 사용 데이터 → 핵심 근거 → 다음 행동 순서로 판단합니다.', '사람이 채택해야 실행되며, 중요한 금전·생산 결정은 자동 실행하지 않습니다.']} />
               </div>
-              <div className="mt-auto flex flex-wrap gap-2 pt-4">
-                <Button size="sm" variant="secondary" onClick={() => router.push(href(c.route))}>바로 이동 <ArrowRight className="h-4 w-4" /></Button>
+              {/* one decision row (채택 · 보류 · 무시 never wrap apart), then the plain "go there" link */}
+              <div className="mt-auto space-y-2 pt-4">
                 {rec && (rec.status === 'exposed' || rec.status === 'deferred') && canRun('recommendation.adopt') && (
-                  <>
-                    <Button size="sm" onClick={() => adopt(rec)} data-testid={`adopt-${c.type}`}>채택</Button>
-                    <Button size="sm" variant="ghost" onClick={() => run('recommendation.defer', { recommendationId: rec.id })}>보류</Button>
-                    <Button size="sm" variant="ghost" onClick={() => { setDismiss(rec); setReason(''); }}>무시</Button>
-                  </>
+                  <div className="flex gap-2">
+                    <Button size="sm" className="flex-1" onClick={() => adopt(rec)} data-testid={`adopt-${c.type}`}>채택</Button>
+                    <Button size="sm" variant="secondary" className="shrink-0" onClick={() => run('recommendation.defer', { recommendationId: rec.id })}>보류</Button>
+                    <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { setDismiss(rec); setReason(''); }}>무시</Button>
+                  </div>
                 )}
+                <Button size="sm" variant="ghost" className="w-full justify-center" onClick={() => router.push(href(c.route))}>바로 이동 <ArrowRight className="h-4 w-4" /></Button>
               </div>
               {rec && (rec.status === 'adopted' || rec.status === 'executed' || rec.status === 'result_recorded') && (
                 <p className="mt-2 flex items-start gap-1.5 text-[0.76rem] text-ink-2"><Clock className="mt-0.5 h-3.5 w-3.5" /> {progressOf(eds, rec).evidence}</p>
@@ -147,9 +148,10 @@ export function CoachScreen() {
 
       <Section className="mt-8" title="추천 실행 추적" desc="노출 → 채택 → 실제 실행 → 결과 확인을 같은 추천 ID로 연결합니다.">
         <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[review7, review14].map((r) => (
+          {/* identical windows say the same thing once */}
+          {(JSON.stringify({ ...review7, windowDays: 0 }) === JSON.stringify({ ...review14, windowDays: 0 }) ? [review14] : [review7, review14]).map((r) => (
             <Card key={r.windowDays} className="col-span-2 p-4">
-              <div className="text-[0.82rem] font-bold">최근 {r.windowDays}일</div>
+              <div className="text-[0.82rem] font-bold">최근 {r.windowDays}일{r.windowDays === 14 && JSON.stringify({ ...review7, windowDays: 0 }) === JSON.stringify({ ...review14, windowDays: 0 }) ? ' (최근 7일도 같음)' : ''}</div>
               <div className="mt-2 grid grid-cols-5 gap-2 text-center">
                 {[
                   ['노출', r.exposed],

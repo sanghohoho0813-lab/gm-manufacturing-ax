@@ -106,7 +106,7 @@ export function GuideScreen() {
         </div>
       )}
       {tab === 'loop' && (
-        <Section desc="고객 화면과 직원 화면을 오가며 한 건의 업무를 끝까지 처리해 보세요. 진행 표시는 실제 기록(Proof Event)이 생겼는지로 판단합니다.">
+        <Section desc="고객 화면과 직원 화면을 오가며 한 건의 업무를 끝까지 처리해 보세요. 진행 표시는 실제 증거 기록이 생겼는지로 판단합니다.">
           <ol className="grid gap-2 md:grid-cols-2" data-testid="loop-steps">
             {loop.map((s, i) => (
               <li key={s.t}>
@@ -122,7 +122,7 @@ export function GuideScreen() {
         </Section>
       )}
       {tab === 'beforeafter' && (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-raised">
+        <div className="relative overflow-x-auto rounded-2xl border border-line bg-raised">
           <table className="w-full min-w-[760px] text-[0.86rem]">
             <thead className="bg-canvas/80 text-left text-[0.78rem] text-muted"><tr><th className="px-4 py-3">업무</th><th className="px-4">도입 전</th><th className="px-4">AX 도입 후</th><th className="px-4">담당</th></tr></thead>
             <tbody>
@@ -140,7 +140,7 @@ export function GuideScreen() {
       )}
       {tab === 'principles' && (
         <Section desc="LLM(생성형 AI)을 억지로 쓰지 않고, 문제에 맞는 계산 방식을 선택했습니다. 모든 추천은 입력값·계산 근거와 함께 표시되고, 중요한 결정은 사람이 승인합니다.">
-          <div className="overflow-x-auto rounded-2xl border border-line bg-raised">
+          <div className="relative overflow-x-auto rounded-2xl border border-line bg-raised">
             <table className="w-full min-w-[980px] text-[0.82rem]">
               <thead className="bg-canvas/80 text-left text-[0.76rem] text-muted"><tr>{['기능', '업무 질문', '입력', '방법', '출력', '왜 이 방법', '오류 비용', '승인'].map((h) => <th key={h} className="px-3 py-2.5">{h}</th>)}</tr></thead>
               <tbody>
@@ -197,7 +197,7 @@ export function GuideScreen() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-[0.74rem] text-muted">하한은 가정 효과의 50%만 실현되는 경우입니다. 실제 효과는 12주 실증에서 Baseline과 같은 공식으로 측정합니다.</p>
+            <p className="mt-3 text-[0.74rem] text-muted">하한은 가정 효과의 50%만 실현되는 경우입니다. 실제 효과는 12주 실증에서 도입 전 기준값과 같은 공식으로 측정합니다.</p>
           </Card>
         </div>
       )}

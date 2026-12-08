@@ -52,6 +52,8 @@ export function FormulationScreen() {
   const cands = useMemo(() => analyzeCandidates(eds, req), [eds, JSON.stringify(req)]); // eslint-disable-line react-hooks/exhaustive-deps
   const conflict = costPerformanceConflict(req, cands);
   const variants = useMemo(() => (effectiveBase ? generateVariants(eds, effectiveBase, req) : []), [eds, effectiveBase, JSON.stringify(req)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // one emphasised action: the rule-clean variant with the largest saving (a cost fact, not a safety claim — it still needs testing)
+  const bestVariant = variants.slice(0, 6).filter((v) => v.violations.length === 0 && v.savingPerKg > 0).sort((a, b) => b.savingPerKg - a.savingPerKg)[0]?.key;
   const base = ds.formulations[effectiveBase];
   const contribution = base ? base.lines.map((l) => ({ id: l.materialId, value: Math.round(((l.bp / 10) * (ds.materials[l.materialId]?.price ?? 0)) / 1000) })).sort((a, b) => b.value - a.value) : [];
 
@@ -110,16 +112,16 @@ export function FormulationScreen() {
           <Notice tone={conflict.hasConflict ? 'warning' : 'success'} title={conflict.hasConflict ? '목표 원가와 목표 물성 충돌' : '충돌 진단'}>{conflict.summary}</Notice>
           <Card>
             <CardHeader title="배합 후보 분석" sub="검증 충족 → 시험 필요 → 부적합 순 · kg당 재료원가(공정 손실 포함, 현재 단가)" icon={<Atom className="h-5 w-5 text-g-ax" />} />
-            <div className="overflow-x-auto px-5 pb-5 pt-3">
+            <div className="relative overflow-x-auto px-5 pb-5 pt-3">
               <table className="w-full min-w-[640px] text-[0.84rem]" data-testid="candidates">
-                <thead className="text-left text-[0.74rem] text-muted"><tr><th className="py-1.5">배합</th><th>상태</th><th className="text-right">원가/kg</th><th>판정</th><th>목표 물성(측정값)</th></tr></thead>
+                <thead className="text-left text-[0.74rem] text-muted"><tr><th className="py-1.5 pr-3">배합</th><th className="pr-3">상태</th><th className="whitespace-nowrap pr-4 text-right">원가(원/kg)</th><th className="whitespace-nowrap pr-3">물성 판정</th><th>목표 물성(측정값)</th></tr></thead>
                 <tbody>
                   {cands.slice(0, 8).map((c) => (
                     <tr key={c.formulationId} className="row-hover border-t border-line align-top">
-                      <td className="py-2.5 pr-2"><div className="font-medium">{c.code}</div><div className="text-[0.72rem] text-muted">{c.name}</div></td>
-                      <td className="py-2.5 pr-2"><Status machine="formulation" status={c.status} /></td>
-                      <td className="num py-2.5 pr-2 text-right">{c.costPerKg.toLocaleString('ko-KR')}{c.meetsCost === false && <div className="text-[0.7rem] text-danger">목표 초과</div>}</td>
-                      <td className="py-2.5 pr-2"><Badge tone={c.verdict === 'verified_match' ? 'success' : c.verdict === 'needs_test' ? 'warning' : 'danger'}>{c.verdict === 'verified_match' ? '검증 충족' : c.verdict === 'needs_test' ? '시험 필요' : '부적합'}</Badge></td>
+                      <td className="py-2.5 pr-3"><div className="num whitespace-nowrap font-medium">{c.code}</div><div className="text-[0.72rem] text-muted">{c.name}</div></td>
+                      <td className="py-2.5 pr-3"><Status machine="formulation" status={c.status} /></td>
+                      <td className="num whitespace-nowrap py-2.5 pr-4 text-right">{c.costPerKg.toLocaleString('ko-KR')}{c.meetsCost === false && <div className="text-[0.72rem] text-danger">{req.targetCostPerKg ? `목표보다 +${(c.costPerKg - req.targetCostPerKg).toLocaleString('ko-KR')}` : '목표 초과'}</div>}{c.meetsCost === true && <div className="text-[0.72rem] text-success">목표 이하</div>}</td>
+                      <td className="whitespace-nowrap py-2.5 pr-3"><Badge tone={c.verdict === 'verified_match' ? 'success' : c.verdict === 'needs_test' ? 'warning' : 'danger'}>{c.verdict === 'verified_match' ? '검증 충족' : c.verdict === 'needs_test' ? '시험 필요' : '부적합'}</Badge></td>
                       <td className="py-2.5"><CheckChips c={c} /><div className="mt-1 text-[0.72rem] text-muted">{c.reasons.slice(0, 2).join(' · ')}</div></td>
                     </tr>
                   ))}
@@ -139,10 +141,10 @@ export function FormulationScreen() {
           <div className="space-y-3 xl:col-span-2" data-testid="variants">
             {variants.length === 0 && <Notice tone="info" title="대체 후보가 없습니다" />}
             {variants.slice(0, 6).map((v) => (
-              <Card key={v.key} className="p-4">
+              <Card key={v.key} className="p-4" data-best={v.key === bestVariant ? 'true' : undefined}>
                 <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2 font-bold">{v.changeSummary}{v.forced && <Badge tone="warning" icon={<ShieldAlert className="h-3.5 w-3.5" />}>제외 조건 — 대체 필수</Badge>}{v.violations.length > 0 && <Badge tone="danger">규칙 위반 {v.violations.length}</Badge>}</div>
+                    <div className="flex flex-wrap items-center gap-2 font-bold">{v.changeSummary}{v.key === bestVariant && <Badge tone="info">절감 폭 최대 · 시험 전 가설</Badge>}{v.forced && <Badge tone="warning" icon={<ShieldAlert className="h-3.5 w-3.5" />}>제외 조건 — 대체 필수</Badge>}{v.violations.length > 0 && <Badge tone="danger">규칙 위반 {v.violations.length}</Badge>}</div>
                     <div className="mt-1 text-[0.8rem] text-ink-2">{v.note}</div>
                     <div className="mt-1 text-[0.76rem] text-muted">재측정 필요: {v.propertiesToMeasure.map((k) => PROPERTY_META[k].label).join(', ')}</div>
                     {v.violations.map((x) => <div key={x.rule} className="text-[0.76rem] text-danger">{x.rule}: {x.detail}</div>)}
@@ -153,7 +155,7 @@ export function FormulationScreen() {
                     {req.targetCostPerKg && <div className="text-[0.72rem] text-muted">{v.costPerKg <= req.targetCostPerKg ? '목표 원가 충족' : '목표 원가 초과'}</div>}
                   </div>
                 </div>
-                {canRun('formulation.createDraft') && <Button className="mt-3" size="sm" icon={<FlaskConical className="h-4 w-4" />} loading={pending} disabled={v.violations.length > 0} onClick={() => saveVariant(v)} data-testid="save-variant">후보 배합 저장 + 시험 계획</Button>}
+                {canRun('formulation.createDraft') && <Button className="mt-3" size="sm" variant={v.key === bestVariant ? 'primary' : 'secondary'} icon={<FlaskConical className="h-4 w-4" />} loading={pending} disabled={v.violations.length > 0} onClick={() => saveVariant(v)} data-testid="save-variant">후보 배합 저장 + 시험 계획</Button>}
               </Card>
             ))}
           </div>

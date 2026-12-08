@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, CheckCircle2, Save, Send } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, Save, Send } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
-import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Textarea } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, cx, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Textarea } from '../../components/ui';
 import { StackedBar } from '../../charts/charts';
 import { Modal, useToast } from '../../components/overlay';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { AiButton, appendDraft } from '../AiAssist';
+import { quoteDecision, type QuoteDecision } from '../quoteDecision';
 
 import type { QuoteLineAnalysis } from '@/domain/engines/quoteAnalysis';
 import { quoteAnalysisFor } from '@/domain/ai/actions';
@@ -54,6 +55,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
   const total = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   const totalCost = q.lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0);
   const ev = { [q.id]: q.version };
+  const decision = can('cost.read') ? quoteDecision(lines, analyses, ds.settings.minMarginBp, request?.requestedDueDate ? '고객 요청' : '약속', ['draft', 'pending_approval'].includes(q.status)) : null;
 
   async function save() {
     return run('quote.update', { quoteId: q.id, lines, promisedDate: promised || null, internalNote: note, customerNote: custNote }, { expectedVersions: ev });
@@ -82,6 +84,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
         mobileBar
         actions={
           <>
+            {/* phones: the decision in one line, right above the buttons it is about (PC shows the full strip below) */}
+            {decision && <div className="basis-full truncate text-[0.76rem] font-medium text-ink-2 lg:hidden" data-testid="quote-decision-short">{decision.short}</div>}
             {editable && <Button size="sm" variant="secondary" icon={<Save className="h-4 w-4" />} disabled={!dirty} loading={pending} onClick={() => save().then((r) => r.ok && toast('저장했습니다.'))} data-testid="quote-save">저장</Button>}
             {q.status === 'draft' && canRun('quote.submit') && <Button size="sm" loading={pending} onClick={() => submit(false)} data-testid="quote-submit">승인 요청·확정</Button>}
             {q.status === 'pending_approval' && canRun('quote.approve') && (
@@ -93,11 +97,12 @@ export function QuoteWorkbench({ id }: { id: string }) {
             {q.status === 'pending_approval' && !canRun('quote.approve') && <Badge tone="warning">대표·관리자 승인 대기 — 역할을 대표로 바꿔 승인해 보세요</Badge>}
             {q.status === 'approved' && canRun('quote.send') && <Button size="sm" icon={<Send className="h-4 w-4" />} loading={pending} onClick={() => run('quote.send', { quoteId: q.id }, { expectedVersions: ev }).then((r) => r.ok && toast('고객에게 발송했습니다. 고객 포털에 바로 표시됩니다.'))} data-testid="quote-send">고객에게 발송</Button>}
             {['sent', 'declined', 'expired'].includes(q.status) && canRun('quote.revise') && <Button size="sm" variant="secondary" loading={pending} onClick={() => run<{ quoteId: string }>('quote.revise', { quoteId: q.id }).then((r) => { if (r.ok) { toast('개정 견적을 만들었습니다.'); router.push(href(`quotes/${r.result.quoteId}`)); } })}>개정 견적</Button>}
-            {['draft', 'pending_approval', 'approved', 'sent'].includes(q.status) && canRun('quote.cancel') && <Button size="sm" variant="ghost" onClick={() => { setReturnNote(''); setModal('cancel'); }}>취소</Button>}
+            {['draft', 'pending_approval', 'approved', 'sent'].includes(q.status) && canRun('quote.cancel') && <Button size="sm" variant="ghost" onClick={() => { setReturnNote(''); setModal('cancel'); }} data-testid="quote-cancel">견적 취소</Button>}
           </>
         }
       />
       <ErrorBox error={error && error.code !== 'DUE_CONFLICT' ? error : null} onDismiss={clearError} />
+      {decision && <DecisionStrip decision={decision} />}
       {q.rejectNote && q.status === 'draft' && <div className="mb-4"><Notice tone="warning" title="대표 반려 의견">{q.rejectNote}</Notice></div>}
       {q.approvalReason && q.status === 'pending_approval' && <div className="mb-4"><Notice tone="warning" title="승인이 필요한 이유">{q.approvalReason}</Notice></div>}
 
@@ -116,10 +121,10 @@ export function QuoteWorkbench({ id }: { id: string }) {
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <Field label="수량(개)" htmlFor={`qty-${i}`}>
-                    <Input id={`qty-${i}`} inputMode="numeric" value={l.qty} disabled={!editable} onChange={(e) => setLines((s) => s.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)))} className="num" />
+                    <Input id={`qty-${i}`} inputMode="numeric" value={l.qty.toLocaleString('ko-KR')} disabled={!editable} onChange={(e) => setLines((s) => s.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)))} className="num" />
                   </Field>
                   <Field label="제안 단가(원)" htmlFor={`price-${i}`} hint={a ? `목표 마진 ${bpToPct(ds.settings.targetMarginBp, 0)} 기준 권장가 ${a.suggestedPrice.toLocaleString('ko-KR')}원` : undefined}>
-                    <Input id={`price-${i}`} inputMode="numeric" value={l.unitPrice} disabled={!editable} onChange={(e) => setLines((s) => s.map((x, j) => (j === i ? { ...x, unitPrice: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)))} className="num" data-testid={`price-input-${i}`} />
+                    <Input id={`price-${i}`} inputMode="numeric" value={l.unitPrice.toLocaleString('ko-KR')} disabled={!editable} onChange={(e) => setLines((s) => s.map((x, j) => (j === i ? { ...x, unitPrice: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)))} className="num" data-testid={`price-input-${i}`} />
                   </Field>
                   <div className="rounded-xl bg-canvas p-3">
                     <div className="text-[0.76rem] text-muted">예상 마진</div>
@@ -232,6 +237,36 @@ export function QuoteWorkbench({ id }: { id: string }) {
         </Field>
       </Modal>
     </div>
+  );
+}
+
+const TONE_ICON = { ok: CheckCircle2, warn: AlertTriangle, neutral: Circle } as const;
+const TONE_CLS = { ok: 'text-success', warn: 'text-warning', neutral: 'text-muted' } as const;
+const TONE_WORD = { ok: '충족', warn: '확인 필요', neutral: '정보' } as const;
+
+/** The three facts the approver decides on, side by side (icon + word + text: never colour alone). */
+function DecisionStrip({ decision }: { decision: QuoteDecision }) {
+  return (
+    <section className="mb-4 rounded-2xl border border-line bg-raised p-4 shadow-card" aria-label="결정 요약" data-testid="quote-decision">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-[0.92rem] font-bold">결정 요약</h2>
+        <span className="text-[0.72rem] text-muted">원가·납기 엔진 계산값 · 수량·단가를 바꾸면 바로 다시 계산</span>
+      </div>
+      <ul className="grid gap-2 md:grid-cols-3">
+        {decision.items.map((it) => {
+          const I = TONE_ICON[it.tone];
+          return (
+            <li key={it.key} className="flex items-start gap-2 rounded-xl bg-canvas p-3" data-testid={`quote-decision-${it.key}`} data-tone={it.tone}>
+              <I className={cx('mt-0.5 h-4 w-4 shrink-0', TONE_CLS[it.tone])} aria-hidden />
+              <div className="min-w-0">
+                <div className="text-[0.76rem] font-bold text-ink-2">{it.label} <span className={cx('font-medium', TONE_CLS[it.tone])}>· {TONE_WORD[it.tone]}</span></div>
+                <div className="num text-[0.86rem] leading-snug">{it.text}</div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

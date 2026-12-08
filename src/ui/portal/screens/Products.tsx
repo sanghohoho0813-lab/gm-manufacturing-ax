@@ -33,7 +33,7 @@ export function ProductList() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="제품명·코드·용도 검색" className="pl-9" aria-label="제품 검색" data-testid="product-search" />
         </div>
-        <div className="scrollbar-thin flex gap-1.5 overflow-x-auto">
+        <div className="scrollbar-thin flex gap-1.5 relative overflow-x-auto">
           {['', ...apps].map((a) => <button key={a || 'all'} onClick={() => setApp(a)} className={cx('press h-10 whitespace-nowrap rounded-full border px-4 text-[0.84rem]', app === a ? 'border-primary bg-primary text-on-primary' : 'border-line bg-raised')}>{a || '전체'}</button>)}
         </div>
       </div>
@@ -69,7 +69,7 @@ export function ProductList() {
         </div>
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="제품 사양 비교" size="lg" testId="compare-modal">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[520px] text-[0.84rem]">
             <thead><tr><th className="py-2 text-left text-muted">항목</th>{cmp.map((id) => <th key={id} className="py-2 text-left">{ds.products[id].name}</th>)}</tr></thead>
             <tbody>

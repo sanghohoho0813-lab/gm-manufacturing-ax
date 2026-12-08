@@ -115,7 +115,7 @@ export function SettingsScreen() {
           )}
           <Card>
             <CardHeader title="역할별 권한표" sub="✓ 허용 · △ 부분(승인권자·본인 데이터만) · × 불가 — 서버 명령 권한과 같은 표에서 생성" />
-            <div className="overflow-x-auto px-5 pb-5 pt-3">
+            <div className="relative overflow-x-auto px-5 pb-5 pt-3">
               <table className="w-full min-w-[760px] text-[0.82rem]" data-testid="permission-matrix">
                 <thead><tr><th className="py-2 text-left text-muted">권한</th>{ROLES.map((r) => <th key={r} className="py-2 text-center text-[0.76rem] text-muted">{ROLE_LABEL[r]}</th>)}</tr></thead>
                 <tbody>
@@ -167,7 +167,7 @@ export function SettingsScreen() {
         <Card className="p-5">
           <div className="mb-1 font-bold">제조 공정 (다른 업종에 맞게 이름·순서·능력·비용 변경)</div>
           <p className="mb-4 text-[0.8rem] text-muted">작업 공정 순서: 자재 투입(계량) → 가공(1개 이상) → 품질검사(1개) → 포장. 진행 중인 작업지시가 있으면 순서·구성 변경은 막히고 이름·능력·비용만 바꿀 수 있습니다.</p>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[820px] text-[0.84rem]" data-testid="process-editor">
               <thead className="text-left text-[0.74rem] text-muted"><tr><th className="py-1">순서</th><th>공정 이름</th><th>유형</th><th className="text-right">일 처리능력</th><th className="text-right">단위 가공비</th><th className="text-right">셋업비</th><th className="text-center">사용</th></tr></thead>
               <tbody>
@@ -206,7 +206,7 @@ export function SettingsScreen() {
       {tab === 'ai' && (
         <div className="space-y-4">
           <Notice tone="info" title="AI 버튼 = AI가 맡을 역할이 정해진 위치">지금은 각 버튼이 규칙·최적화·통계 엔진으로 실제 데이터를 정리해 브리핑과 초안을 만듭니다(외부 AI API 미연결, 비용 없음). 승인 후 같은 버튼에 서버 전용 LLM을 연결하면, 같은 근거 묶음으로 문장을 쓰고 질문에 답합니다. 숫자는 항상 계산 엔진에서 나오고 LLM이 만들지 않습니다.</Notice>
-          <div className="overflow-x-auto rounded-2xl border border-line bg-raised">
+          <div className="relative overflow-x-auto rounded-2xl border border-line bg-raised">
             <table className="w-full min-w-[860px] text-[0.82rem]" data-testid="ai-spots">
               <thead className="text-left text-[0.76rem] text-muted"><tr><th className="px-4 py-2">AI 버튼(화면)</th><th>AI가 하는 일</th><th>읽는 데이터</th><th>사람이 결정</th><th className="pr-4">AI 연결 후</th></tr></thead>
               <tbody>

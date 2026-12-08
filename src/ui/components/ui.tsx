@@ -400,7 +400,9 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; count?: number }[] }) {
   return (
-    <div className="scrollbar-thin -mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1" role="tablist">
+    // phones: when the tabs are wider than the screen the row scrolls sideways; a soft fade on the right edge
+    // says "more tabs →" instead of a tab being cut mid-word (v5.3)
+    <div className="scrollbar-thin -mx-1 mb-4 flex gap-1 relative overflow-x-auto border-b border-line px-1 max-sm:pr-8 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)]" role="tablist">
       {tabs.map((t) => (
         // eslint-disable-next-line no-restricted-syntax -- structural: active tab underline (v5.1 §3.2 allowed)
         <button key={t.value} role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)} className={cx('press relative -mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-[0.88rem] font-medium', value === t.value ? 'border-primary text-ink' : 'border-transparent text-muted hover:text-ink')}>

@@ -380,3 +380,75 @@ test('v5.3 UX: detail screens keep their actions in a bar just above the bottom 
   await page.goto(`/sme/ax/quotes/${ids.q}`);
   await expect(page.getByTestId('quote-submit')).toBeVisible();
 });
+
+test('v5.3 regression: every AX menu screen (standard view) and the portal fit a phone — no page overflow, no zoom-out, bottom menu clickable', async ({ page }) => {
+  for (const [slug, memberId] of [['sme', 'sme_u_owner'], ['sme', 'sme_u_prod'], ['gm', 'gm_u_owner'], ['gm', 'gm_u_res']] as const) {
+    await freshStart(page);
+    await asRole(page, slug, 'ax', memberId);
+    await page.goto(`/${slug}/ax`);
+    await page.getByTestId('mobile-menu').click();
+    const hrefs = await page.locator('[data-testid="mobile-drawer"] a[data-nav-item]').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute('href')!));
+    await page.keyboard.press('Escape');
+    expect(hrefs.length).toBeGreaterThan(3);
+    for (const h of hrefs) {
+      await page.goto(h);
+      await expect(page.locator('main')).toBeVisible();
+      await page.waitForTimeout(150);
+      await noHorizontalOverflow(page);
+      // the bottom "전체" is really clickable (nothing of the page lies over it)
+      await page.getByTestId('mobile-more').click({ timeout: 5000 });
+      await expect(page.getByTestId('mobile-drawer')).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+  }
+  for (const r of ['/sme/portal', '/gm/portal', '/sme/portal/products', '/gm/portal/finder', '/sme/portal/my', '/sme/portal/request/quote']) {
+    await page.goto(r);
+    await expect(page.locator('main')).toBeVisible();
+    await noHorizontalOverflow(page);
+  }
+});
+
+test('v5.3 UX on a phone: compact progress, the quote decision in the action bar, "내 작업" rows ≥ 44px, portal demo tools in the menu', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/requests');
+  const ids = await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!);
+    return {
+      q: Object.values(d.quotes as Record<string, { id: string; status: string }>).find((x) => x.status === 'draft')!.id,
+      o: Object.values(d.orders as Record<string, { id: string; status: string }>).find((x) => ['confirmed', 'in_production'].includes(x.status))!.id,
+    };
+  });
+  // progress: on a phone the compact form (now/next, n of N) is shown instead of a row of chips
+  await page.goto(`/sme/ax/orders/${ids.o}`);
+  await expect(page.getByTestId('order-progress-compact')).toBeVisible();
+  await expect(page.getByTestId('order-progress-compact')).toContainText(/지금:/);
+  await expect(page.getByTestId('order-progress').locator('ol')).toBeHidden();
+  await expect(page.getByTestId('order-next')).toBeVisible();
+  await noHorizontalOverflow(page);
+  // the quote's decision is readable next to its buttons while scrolling
+  await page.goto(`/sme/ax/quotes/${ids.q}`);
+  const short = page.getByTestId('quote-decision-short');
+  await expect(short).toBeVisible();
+  await expect(short).toContainText(/마진|납기/);
+  await page.mouse.wheel(0, 1500);
+  await expect(short).toBeInViewport();
+  // production: own work first, big rows
+  await asRole(page, 'sme', 'ax', 'sme_u_prod');
+  await page.goto('/sme/ax');
+  await expect(page.getByTestId('my-work')).toBeVisible();
+  for (const b of await page.getByTestId('my-work-open').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // portal: one bar less on a phone; the DEMO disclosure stays in the header; customer switch lives in the menu
+  await page.goto('/sme/portal');
+  await expect(page.getByTestId('portal-demo-bar')).toBeHidden();
+  await expect(page.getByTestId('portal-header').getByTestId('data-mode')).toContainText('DEMO');
+  await page.getByTestId('portal-menu').click();
+  const sw = page.getByTestId('drawer-customer-switch');
+  await expect(sw).toBeVisible();
+  const current = await sw.inputValue();
+  const other = await sw.locator('option').evaluateAll((os, cur) => os.map((o) => ({ v: (o as HTMLOptionElement).value, t: o.textContent ?? '' })).find((o) => o.v !== cur)!, current);
+  await sw.selectOption(other.v);
+  await expect(page.getByTestId('drawer-top')).toContainText(other.t.split(' ')[0]);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('portal-drawer')).toHaveCount(0);
+  await noHorizontalOverflow(page);
+});

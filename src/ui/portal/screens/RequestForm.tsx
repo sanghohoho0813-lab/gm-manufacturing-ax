@@ -110,15 +110,29 @@ export function RequestForm({ type }: { type: ReqType }) {
           <div>
             <div className="mb-2 text-[0.9rem] font-bold">1. 제품·수량</div>
             <div className="space-y-2">
-              {v.lines.map((l, i) => (
-                <div key={i} className="grid grid-cols-[1fr_120px_44px] gap-2">
-                  <Select aria-label="제품" value={l.productId} onChange={(e) => draft.set((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, productId: e.target.value } : x)) }))} data-testid={`req-product-${i}`}>
+              {/* visible column names + unit + each product's minimum order, instead of a bare number box */}
+              <div className="grid grid-cols-[1fr_128px_44px] gap-2 px-0.5 text-[0.76rem] font-bold text-ink-2" aria-hidden>
+                <span>제품 <span className="text-danger">*</span></span><span>수량(개) <span className="text-danger">*</span></span><span />
+              </div>
+              {v.lines.map((l, i) => {
+                const prod = ds.products[l.productId];
+                const under = !!prod && type === 'quote' && l.qty < prod.minOrderQty;
+                return (
+                <div key={i}>
+                <div className="grid grid-cols-[1fr_128px_44px] gap-2">
+                  <Select aria-label={`제품 ${i + 1}`} required value={l.productId} onChange={(e) => draft.set((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, productId: e.target.value } : x)) }))} data-testid={`req-product-${i}`}>
                     {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
                   </Select>
-                  <Input aria-label="수량" inputMode="numeric" className="num" value={l.qty} onChange={(e) => draft.set((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)) }))} data-testid={`req-qty-${i}`} />
-                  <Button variant="ghost" aria-label="품목 삭제" onClick={() => draft.set((s) => ({ ...s, lines: s.lines.filter((_, j) => j !== i) }))} disabled={v.lines.length <= 1}><Trash2 className="h-4 w-4" /></Button>
+                  <div className="relative">
+                    <Input aria-label={`수량 ${i + 1}(개)`} required inputMode="numeric" className="num pr-8 text-right" value={l.qty ? l.qty.toLocaleString('ko-KR') : ''} onChange={(e) => draft.set((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 } : x)) }))} data-testid={`req-qty-${i}`} />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[0.8rem] text-muted" aria-hidden>개</span>
+                  </div>
+                  <Button variant="ghost" className="h-11 w-11 border border-line p-0" aria-label={`품목 ${i + 1} 삭제`} title={v.lines.length <= 1 ? '품목이 하나일 때는 삭제할 수 없습니다' : '품목 삭제'} onClick={() => draft.set((s) => ({ ...s, lines: s.lines.filter((_, j) => j !== i) }))} disabled={v.lines.length <= 1}><Trash2 className="h-4 w-4" /></Button>
                 </div>
-              ))}
+                {prod && type === 'quote' && <p className={cx('mt-1 px-0.5 text-[0.74rem]', under ? 'font-medium text-warning' : 'text-muted')} data-testid={`req-moq-${i}`}>{under ? '⚠ ' : ''}최소 주문 {prod.minOrderQty.toLocaleString('ko-KR')}개{prod.packageLabel ? ` · ${prod.packageLabel}` : ''}</p>}
+                </div>
+                );
+              })}
               {type === 'quote' && v.lines.length < 5 && <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => draft.set((s) => ({ ...s, lines: [...s.lines, { productId: products.find((p) => !s.lines.some((x) => x.productId === p.id))?.id ?? '', qty: 1000 }] }))}>품목 추가</Button>}
               {v.lines.some((l) => ds.products[l.productId] && type === 'quote' && l.qty < ds.products[l.productId].minOrderQty) && <p className="text-[0.78rem] text-warning">최소 주문 수량보다 적은 품목이 있습니다. 담당자가 조건을 안내해 드립니다.</p>}
             </div>

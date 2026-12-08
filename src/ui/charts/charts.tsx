@@ -55,9 +55,11 @@ export function HBar({ items, format = (v: number) => v.toLocaleString('ko-KR'),
     <ul className="flex flex-col gap-2.5">
       {items.map((it, i) => (
         <li key={i}>
-          <div className="mb-1 flex items-baseline justify-between gap-2 text-[0.82rem]">
-            <span className="min-w-0 truncate text-ink-2">{it.label}</span>
-            <span className="num shrink-0 font-medium text-ink">{it.right ?? format(it.value)}</span>
+          {/* when the name and the value do not fit on one line (phones), the value wraps under the name
+              instead of cutting the name to a few letters */}
+          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[0.82rem]">
+            <span className="min-w-0 max-w-full truncate text-ink-2">{it.label}</span>
+            <span className="num ml-auto shrink-0 font-medium text-ink">{it.right ?? format(it.value)}</span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-line/60">
             <div className={cx('h-full origin-left animate-growx rounded-full', bg[it.tone ?? 'primary'])} style={{ width: `${Math.max(1.5, (it.value / max) * 100)}%`, animationDelay: `${Math.min(i, 6) * 50}ms` }} />

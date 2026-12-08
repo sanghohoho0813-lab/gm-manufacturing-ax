@@ -6,16 +6,26 @@ import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Layers, Play } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
-import { Badge, Button, Card, CardHeader, ErrorBox, Notice, PageHeader, Section, Tabs } from '../../components/ui';
+import { Badge, Button, Card, CardHeader, cx, ErrorBox, Notice, PageHeader, Section, Tabs } from '../../components/ui';
 import { DataTable } from '../../components/table';
 import { useToast } from '../../components/overlay';
 import { HBar } from '../../charts/charts';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
-import { buildSchedule, lateRisks, rescheduleImpact, executableSteps } from '@/domain/engines/scheduling';
+import { buildSchedule, lateRisks, rescheduleImpact, executableSteps, type StepLoad } from '@/domain/engines/scheduling';
 import { mergeSuggestions, unplannedOrderLines } from '@/domain/engines/batching';
 import { formatKRW } from '@/domain/money';
 import { formatLocalDate } from '@/domain/calendar';
 import type { WorkOrder } from '@/domain/types';
+
+/** The busiest single day of a step over the planning window (same numbers as the grid cells). */
+function peakOf(l: StepLoad): { date: string; pct: number } | null {
+  let best: { date: string; pct: number } | null = null;
+  for (const x of l.days) {
+    const pct = l.capacityPerDay ? Math.round((x.used / l.capacityPerDay) * 100) : 0;
+    if (pct > 0 && (!best || pct > best.pct)) best = { date: formatLocalDate(x.date).slice(0, 5), pct };
+  }
+  return best;
+}
 
 export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorders' }) {
   const { ds, now, canRun, can, engineDs: eds } = useTenant();
@@ -77,7 +87,8 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-2xl border border-line bg-raised p-5">
                   <div className="text-[0.9rem] text-ink-2">가장 바쁜 공정</div>
-                  <div className="mt-1 text-[1.3rem] font-bold">{busiest ? `${busiest.name} ${Math.round(busiest.utilizationBp / 100)}%` : '—'}</div>
+                  <div className="mt-1 text-[1.3rem] font-bold">{busiest ? `${busiest.name} 평균 ${Math.round(busiest.utilizationBp / 100)}%` : '—'}</div>
+                  {busiest && peakOf(busiest) && <div className="num text-[0.84rem] text-ink-2">가장 붐비는 날 {peakOf(busiest)!.date} · {peakOf(busiest)!.pct}%</div>}
                   <div className="text-[0.84rem] text-ink-2">{busiest && busiest.utilizationBp >= 8000 ? '병목 — 이 공정이 납기를 결정합니다' : '여유 있음'}</div>
                 </div>
                 <button onClick={() => { setTab('workorders'); setOpenReq((n) => n + 1); router.replace(href('planning?tab=workorders'), { scroll: false }); }} className="hover-lift press rounded-2xl border border-line bg-raised p-5 text-left">
@@ -97,8 +108,9 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
             <Card className="xl:col-span-2">
               <CardHeader title="공정별 부하 (향후 10영업일)" sub="병목 공정을 기준으로 납기가 결정됩니다" icon={<Layers className="h-5 w-5 text-g-ops" />} />
               <div className="px-5 pb-5 pt-3">
-                <HBar items={d.sched.loads.map((l) => ({ label: `${l.name}${d.sched.bottleneckStepId === l.stepId ? (l.utilizationBp >= 8000 ? ' · 병목' : ' · 가장 바쁨') : ''}`, value: l.utilizationBp / 100, tone: l.utilizationBp > 9000 ? 'danger' : l.utilizationBp > 7000 ? 'warning' : 'primary', right: `${Math.round(l.utilizationBp / 100)}% · 일 ${l.capacityPerDay.toLocaleString('ko-KR')}${steps.find((s) => s.id === l.stepId)?.kind === 'inspection' ? 'LOT' : '개'}` }))} max={100} />
-                <div className="mt-4 overflow-x-auto">
+                {/* the bar is the 10-day AVERAGE; the busiest single day is named next to it so it never contradicts the grid below */}
+                <HBar items={d.sched.loads.map((l) => { const pk = peakOf(l); return { label: `${l.name}${d.sched.bottleneckStepId === l.stepId ? (l.utilizationBp >= 8000 ? ' · 병목' : ' · 가장 바쁨') : ''}`, value: l.utilizationBp / 100, tone: l.utilizationBp > 9000 ? 'danger' : l.utilizationBp > 7000 ? 'warning' : 'primary', right: `평균 ${Math.round(l.utilizationBp / 100)}%${pk ? ` · 최대 ${pk.pct}%(${pk.date})` : ''} · 일 ${l.capacityPerDay.toLocaleString('ko-KR')}${steps.find((s) => s.id === l.stepId)?.kind === 'inspection' ? 'LOT' : '개'}` }; })} max={100} />
+                <div className="mt-4 relative overflow-x-auto">
                   <table className="w-full min-w-[560px] text-[0.74rem]">
                     <thead><tr><th className="py-1 text-left text-muted">공정</th>{days.map((x) => <th key={x.date} className="num py-1 text-center font-medium text-muted">{formatLocalDate(x.date).slice(0, 5)}</th>)}</tr></thead>
                     <tbody>
@@ -107,7 +119,9 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                           <td className="whitespace-nowrap py-1 pr-2 text-ink-2">{l.name}</td>
                           {l.days.map((x) => {
                             const u = l.capacityPerDay ? x.used / l.capacityPerDay : 0;
-                            return <td key={x.date} className="p-0.5"><div className={`h-6 rounded ${u > 0.95 ? 'bg-danger/70' : u > 0.7 ? 'bg-warning/60' : u > 0 ? 'bg-primary/40' : 'bg-line/50'}`} title={`${Math.round(u * 100)}%`} /></td>;
+                            const pct = Math.round(u * 100);
+                            // the % is printed in the cell (no hover needed — phones have no mouse)
+                            return <td key={x.date} className="p-0.5"><div className={`num flex h-6 items-center justify-center rounded text-[0.66rem] font-bold ${u > 0.95 ? 'bg-danger/70 text-white' : u > 0.7 ? 'bg-warning/60 text-ink' : u > 0 ? 'bg-primary/40 text-ink' : 'bg-line/50 text-transparent'}`} title={`${pct}%`} aria-label={`${l.name} ${formatLocalDate(x.date).slice(0, 5)} 부하 ${pct}%`} data-testid="load-cell">{u > 0 ? pct : ''}</div></td>;
                           })}
                         </tr>
                       ))}
@@ -119,7 +133,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                   <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-primary/40" />70% 이하</span>
                   <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-warning/60" />70~95%</span>
                   <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-danger/70" />95% 초과(과부하)</span>
-                  <span>· 칸에 마우스를 올리면 %가 보입니다</span>
+                  <span>· 칸의 숫자 = 그날 처리능력 대비 부하(%)</span>
                 </div>
               </div>
             </Card>
@@ -179,26 +193,26 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
           </Section>
 
           <Section title="생산 일정 · 변경 영향 분석" desc="우선순위를 바꿨을 때 어떤 주문의 출하일이 바뀌는지 미리 계산합니다(저장 전 시뮬레이션).">
-            <div className="overflow-x-auto rounded-2xl border border-line bg-raised">
+            <div className="relative overflow-x-auto rounded-2xl border border-line bg-raised">
               <table className="w-full min-w-[720px] text-[0.84rem]">
-                <thead className="bg-canvas/80 text-left text-[0.76rem] text-muted"><tr><th className="px-4 py-2.5">작업지시</th><th className="px-4">제품</th><th className="px-4 text-right">수량</th><th className="px-4">상태</th><th className="px-4">예상 완료</th><th className="px-4">예상 출하</th><th className="px-4">약속</th><th className="px-4" /></tr></thead>
+                <thead className="bg-canvas/80 text-left text-[0.76rem] text-muted"><tr><th className="whitespace-nowrap px-4 py-2.5">작업지시(생산 순서)</th><th className="px-4">제품</th><th className="px-4 text-right">수량</th><th className="px-4">상태</th><th className="whitespace-nowrap px-4">예상 완료</th><th className="whitespace-nowrap px-4">예상 출하</th><th className="px-4">약속</th><th className="px-4"><span className="sr-only">시뮬레이션</span></th></tr></thead>
                 <tbody>
                   {d.sched.workOrders.map((s) => {
                     const wo = ds.workOrders[s.workOrderId];
                     const im = impact?.find((x) => x.workOrderId === s.workOrderId);
                     return (
-                      <tr key={s.workOrderId} className="row-hover border-t border-line">
-                        <td className="px-4 py-2.5"><AxLink to={`work-orders/${s.workOrderId}`}>{s.code}</AxLink>{s.blockedBy.length > 0 && <Badge tone="warning" className="ml-1.5">자재 대기</Badge>}</td>
+                      <tr key={s.workOrderId} className={cx('row-hover border-t border-line', s.lateDays > 0 && 'bg-danger/[0.04]')}>
+                        <td className="whitespace-nowrap px-4 py-2.5"><AxLink to={`work-orders/${s.workOrderId}`}>{s.code}</AxLink>{s.blockedBy.length > 0 && <Badge tone="warning" className="ml-1.5">자재 대기</Badge>}</td>
                         <td className="px-4">{names.product(s.productId)}</td>
                         <td className="num px-4 text-right">{s.qty.toLocaleString('ko-KR')}</td>
                         <td className="px-4">{wo && <Status machine="workOrder" status={wo.status} />}</td>
-                        <td className="num px-4">{s.completion ?? '—'}</td>
-                        <td className="num px-4">{s.shipDate ?? '—'}{im && im.deltaDays !== 0 && <Badge tone={im.deltaDays > 0 ? 'danger' : 'success'} className="ml-1">{im.deltaDays > 0 ? '+' : ''}{im.deltaDays}일</Badge>}</td>
-                        <td className="num px-4">{s.promisedDate ?? '—'}{s.lateDays > 0 && <Badge tone="danger" className="ml-1">지연 {s.lateDays}일</Badge>}</td>
+                        <td className="num whitespace-nowrap px-4">{s.completion ?? '—'}</td>
+                        <td className="num whitespace-nowrap px-4">{s.shipDate ?? '—'}{im && im.deltaDays !== 0 && <Badge tone={im.deltaDays > 0 ? 'danger' : 'success'} className="ml-1">{im.deltaDays > 0 ? '+' : ''}{im.deltaDays}일</Badge>}</td>
+                        <td className="num whitespace-nowrap px-4">{s.promisedDate ?? '—'}{s.lateDays > 0 && <Badge tone="danger" className="ml-1">지연 {s.lateDays}일</Badge>}</td>
                         <td className="px-4 text-right">
                           {canRun('workOrder.reprioritize') && (
                             <div className="flex justify-end gap-1">
-                              <Button size="sm" variant="ghost" onClick={() => setSim({ woId: s.workOrderId, priority: (wo?.priority ?? 0) + 100 })}>앞당기기 시뮬레이션</Button>
+                              <Button size="sm" variant="ghost" className="whitespace-nowrap" onClick={() => setSim({ woId: s.workOrderId, priority: (wo?.priority ?? 0) + 100 })} title="저장하지 않고 다른 주문 영향만 계산합니다">앞당기면?</Button>
                             </div>
                           )}
                         </td>

@@ -85,7 +85,7 @@ export function DataTable<T>({
       ) : (
         <>
           <div className="hidden overflow-hidden rounded-2xl border border-line bg-raised shadow-card md:block">
-            <div className="scrollbar-thin overflow-x-auto">
+            <div className="scrollbar-thin relative overflow-x-auto">
               <table className="w-full min-w-[640px] text-left">
                 <thead className="bg-canvas/80 text-[0.78rem] text-muted">
                   <tr>

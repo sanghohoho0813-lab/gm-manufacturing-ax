@@ -10,7 +10,8 @@ import { Badge, Button, Card, CardHeader, CountUp, DemoBadge, Kpi, Notice, PageH
 import { BarChart, HBar } from '../../charts/charts';
 import { AxLink, DemoNote, Status, useAxHref, useNames } from '../common';
 import { coachCandidates, missionsForRole } from '@/domain/coach';
-import { lateRisks, buildSchedule } from '@/domain/engines/scheduling';
+import { lateRisks, buildSchedule, executableSteps } from '@/domain/engines/scheduling';
+import type { Inspection, WorkOrder } from '@/domain/types';
 import { reorderSuggestions, agedStock, monthlyVolumes, stockPositions, averageDailyUsage } from '@/domain/engines/inventory';
 import { costOfPoorQuality, defectPareto } from '@/domain/engines/quality';
 import { customerInsights, monthlyRevenue } from '@/domain/engines/crm';
@@ -77,6 +78,8 @@ export function Dashboard() {
     { roles: ['owner', 'manager', 'sales'], module: 'requests', label: '처리 기다리는 견적·요청', value: `${d.waitingReq + d.pendingQuotes}건`, note: `접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`, to: 'requests' },
     { roles: ['production', 'quality'], module: 'quality', label: '판정 기다리는 검사', value: `${d.pendingIns.length}건`, note: d.pendingIns.length ? '판정 전에는 포장·출하가 멈춥니다' : '대기 없음', to: 'quality' },
   ];
+  // shop-floor roles: their own work list comes first, and no tile links to a screen the role cannot open
+  const floor = role === 'production' || role === 'quality';
   const simpleTiles = tileDefs.filter((t) => t.roles.includes(role) && visible.has(t.module)).slice(0, 3);
   const showMoney = can('cost.read');
   const priority = d.cust.filter((c) => c.status !== 'active' && c.status !== 'new').slice(0, 4);
@@ -87,7 +90,7 @@ export function Dashboard() {
         eyebrow={`${profile.companyName} · ${ROLE_LABEL[member.role]} ${member.name}`}
         title={isA ? 'R&D·생산 통합 대시보드' : ['owner', 'manager'].includes(actor.role) ? '대표 운영 대시보드' : `${ROLE_LABEL[actor.role]} 업무 대시보드`}
         badge={<DemoBadge />}
-        desc={isA ? '연구과제·배합 원가·생산 LOT·품질·고객 요청을 하나의 데이터로 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 처리할 일과 돈이 새는 곳(마진·원가·재고·불량·납기)을 한 화면에서 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.'}
+        desc={floor ? (role === 'quality' ? '판정 기다리는 검사와 품질 보류 작업을 먼저 보여줍니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 진행할 작업지시와 품질 판정 대기·원재료 부족을 먼저 보여줍니다. 숫자를 누르면 실제 목록으로 이동합니다.') : isA ? '연구과제·배합 원가·생산 LOT·품질·고객 요청을 하나의 데이터로 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.' : '오늘 처리할 일과 돈이 새는 곳(마진·원가·재고·불량·납기)을 한 화면에서 봅니다. 숫자를 누르면 실제 목록으로 이동합니다.'}
         actions={
           <>
             <AiButton spot="dashboard" request={{ spot: 'dashboard' }} />
@@ -129,6 +132,8 @@ export function Dashboard() {
           </div>
         }
       >
+
+      {floor && <MyWork role={role} activeWo={d.activeWo} pendingIns={d.pendingIns} />}
 
       {/* Today */}
       <Card className="mb-6 overflow-hidden" data-tour="coach-card">
@@ -177,8 +182,10 @@ export function Dashboard() {
         )}
         {isA ? (
           <Kpi label="검토 대기 실험" value={<CountUp value={expReview.length} format={(v) => `${Math.round(v)}건`} />} sub={`진행 과제 ${projects.filter((p) => ['intake', 'design', 'testing', 'approved'].includes(p.status)).length}건`} icon={<FlaskConical className="h-4 w-4 text-g-ax" />} onClick={() => router.push(href('experiments'))} testId="kpi-experiments" tone={expReview.length ? 'warning' : 'neutral'} />
-        ) : (
+        ) : visible.has('requests') ? (
           <Kpi label="견적 처리 대기" value={<CountUp value={d.waitingReq + d.pendingQuotes} format={(v) => `${Math.round(v)}건`} />} sub={`접수 대기 ${d.waitingReq} · 승인 대기 ${d.pendingQuotes}`} icon={<Inbox className="h-4 w-4 text-g-growth" />} onClick={() => router.push(href('requests'))} testId="kpi-quotes" tone={d.waitingReq ? 'warning' : 'neutral'} />
+        ) : (
+          <Kpi label="품질 보류 작업" value={<CountUp value={d.activeWo.filter((w) => w.status === 'qc_hold').length} format={(v) => `${Math.round(v)}건`} />} sub="판정 후 포장·출하로 넘어갑니다" icon={<ShieldCheck className="h-4 w-4 text-g-ax" />} onClick={() => router.push(href('quality'))} testId="kpi-qc-hold" />
         )}
       </div>
 
@@ -341,5 +348,47 @@ export function Dashboard() {
       </Section>
       </ViewSplit>
     </div>
+  );
+}
+
+/**
+ * The shop-floor first block (v5.3): production sees its running work orders, quality the inspections
+ * waiting for a decision — big rows, one tap to the screen where the work is recorded.
+ */
+function MyWork({ role, activeWo, pendingIns }: { role: string; activeWo: WorkOrder[]; pendingIns: Inspection[] }) {
+  const router = useRouter();
+  const href = useAxHref();
+  const names = useNames();
+  const { ds } = useTenant();
+  const quality = role === 'quality';
+  const steps = executableSteps(ds);
+  const rows = quality
+    ? pendingIns.slice(0, 5).map((i) => ({ key: i.id, title: `${i.code} · ${names.product(ds.workOrders[i.workOrderId]?.productId)}`, note: `LOT ${i.lotNo || '-'} · 판정 전에는 포장·출하가 멈춥니다`, to: `quality?inspection=${i.id}`, cta: '검사 열기' }))
+    : [...activeWo].sort((a, b) => (a.status === 'qc_hold' ? 1 : 0) - (b.status === 'qc_hold' ? 1 : 0)).slice(0, 5).map((w) => ({ key: w.id, title: `${w.code} · ${names.product(w.productId)}`, note: w.status === 'qc_hold' ? '품질 판정 대기 — 품질 담당 처리 후 포장' : `${w.qty.toLocaleString('ko-KR')}개 · 지금 ${steps[w.currentStepIndex]?.name ?? '-'}`, to: `work-orders/${w.id}`, cta: w.status === 'qc_hold' ? '작업 보기' : '실적 입력' }));
+  return (
+    <section className="mb-6 rounded-2xl border border-line bg-raised p-5 shadow-card" aria-labelledby="my-work" data-testid="my-work">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h2 id="my-work" className="text-[1.1rem] font-bold">{quality ? `판정 기다리는 검사 ${pendingIns.length}건` : `내 작업 · 진행 중 ${activeWo.length}건`}</h2>
+        <AxLink to={quality ? 'quality' : 'planning?tab=workorders'} className="shrink-0 text-[0.84rem]">전체 목록</AxLink>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-[0.9rem] text-ink-2">{quality ? '지금 판정할 검사가 없습니다.' : '지금 진행 중인 작업지시가 없습니다.'}</p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((r) => (
+            <li key={r.key}>
+              {/* the whole row is one big target (gloves, tablets); the action is named on the right */}
+              <button type="button" onClick={() => router.push(href(r.to))} className="press flex min-h-[56px] w-full items-center gap-3 rounded-xl bg-canvas p-3.5 text-left hover:bg-soft" data-testid="my-work-open">
+                <span className="min-w-0 flex-1">
+                  <span className="num line-clamp-2 block text-[1rem] font-bold leading-snug">{r.title}</span>
+                  <span className="block text-[0.84rem] text-ink-2">{r.note}</span>
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary px-3 py-2 text-[0.84rem] font-bold text-on-primary">{r.cta}<ArrowRight className="h-4 w-4" aria-hidden /></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

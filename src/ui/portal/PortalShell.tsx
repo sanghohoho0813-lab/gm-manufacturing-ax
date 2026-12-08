@@ -24,8 +24,10 @@ export function usePortalHref() {
 function DemoBar() {
   const { customers, member, setMember, base, mode, profile } = useTenant();
   if (mode !== 'DEMO') return null;
+  // v5.3: on phones this bar is folded into the full menu's "시연 도구" (customer switch) — the header
+  // keeps the DEMO data-mode badge, so the disclosure never disappears and the header is one bar shorter.
   return (
-    <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-ink px-4 py-1.5 text-[0.74rem] text-white/80" data-testid="portal-demo-bar">
+    <div className="no-print hidden flex-wrap items-center justify-between gap-2 bg-ink px-4 py-1.5 text-[0.74rem] text-white/80 md:flex" data-testid="portal-demo-bar">
       <div className="flex items-center gap-2">
         <DemoBadge className="border-white/20 bg-white/10 text-white" label="시연 모드" />
         <span className="hidden whitespace-nowrap text-white/70 md:inline" title={profile.disclosure}>{profile.slug === 'gm' ? '제안 샘플 · 실제 회사 데이터 아님' : '가상 기업 · 제안 샘플'}</span>
@@ -59,7 +61,7 @@ function DemoBar() {
 function DemoControls({ onGo }: { onGo: (to: string) => void }) {
   const { customers, member, setMember, base } = useTenant();
   return (
-    <div className="space-y-2 border-t border-line pt-2" data-testid="drawer-demo">
+    <div className="space-y-2" data-testid="drawer-demo">
       <label className="flex items-center gap-2 text-[0.8rem]">
         <span className="shrink-0 text-ink-2">시연 거래처</span>
         <select value={member.id} onChange={(e) => setMember(e.target.value)} className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-line bg-raised px-2 text-[0.82rem]" data-testid="drawer-customer-switch">
@@ -136,42 +138,43 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 <span className="hidden truncate text-[0.72rem] text-muted md:inline">{profile.companyName} 고객 플랫폼</span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                {/* view mode sits in the utility row so the customer menu never runs under it (v5.3) */}
+                <span className="hidden items-center gap-1.5 lg:inline-flex"><span className="text-[0.72rem] text-muted">보기</span><ViewToggle compact testId="portal-view-toggle" /></span>
                 <HeaderClock />
                 <ScreenSettingsButton testId="portal-settings" className="h-11 w-11 border-0 bg-transparent" />
               </div>
             </div>
           </div>
-          <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-4 md:px-6">
+          <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-2 px-3 md:px-6 lg:gap-4">
             <button className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-lg" onClick={() => setMenu(true)} aria-label="전체 메뉴 열기" data-testid="portal-menu" data-tour-fallback><Menu className="h-6 w-6" /></button>
-            <Link href={href('')} className="flex items-center gap-2" aria-label="고객 플랫폼 홈">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-shell"><span className="text-[0.74rem] font-extrabold text-wordmark">{profile.slug === 'gm' ? 'GM' : 'NS'}</span></span>
-              <span className="hidden whitespace-nowrap leading-tight sm:block"><span className="block text-[0.92rem] font-bold">{profile.shortName}</span><span className="hidden text-[0.68rem] text-muted xl:block">{profile.portal.brandLine}</span></span>
+            <Link href={href('')} className="flex min-w-0 items-center gap-2" aria-label="고객 플랫폼 홈">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-shell"><span className="text-[0.74rem] font-extrabold text-wordmark">{profile.slug === 'gm' ? 'GM' : 'NS'}</span></span>
+              <span className="min-w-0 whitespace-nowrap leading-tight"><span className="block truncate text-[0.92rem] font-bold">{profile.shortName}</span><span className="hidden text-[0.68rem] text-muted xl:block">{profile.portal.brandLine}</span></span>
             </Link>
-            <nav className="ml-2 hidden min-w-0 items-center gap-0.5 md:flex" aria-label="고객 메뉴">
+            <nav className="ml-1 hidden min-w-0 items-center gap-0.5 lg:flex" aria-label="고객 메뉴">
               {nav.map((n) => (
-                <Link key={n.path} href={href(n.path)} className={cx('press whitespace-nowrap rounded-lg px-3 py-2 text-[0.88rem] font-medium', isActive(n.path) ? 'bg-soft text-ink' : 'text-ink-2 hover:bg-soft/60')} aria-current={isActive(n.path) ? 'page' : undefined}>{n.label}</Link>
+                <Link key={n.path} href={href(n.path)} className={cx('press shrink-0 whitespace-nowrap rounded-lg px-2.5 py-2 text-[0.86rem] font-medium xl:px-3', isActive(n.path) ? 'bg-soft text-ink' : 'text-ink-2 hover:bg-soft/60')} aria-current={isActive(n.path) ? 'page' : undefined}>{n.label}</Link>
               ))}
-              <button onClick={() => setFuture(true)} className="press hidden whitespace-nowrap rounded-lg px-3 py-2 text-[0.84rem] text-muted hover:bg-soft/60 2xl:inline-flex" data-testid="future-open">향후 확장</button>
+              {/* 향후 확장 lives in the full menu (☰) on every width, so the customer menu never runs into the account button */}
             </nav>
             <div className="ml-auto flex shrink-0 items-center gap-2 pl-3">
-              <span className="hidden items-center gap-1.5 lg:inline-flex"><span className="text-[0.76rem] text-muted">보기</span><ViewToggle compact testId="portal-view-toggle" /></span>
               <Link href={href('products')} className="press hidden shrink-0 rounded-lg p-2 text-ink-2 hover:bg-soft/60 xl:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
               <Link href={href('my')} className="press relative inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[0.84rem] font-medium" data-testid="portal-my">
-                <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap xl:inline">{me?.name ?? '내 계정'}</span>
+                <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap 2xl:inline">{me?.name ?? '내 계정'}</span><span className="sr-only 2xl:hidden">{me?.name ?? '내 계정'}</span>
                 {pendingActions > 0 && <span className="num absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[0.68rem] font-bold text-white">{pendingActions}</span>}
               </Link>
               <Link href={href(profile.portal.primaryCta.path)} className="press hidden h-10 items-center whitespace-nowrap rounded-xl bg-primary px-4 text-[0.86rem] font-bold text-on-primary hover:brightness-110 xl:inline-flex" data-testid="portal-cta">{profile.portal.primaryCta.label}</Link>
             </div>
           </div>
         </header>
-        <main id="main" tabIndex={-1} style={{ outline: 'none' }} className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:px-6 md:pb-16">{children}</main>
-        <footer className="border-t border-line bg-raised pb-20 md:pb-0">
+        <main id="main" tabIndex={-1} style={{ outline: 'none' }} className="mx-auto min-h-[60vh] max-w-[1240px] px-4 pb-28 pt-6 md:px-6 lg:pb-16">{children}</main>
+        <footer className="border-t border-line bg-raised pb-20 lg:pb-0">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-1 px-4 py-6 text-[0.76rem] text-muted md:flex-row md:justify-between md:px-6">
             <span>{profile.companyName} 고객 플랫폼{mode === 'DEMO' ? ' · 제안·시연용 샘플' : ''}</span>
             <span>Developed by 미래에이아이랩 (MIRAE AI LAB)</span>
           </div>
         </footer>
-        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-raised/95 backdrop-blur md:hidden" aria-label="하단 메뉴">
+        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-raised/95 backdrop-blur lg:hidden" aria-label="하단 메뉴">
           {[
             { p: '', l: '홈', I: Home },
             { p: 'products', l: '제품', I: LayoutGrid },
@@ -216,7 +219,6 @@ export function PortalShell({ children }: { children: ReactNode }) {
                   <ViewStatus />
                   <button type="button" onClick={() => closeThen(openScreenSettings)} className="press inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>
                 </div>
-                {mode === 'DEMO' && <DemoControls onGo={navigate} />}
               </div>
               <div className="mb-1.5 px-3 text-[0.74rem] font-bold text-muted">고객 메뉴</div>
               <ul className="mb-4 flex flex-col gap-0.5" data-testid="portal-drawer-nav">
@@ -230,6 +232,12 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 {profile.portal.quickActions.map((q, i) => item(href(q.path), q.label, false, `pdrawer-qa-${i}-${q.path.replace(/\//g, '-')}`))}
               </ul>
               <button type="button" onClick={() => closeThen(() => setFuture(true))} className="press block min-h-[44px] w-full rounded-xl border border-dashed border-line px-4 py-3 text-left text-[0.86rem] text-muted" data-testid="pdrawer-future">향후 확장 기능 보기</button>
+              {mode === 'DEMO' && (
+                <div className="mt-4 rounded-2xl border border-dashed border-line p-3">
+                  <div className="mb-2 text-[0.74rem] font-bold text-muted">시연 도구 (발표자용)</div>
+                  <DemoControls onGo={navigate} />
+                </div>
+              )}
             </>
           );
         }}

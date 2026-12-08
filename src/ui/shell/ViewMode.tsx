@@ -125,12 +125,18 @@ const DETAIL_LABEL: Record<string, { parent: string; label: string }> = {
   requests: { parent: 'requests', label: '요청 상세' },
   'work-orders': { parent: 'planning', label: '작업지시' },
   rnd: { parent: 'rnd', label: '과제 상세' },
-  experiments: { parent: 'experiments', label: '시험 상세' },
+  // an experiment belongs to the R&D project menu (the list breadcrumb says the same — v5.3)
+  experiments: { parent: 'rnd', label: '시험 상세' },
   customers: { parent: 'customers', label: '거래처 상세' },
 };
 
+/** The menu label a role sees: the owner's "대표 대시보드" reads "내 업무 대시보드" for everyone else (same screen, role-first content). */
+export function roleMenuLabel(key: string, label: string, role: string): string {
+  return key === 'dashboard' && label.startsWith('대표') && !['owner', 'manager'].includes(role) ? '내 업무 대시보드' : label;
+}
+
 function useLocation() {
-  const { profile, base } = useTenant();
+  const { profile, base, actor } = useTenant();
   const pathname = usePathname() ?? '';
   const rest = pathname.replace(`${base}/ax`, '').split('/').filter(Boolean);
   const [a, b] = rest;
@@ -141,14 +147,14 @@ function useLocation() {
     const it = g.items.find((x) => x.path === moduleKey || (a === 'experiments' && !b && x.path === 'rnd'));
     if (it) {
       group = g.label;
-      screen = { label: it.label, path: it.path };
+      screen = { label: roleMenuLabel(it.key, it.label, actor.role), path: it.path };
       break;
     }
   }
   if (!screen) {
     const home = profile.menu[0]?.items[0];
     group = profile.menu[0]?.label ?? null;
-    screen = home ? { label: home.label, path: '' } : null;
+    screen = home ? { label: roleMenuLabel(home.key, home.label, actor.role), path: '' } : null;
   }
   const detail = a && b && DETAIL_LABEL[a] ? DETAIL_LABEL[a].label : a === 'why' ? '왜 이 AX인가' : a === 'experiments' && !b ? '시험·실험' : null;
   return { base, group, screen, detail };

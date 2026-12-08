@@ -157,7 +157,7 @@ export const TENANT_PROFILES: Record<string, TenantProfile> = {
         items: [
           { key: 'rnd', label: '연구개발 과제', path: 'rnd', icon: 'FlaskConical' },
           { key: 'formulation', label: '배합·원가 엔진', path: 'formulation', icon: 'Atom' },
-          { key: 'quality', label: '품질·시험', path: 'quality', icon: 'ShieldCheck' },
+          { key: 'quality', label: '품질검사', path: 'quality', icon: 'ShieldCheck' },
           { key: 'evidence', label: '실증·성과', path: 'evidence', icon: 'LineChart' },
         ],
       },

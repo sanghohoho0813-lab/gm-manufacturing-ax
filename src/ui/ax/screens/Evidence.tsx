@@ -12,6 +12,7 @@ import { formatDateTime, toLocalDate } from '@/domain/calendar';
 import { ROLE_LABEL } from '@/domain/permissions';
 import type { EvidenceStatus, ProofEvent } from '@/domain/types';
 import { formatKRW } from '@/domain/money';
+import { Info } from 'lucide-react';
 
 function fmt(k: KpiValue): string {
   if (k.value === null) return '측정값 없음';
@@ -20,7 +21,7 @@ function fmt(k: KpiValue): string {
   return `${k.value.toLocaleString('ko-KR')}${k.contract.unit}`;
 }
 
-const CAT_LABEL = { COST: '비용(COST)', REVENUE: '매출(REVENUE)', SCALE: '확장(SCALE)', SUPPORT: '보조 지표' } as const;
+const CAT_LABEL = { COST: '비용 절감', REVENUE: '매출 기회', SCALE: '확장성', SUPPORT: '보조 지표' } as const;
 
 export function EvidenceScreen() {
   const { ds, now, canRun, mode, engineDs: eds } = useTenant();
@@ -34,9 +35,9 @@ export function EvidenceScreen() {
   const shown = filter === 'ALL' ? events : events.filter((e) => classifyEvidence({ source: e.source, cancelled: e.cancelled, verified: !!e.verifiedAt }) === filter);
   return (
     <div>
-      <PageHeader title="실증·성과" badge={mode === 'DEMO' ? <DemoBadge label="시연 데이터 · 실측 아님" /> : undefined} desc="Money KPI 3개의 측정 기준과 현재 값, 그리고 실제 업무 명령에서 생긴 증거 기록(Proof Event)을 보여줍니다. 도입 전 기준값(Baseline)이 잠기기 전에는 개선율을 표시하지 않습니다." />
+      <PageHeader title="실증·성과" badge={mode === 'DEMO' ? <DemoBadge label="시연 데이터 · 실측 아님" /> : undefined} desc="돈과 연결된 지표 3개의 측정 기준·현재 값과, 실제 업무 처리에서 자동으로 남은 증거 기록을 보여줍니다. 도입 전 기준값이 확정(잠금)되기 전에는 개선율을 표시하지 않습니다." />
       <ErrorBox error={error} onDismiss={clearError} />
-      {mode === 'DEMO' && <div className="mb-5"><Notice tone="warning" title="이 화면의 값은 시연용 가상 데이터로 계산한 것입니다">실제 고객사의 성과가 아니며, 정책자금·인증 심사 자료로 사용할 수 없습니다. 실제 도입 시 12주 실증 계획에 따라 Baseline을 측정한 뒤 같은 공식으로 비교합니다.</Notice></div>}
+      {mode === 'DEMO' && <div className="mb-5"><Notice tone="warning" title="이 화면의 값은 시연용 가상 데이터로 계산한 것입니다">실제 고객사의 성과가 아니며, 정책자금·인증 심사 자료로 사용할 수 없습니다. 실제 도입 시 12주 실증 계획에 따라 도입 전 기준값을 측정한 뒤 같은 공식으로 비교합니다.</Notice></div>}
       <ViewSplit
         storageKey="evidence"
         more="측정 기준·표본·실증 기록 전체 보기"
@@ -56,7 +57,7 @@ export function EvidenceScreen() {
             <div className="rounded-2xl border border-line bg-raised p-5 text-[0.92rem]">
               <div className="font-semibold">다음 할 일</div>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-ink-2">
-                <li>도입 전 실제 기록으로 기준값(Baseline)을 측정해 잠그기</li>
+                <li>도입 전 실제 기록으로 기준값을 측정해 확정(잠금)하기</li>
                 <li>운영 데이터가 표본 수를 채울 때까지 같은 공식으로 기록</li>
                 <li>실증 기록은 대표가 확인(검증)한 것만 성과로 사용</li>
               </ol>
@@ -65,6 +66,7 @@ export function EvidenceScreen() {
           </section>
         }
       >
+      <p className="mb-3 flex items-start gap-2 text-[0.84rem] text-ink-2" data-testid="kpi-rule"><Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden /><span><b className="text-ink">공통 규칙</b> · 도입 전 실측값을 기준값으로 확정해야 개선율을 계산합니다(확정 전·시연 데이터는 ‘표시 안 함’). 목표값은 임의로 정하지 않고 도입 기업과 합의 후 설정합니다.</span></p>
       <div className="grid gap-4 lg:grid-cols-3" data-testid="kpi-cards">
         {kpis.filter((k) => k.contract.category !== 'SUPPORT').map((k) => (
           <Card key={k.contract.key} className="flex flex-col p-5">
@@ -72,17 +74,17 @@ export function EvidenceScreen() {
             <div className="mt-2 text-[1rem] font-bold">{k.contract.name}</div>
             <div className="num mt-2 text-[1.7rem] font-bold">{fmt(k)}</div>
             <div className="text-[0.76rem] text-muted">{k.periodLabel} · 표본 {k.n}{k.contract.sampleUnit === '작업지시' ? '건' : '건'} (최소 {k.contract.minSample}) {!k.sufficient && k.n > 0 && <Badge tone="warning">참고값</Badge>}</div>
-            <div className="mt-3 rounded-xl bg-canvas p-3 text-[0.78rem] text-ink-2">
-              <div><b>Baseline</b> {k.baseline.status === 'LOCKED' ? `${k.baseline.value} (n=${k.baseline.sampleSize}, ${k.baseline.lockedAt ? toLocalDate(k.baseline.lockedAt) : '-'})` : '아직 없음 — 도입 전 실측값을 잠가야 개선율을 계산합니다'}</div>
-              <div><b>개선율</b> {k.improvementBp === null ? '표시하지 않음(기준값 미확정 또는 실측 아님)' : `${(k.improvementBp / 100).toFixed(1)}%`}</div>
-              <div><b>목표값</b> 임의로 정하지 않음 — 도입 기업과 합의 후 설정</div>
-            </div>
+            {/* the shared rule (baseline → improvement, no arbitrary target) is stated once above the cards */}
+            <dl className="mt-3 grid grid-cols-2 gap-2 text-[0.78rem]" data-testid={`kpi-status-${k.contract.key}`}>
+              <div className="rounded-xl bg-canvas px-3 py-2"><dt className="text-muted">도입 전 기준값</dt><dd className="num font-semibold text-ink">{k.baseline.status === 'LOCKED' ? `${k.baseline.value} · 표본 ${k.baseline.sampleSize}건` : '아직 없음'}</dd>{k.baseline.status === 'LOCKED' && k.baseline.lockedAt && <dd className="text-[0.7rem] text-muted">{toLocalDate(k.baseline.lockedAt)} 확정</dd>}</div>
+              <div className="rounded-xl bg-canvas px-3 py-2"><dt className="text-muted">개선율</dt><dd className="num font-semibold text-ink">{k.improvementBp === null ? '표시 안 함' : `${(k.improvementBp / 100).toFixed(1)}%`}</dd></div>
+            </dl>
             <details className="mt-3 text-[0.78rem] text-ink-2">
               <summary className="cursor-pointer font-medium text-primary">측정 기준 전체 보기</summary>
               <KeyValue items={[{ k: '계산식', v: k.contract.formula }, { k: '분자', v: k.contract.numerator }, { k: '분모', v: k.contract.denominator }, { k: '기간', v: k.contract.period }, { k: '비교 조건', v: k.contract.comparison }, { k: '데이터 출처', v: k.contract.source }, { k: '누락 처리', v: k.contract.missing }, { k: '교란 요인', v: k.contract.confounders }, { k: '책임자', v: k.contract.owner }]} />
               {k.note && <p className="mt-1">{k.note}</p>}
             </details>
-            {canRun('settings.lockBaseline') && k.baseline.status !== 'LOCKED' && <Button className="mt-3" size="sm" variant="secondary" onClick={() => setLock({ key: k.contract.key, value: '', n: '', method: '' })}>도입 전 실측값으로 Baseline 잠금</Button>}
+            {canRun('settings.lockBaseline') && k.baseline.status !== 'LOCKED' && <Button className="mt-3" size="sm" variant="secondary" onClick={() => setLock({ key: k.contract.key, value: '', n: '', method: '' })}>도입 전 기준값 확정하기</Button>}
           </Card>
         ))}
       </div>
@@ -93,10 +95,10 @@ export function EvidenceScreen() {
           ))}
         </div>
       </Section>
-      <Section title="증거 기록(Proof Event)" desc="모든 기록은 실제 업무 명령이 성공했을 때만 생성됩니다. 출처에 따라 자동 분류되며, 태그가 없는 기록은 실운영 증거로 인정하지 않습니다.">
+      <Section title="증거 기록" desc="실제 업무 처리(접수·견적·생산·출하 등)가 성공했을 때만 자동으로 남습니다. 출처에 따라 자동 분류되며, 출처 표시가 없는 기록은 실운영 증거로 인정하지 않습니다.">
         <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
           {(Object.keys(sum.byStatus) as EvidenceStatus[]).filter((s) => sum.byStatus[s] > 0 || s === 'LIVE_VERIFIED').map((s) => (
-            <button key={s} onClick={() => setFilter(filter === s ? 'ALL' : s)} className={`press rounded-xl border p-3 text-left ${filter === s ? 'border-primary bg-primary/5' : 'border-line bg-raised'}`}>
+            <button key={s} type="button" aria-pressed={filter === s} onClick={() => setFilter(filter === s ? 'ALL' : s)} className={`press rounded-xl border p-3 text-left ${filter === s ? 'border-primary bg-primary/5' : 'border-line bg-raised'}`}>
               <div className="text-[0.76rem] text-muted">{EVIDENCE_LABEL[s]}</div>
               <div className="num text-[1.2rem] font-bold">{sum.byStatus[s]}</div>
             </button>
@@ -118,14 +120,14 @@ export function EvidenceScreen() {
           empty={{ title: '아직 증거 기록이 없습니다', desc: '고객 요청·견적·생산·출하 같은 실제 업무를 처리하면 여기에 쌓입니다. (시드 데이터의 과거 이력은 증거 기록으로 만들지 않았습니다)' }}
         />
       </Section>
-      <Modal open={!!lock} onClose={() => setLock(null)} title="Baseline 잠금(도입 전 실측값)" size="sm" footer={<><Button variant="secondary" onClick={() => setLock(null)}>취소</Button><Button loading={pending} disabled={!lock || lock.method.trim().length < 4 || !lock.value || !lock.n} onClick={async () => { if (!lock) return; const r = await run('settings.lockBaseline', { kpiKey: lock.key, value: Number(lock.value), sampleSize: Number(lock.n), method: lock.method }); if (r.ok) { setLock(null); toast('Baseline을 잠갔습니다.'); } }}>잠금</Button></>}>
+      <Modal open={!!lock} onClose={() => setLock(null)} title="도입 전 기준값 확정(잠금)" size="sm" footer={<><Button variant="secondary" onClick={() => setLock(null)}>취소</Button><Button loading={pending} disabled={!lock || lock.method.trim().length < 4 || !lock.value || !lock.n} onClick={async () => { if (!lock) return; const r = await run('settings.lockBaseline', { kpiKey: lock.key, value: Number(lock.value), sampleSize: Number(lock.n), method: lock.method }); if (r.ok) { setLock(null); toast('도입 전 기준값을 확정했습니다. 이후에는 바꿀 수 없습니다.'); } }}>확정</Button></>}>
         {lock && (
           <div className="space-y-3">
-            <Notice tone="info" title="도입 전 실제 기록을 측정한 값만 입력하세요">시연 데이터나 추정치를 Baseline으로 쓰면 개선율이 허위가 됩니다.</Notice>
-            <Field label="Baseline 값"><Input inputMode="decimal" value={lock.value} onChange={(e) => setLock({ ...lock, value: e.target.value })} /></Field>
+            <Notice tone="info" title="도입 전 실제 기록을 측정한 값만 입력하세요">시연 데이터나 추정치를 기준값으로 쓰면 개선율이 허위가 됩니다. 확정 후에는 변경할 수 없습니다.</Notice>
+            <Field label="도입 전 기준값"><Input inputMode="decimal" value={lock.value} onChange={(e) => setLock({ ...lock, value: e.target.value })} /></Field>
             <Field label="표본 수"><Input inputMode="numeric" value={lock.n} onChange={(e) => setLock({ ...lock, n: e.target.value.replace(/[^0-9]/g, '') })} /></Field>
             <Field label="측정 방법·기간" required><Textarea value={lock.method} onChange={(e) => setLock({ ...lock, method: e.target.value })} placeholder="예: 2026-09~11 수기 견적대장 40건 측정" /></Field>
-            <Field label="KPI"><Select value={lock.key} disabled><option value={lock.key}>{kpis.find((k) => k.contract.key === lock.key)?.contract.name ?? lock.key}</option></Select></Field>
+            <Field label="지표"><Select value={lock.key} disabled><option value={lock.key}>{kpis.find((k) => k.contract.key === lock.key)?.contract.name ?? lock.key}</option></Select></Field>
           </div>
         )}
       </Modal>

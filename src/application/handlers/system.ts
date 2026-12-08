@@ -166,12 +166,12 @@ export const systemHandlers: Record<string, Handler> = {
     let value: number;
     let sampleSize: number;
     if (p.value !== undefined && p.value !== '') {
-      value = num(p.value, 'Baseline 값');
+      value = num(p.value, '도입 전 기준값');
       sampleSize = int(p.sampleSize, '표본 수', { min: contract.minSample, max: 1_000_000 });
     } else {
       const k = computeKpi(tx.view(), key, tx.now);
-      if (k.value === null || !k.sufficient) throw new DomainError('INSUFFICIENT_SAMPLE', '현재 기록의 표본이 부족해 Baseline으로 잠글 수 없습니다.');
-      if (k.dataNature !== 'live') throw new DomainError('NOT_LIVE', '시연 데이터는 Baseline으로 잠글 수 없습니다. 도입 전 실측값을 직접 입력해 주세요.');
+      if (k.value === null || !k.sufficient) throw new DomainError('INSUFFICIENT_SAMPLE', '현재 기록의 표본이 부족해 기준값으로 확정할 수 없습니다.');
+      if (k.dataNature !== 'live') throw new DomainError('NOT_LIVE', '시연 데이터는 기준값으로 확정할 수 없습니다. 도입 전 실측값을 직접 입력해 주세요.');
       value = k.value;
       sampleSize = k.n;
     }

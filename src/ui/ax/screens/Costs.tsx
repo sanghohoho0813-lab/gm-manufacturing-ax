@@ -35,12 +35,12 @@ export function CostsScreen() {
       {tab === 'profit' && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card>
-            <CardHeader title="제품별 마진(수주 기준)" sub="수주 시점 예상원가 스냅샷 · 낮은 순" />
-            <div className="px-5 pb-5 pt-3"><HBar items={prof.map((p) => ({ label: names.product(p.productId), value: Math.max(0, p.marginBp ?? 0), tone: (p.marginBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'primary', right: `${bpToPct(p.marginBp)} · 매출 ${formatKRWCompact(p.revenue)}` }))} max={6000} /></div>
+            <CardHeader title="제품별 마진(수주 기준)" sub={`수주 시점 예상원가 기준 · 마진 낮은 순 · 최소 기준 ${bpToPct(ds.settings.minMarginBp)}`} />
+            <div className="px-5 pb-5 pt-3" data-testid="profit-bars"><HBar items={[...prof].sort((a, b) => (a.marginBp ?? 0) - (b.marginBp ?? 0)).map((p) => { const low = (p.marginBp ?? 0) < ds.settings.minMarginBp; return { label: names.product(p.productId), value: Math.max(0, p.marginBp ?? 0), tone: low ? 'danger' : 'primary', right: `${low ? '기준 미달 · ' : ''}${bpToPct(p.marginBp)} · 매출 ${formatKRWCompact(p.revenue)}` }; })} max={6000} /></div>
           </Card>
           <Card>
-            <CardHeader title="현재 단가 기준 정가 마진" sub="오늘 원재료 단가로 다시 계산" />
-            <div className="px-5 pb-5 pt-3"><HBar items={priceImpact(eds, {}, vols).map((r) => ({ label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: (r.marginAfterBp ?? 0) < ds.settings.minMarginBp ? 'danger' : 'success', right: `${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }))} max={7000} /></div>
+            <CardHeader title="현재 단가 기준 정가 마진" sub={`오늘 원재료 단가로 다시 계산 · 마진 낮은 순 · 최소 기준 ${bpToPct(ds.settings.minMarginBp)}`} />
+            <div className="px-5 pb-5 pt-3"><HBar items={[...priceImpact(eds, {}, vols)].sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)).map((r) => { const low = (r.marginAfterBp ?? 0) < ds.settings.minMarginBp; return { label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: low ? 'danger' : 'primary', right: `${low ? '기준 미달 · ' : ''}${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }; })} max={7000} /></div>
           </Card>
         </div>
       )}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Truck } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Textarea } from '../../components/ui';
@@ -10,8 +11,12 @@ import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { orderVariance } from '@/domain/engines/variance';
 import { orderCustomerStatus } from '@/domain/customerStatus';
 import { bpToPct, formatKRW } from '@/domain/money';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate } from '@/domain/calendar';
 import { lotBalances } from '@/domain/engines/inventory';
+import { ProgressSteps, NextStep } from '../../components/progress';
+import { STATUS_LABELS } from '@/domain/stateMachines';
+
+const ORDER_FLOW = ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped', 'delivered', 'closed'] as const;
 
 export function OrderDetail({ id }: { id: string }) {
   const { ds, canRun, can, engineDs: eds } = useTenant();
@@ -43,7 +48,7 @@ export function OrderDetail({ id }: { id: string }) {
         eyebrow={<AxLink to="requests?tab=orders">← 주문 목록</AxLink>}
         title={`주문 ${o.code}`}
         badge={<Status machine="order" status={o.status} />}
-        desc={`${names.customer(o.customerId)} · 주문 ${formatDateTime(o.placedAt)} · 약속 납기 ${o.promisedDate}`}
+        desc={`${names.customer(o.customerId)} · 주문 ${formatDateTime(o.placedAt)} · 약속 납기 ${formatLocalDate(o.promisedDate)}`}
         mobileBar
         actions={
           <>
@@ -52,11 +57,19 @@ export function OrderDetail({ id }: { id: string }) {
             {shortfallTask && canRun('order.readyFromStock') && <Button size="sm" variant="secondary" disabled={!fgAvailable} loading={pending} onClick={() => exec('order.readyFromStock', { orderId: o.id }, '완제품 재고로 출하 준비 상태가 되었습니다.')}>재고로 출하 준비{!fgAvailable && ' (재고 부족)'}</Button>}
             {o.status === 'ready_to_ship' && canRun('shipment.create') && !shipments.some((s) => s.status === 'prepared') && <Button size="sm" loading={pending} onClick={() => exec('shipment.create', { orderId: o.id }, '출하를 준비했습니다(LOT 자동 배정).')} data-testid="ship-create">출하 준비</Button>}
             {['shipped', 'delivered'].includes(o.status) && o.status === 'delivered' && canRun('order.close') && <Button size="sm" variant="secondary" loading={pending} onClick={() => exec('order.close', { orderId: o.id }, '주문을 마감했습니다. 실제 원가가 확정됩니다.')} data-testid="order-close">주문 마감</Button>}
-            {['placed', 'confirmed', 'in_production'].includes(o.status) && canRun('order.cancel') && <Button size="sm" variant="ghost" onClick={() => { setReason(''); setCancel(true); }}>주문 취소</Button>}
           </>
         }
       />
       <ErrorBox error={error} onDismiss={clearError} />
+      <ProgressSteps
+        steps={ORDER_FLOW.map((k) => ({ key: k, label: STATUS_LABELS.order[k] }))}
+        current={ORDER_FLOW.indexOf(o.status as (typeof ORDER_FLOW)[number])}
+        done={o.status === 'closed'}
+        label="주문 진행"
+        testId="order-progress"
+        terminal={o.status === 'cancelled' ? <>취소된 주문입니다{o.cancelReason ? ` — ${o.cancelReason}` : ''}.</> : undefined}
+      />
+      <OrderNextStep orderId={o.id} />
       {shortfallTask && (
         <div className="mb-4">
           <Notice
@@ -158,9 +171,53 @@ export function OrderDetail({ id }: { id: string }) {
           </div>
         )}
       </Modal>
+      {['placed', 'confirmed', 'in_production'].includes(o.status) && canRun('order.cancel') && (
+        <div className="mt-6 flex flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="order-manage">
+          <p className="text-[0.82rem] text-ink-2">고객 요청으로 주문을 취소해야 하나요? 생산이 시작된 경우 투입 원재료는 손실로 기록됩니다(사유 필수).</p>
+          <Button size="sm" variant="ghost" onClick={() => { setReason(''); setCancel(true); }} data-testid="order-cancel">주문 취소</Button>
+        </div>
+      )}
       <Modal open={cancel} onClose={() => setCancel(false)} title="주문 취소" size="sm" footer={<><Button variant="secondary" onClick={() => setCancel(false)}>닫기</Button><Button variant="danger" disabled={reason.trim().length < 2} loading={pending} onClick={async () => { const r = await exec('order.cancel', { orderId: o.id, reason }, '주문을 취소했습니다. 예약된 원재료가 해제됩니다.'); if (r.ok) setCancel(false); }}>주문 취소</Button></>}>
         <Field label="취소 사유" required hint="생산이 시작된 경우 투입된 원재료는 손실로 기록됩니다."><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </Modal>
     </div>
   );
+}
+
+/**
+ * What moves this order forward, and who does it (v5.3 UX). Read-only guidance: the buttons that
+ * act are the same command buttons as in the header; links only navigate.
+ */
+function OrderNextStep({ orderId }: { orderId: string }) {
+  const { ds, canRun } = useTenant();
+  const href = useAxHref();
+  const o = ds.orders[orderId];
+  if (!o) return null;
+  const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id) && w.status !== 'cancelled');
+  const held = wos.find((w) => w.status === 'qc_hold');
+  const inspection = held ? Object.values(ds.inspections).filter((i) => i.workOrderId === held.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
+  const canQc = canRun('inspection.record') || canRun('inspection.disposition');
+  const link = (to: string, label: string, testId: string) => <Link href={href(to)} className="press inline-flex min-h-[44px] items-center rounded-xl bg-primary px-4 text-[0.86rem] font-bold text-on-primary hover:brightness-110" data-testid={testId}>{label}</Link>;
+  switch (o.status) {
+    case 'placed':
+      return <NextStep testId="order-next" title={canRun('order.confirm') ? '주문을 확정하세요' : '관리자의 주문 확정 대기'}>확정하면 원재료가 예약되고 생산 담당에게 작업지시 업무가 생깁니다.</NextStep>;
+    case 'confirmed':
+      return <NextStep testId="order-next" title={wos.length ? '작업지시 착수 대기' : '작업지시를 만들어 생산을 시작하세요'} action={wos[0] ? link(`work-orders/${wos[0].id}`, `${wos[0].code} 열기`, 'order-next-wo') : undefined}>{wos.length ? '생산 담당이 작업을 시작하면 ‘생산 중’으로 바뀝니다.' : '생산계획 화면에서 같은 제품 주문과 묶어 만들 수 있습니다.'}</NextStep>;
+    case 'in_production':
+      if (held)
+        return (
+          <NextStep testId="order-next" title={`${held.code} 품질 보류 — 검사 판정이 필요합니다`} action={canQc && inspection ? link(`quality?inspection=${inspection.id}`, '품질 보류 처리', 'order-next-qc') : link(`work-orders/${held.id}`, `${held.code} 열기`, 'order-next-wo')}>
+            {canQc ? '합격이면 포장 공정으로, 불합격이면 재작업·폐기·특채를 정합니다.' : '판정은 품질 담당 권한입니다. 품질 담당에게 업무가 전달되어 있습니다.'}
+          </NextStep>
+        );
+      return <NextStep testId="order-next" title="생산 진행 중" action={wos[0] ? link(`work-orders/${wos[0].id}`, `${wos[0].code} 열기`, 'order-next-wo') : undefined}>모든 공정이 끝나면 완제품이 입고되고 ‘출하 대기’로 바뀝니다.</NextStep>;
+    case 'ready_to_ship':
+      return <NextStep testId="order-next" title="출하를 준비하세요">‘출하 준비’를 누르면 완제품 LOT가 선입선출로 배정됩니다.</NextStep>;
+    case 'shipped':
+      return <NextStep testId="order-next" title="고객 도착 후 납품 완료 처리">아래 출하 목록에서 ‘납품 완료’를 누르거나, 고객이 포털에서 수령 확인을 할 수 있습니다.</NextStep>;
+    case 'delivered':
+      return <NextStep testId="order-next" title="주문을 마감하세요">마감하면 실제원가가 확정되어 예상원가와 비교됩니다.</NextStep>;
+    default:
+      return null;
+  }
 }
