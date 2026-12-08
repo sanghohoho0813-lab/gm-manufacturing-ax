@@ -376,9 +376,10 @@ test('v5.3 UX: detail screens keep their actions in a bar just above the bottom 
     });
     expect(covered, `${url}: footer hidden behind the bar`).toBe(false);
   }
-  // the quote's own button works from the bar
+  // the quote's own button works from the bar; the destructive cancel is not in the bar
   await page.goto(`/sme/ax/quotes/${ids.q}`);
   await expect(page.getByTestId('quote-submit')).toBeVisible();
+  await expect(page.getByTestId('page-actions').getByTestId('quote-cancel')).toHaveCount(0);
 });
 
 test('v5.3 regression: every AX menu screen (standard view) and the portal fit a phone — no page overflow, no zoom-out, bottom menu clickable', async ({ page }) => {
@@ -486,9 +487,14 @@ test('v5.3 UX on a phone: the material finder brings its results into view (they
   await page.goto('/gm/portal/finder');
   await expect(page.getByText('조건을 입력하고 ‘추천 보기’를 누르세요')).toBeVisible();
   await page.getByTestId('finder-heatResistC-min').fill('150');
+  // the run button is at the end of the long form; the results area starts below the screen at that moment
+  // put the run button at the bottom of the screen (above the bottom menu), as a user who just filled the form sees it
+  await page.evaluate(() => { const b = document.querySelector('[data-testid=finder-run]')!; b.scrollIntoView({ block: 'end' }); window.scrollBy(0, 90); });
+  const before = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top / window.innerHeight);
+  expect(before, 'precondition: results area is low on the screen').toBeGreaterThan(0.6);
   await page.getByTestId('finder-run').click();
   await expect(page.getByTestId('finder-results')).toBeVisible();
-  await page.waitForTimeout(800); // smooth scroll
-  const top = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top);
-  expect(top, 'results start in the upper part of the screen').toBeLessThan(400);
+  await page.waitForTimeout(900); // smooth scroll
+  const after = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top / window.innerHeight);
+  expect(after, 'results are brought up into view').toBeLessThan(0.35);
 });

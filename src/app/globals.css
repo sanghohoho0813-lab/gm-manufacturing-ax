@@ -252,4 +252,6 @@ svg text { font-family: var(--font-sans); }
   :root:has([data-mobile-actions]:not(:empty)) { --toast-offset: calc(var(--bottom-nav-h, 64px) + var(--mobile-actions-h, 4.5rem) + 0.5rem); }
   /* the demo-course card sits above the action bar, never over the buttons the course asks to press */
   :root:has([data-mobile-actions]:not(:empty)) .course-runner { bottom: calc(var(--bottom-nav-h, 64px) + var(--mobile-actions-h, 4.5rem) + 0.5rem); }
+  /* while the demo-course card is open, the end of the page can still scroll above it (folded card ≈ 4.5rem) */
+  :root:has(.course-runner) main { padding-bottom: calc(var(--bottom-nav-h, 64px) + var(--mobile-actions-h, 0px) + 6rem); }
 }

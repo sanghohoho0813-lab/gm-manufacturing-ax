@@ -292,7 +292,7 @@ export function replyBriefing(ds: DataSet, nowIso: string, requestId: string): B
     const f = assessFeasibility(ds, l.productId, l.qty, r.requestedDueDate, nowIso);
     return { l, f };
   });
-  const points: Briefing['points'] = lines.map(({ l, f }) => ({ text: `${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개 — 예상 출하 ${f.shipDate ?? '계산 불가'}${r.requestedDueDate ? (f.meetsRequest === false ? ` (희망 ${r.requestedDueDate} 불가)` : ` (희망 ${r.requestedDueDate} 가능)`) : ''}`, tone: f.meetsRequest === false ? 'warning' : 'success' }));
+  const points: Briefing['points'] = lines.map(({ l, f }) => ({ text: `${name(ds, 'products', l.productId)} ${l.qty.toLocaleString('ko-KR')}개 — 예상 출하 ${f.shipDate ?? '계산 불가'}${!f.shipDate ? ' (생산 계획 범위 밖 — 수량 분할 검토)' : r.requestedDueDate ? (f.meetsRequest === false ? ` (희망 ${r.requestedDueDate} 불가)` : ` (희망 ${r.requestedDueDate} 가능)`) : ''}`, tone: f.meetsRequest === false || !f.shipDate ? 'warning' : 'success' }));
   // development requests: answer with the stated requirement and the linked project's real stage
   const prj = r.linkedProjectId ? ds.projects[r.linkedProjectId] : null;
   const req = r.requirement;

@@ -31,6 +31,9 @@ test('quote: the decision strip states margin vs minimum, due date and material 
   await expect(page.getByTestId('quote-decision-margin')).toContainText(/최소 기준 \d+(\.\d)?% 대비 [+−-]?\d+(\.\d)?%p/);
   // the destructive action is named for what it cancels
   await expect(page.getByTestId('quote-cancel')).toHaveText(/견적 취소/);
+  // …and sits apart at the bottom, never in the action bar next to the main button
+  await expect(page.getByTestId('quote-manage').getByTestId('quote-cancel')).toBeVisible();
+  await expect(page.getByTestId('page-actions').getByTestId('quote-cancel')).toHaveCount(0);
   // production has no cost permission → no margin figures anywhere in the strip
   await setRole(page, 'sme_u_prod');
   await page.goto(`/sme/ax/quotes/${quoteId}`);

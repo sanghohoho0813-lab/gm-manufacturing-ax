@@ -40,7 +40,12 @@ test('portal: an expired quote is not offered for acceptance — it is named as 
   await expect(card.getByTestId('portal-decide-expired')).toContainText('유효기간이 끝나 수락할 수 없습니다');
   await expect(card.getByTestId('portal-decide-quote')).toHaveCount(0);
   await card.getByTestId('portal-decide-requote').click();
-  await expect(page).toHaveURL(/\/sme\/portal\/request\/quote/);
+  await expect(page).toHaveURL(/\/sme\/portal\/request\/quote\?product=/);
+  // the My page agrees: no accept button, the status says 만료, no "결정할 견적"
+  await page.goto('/sme/portal/my?tab=quotes');
+  await expect(page.locator('[data-testid^="accept-"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="expired-"]').first()).toBeVisible();
+  await expect(page.getByTestId('my-quotes')).toContainText('유효기간 만료');
   expect(errors).toEqual([]);
 });
 
@@ -55,6 +60,9 @@ test('order: once the shipment is prepared, "다음 할 일" moves on to shippin
   await page.goto(`/sme/ax/orders/${id}`);
   await expect(page.getByTestId('order-next')).toContainText('출하 처리를 하세요');
   await expect(page.getByTestId('order-next')).not.toContainText('출하를 준비하세요');
+  // the step has its button where the main actions live (header / phone action bar)
+  await page.getByTestId('page-actions').getByTestId('order-ship').click();
+  await expect(page.getByRole('dialog', { name: '출하 처리' })).toBeVisible();
 });
 
 test('quality "내 작업": a failed inspection comes first as "불량 처리" and opens the disposition dialog directly', async ({ page }) => {
@@ -72,7 +80,15 @@ test('quality "내 작업": a failed inspection comes first as "불량 처리" a
   await expect(first).toContainText('불량 처리');
   await first.click();
   await expect(page).toHaveURL(/\/sme\/ax\/quality\?inspection=/);
-  await expect(page.getByRole('dialog', { name: '불량 처리 결정' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: '불량 처리 결정' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/LOT|INS|QC/); // the dialog names which inspection/LOT it is for
+  // re-review P1: once closed it must NOT re-open on its own when the data changes (it could then be saved for the wrong LOT)
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await setRole(page, 'sme_u_mgr');
+  await page.waitForTimeout(400);
+  await expect(page.getByRole('dialog', { name: '불량 처리 결정' })).toHaveCount(0);
 });
 
 test('costs: a researcher (no margin permission) sees no revenue or margin — a notice instead; the owner still sees them', async ({ page }) => {
@@ -81,8 +97,13 @@ test('costs: a researcher (no margin permission) sees no revenue or margin — a
   await expect(page.getByTestId('profit-bars')).toBeVisible();
   await setRole(page, 'gm_u_res');
   await page.goto('/gm/ax/costs');
+  // a researcher opens on the price-impact simulation (what they can use), not on a notice
+  await expect(page.getByRole('tab', { name: /원재료 가격 영향/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('profit-bars')).toHaveCount(0);
+  await page.goto('/gm/ax/costs?tab=profit');
   await expect(page.getByTestId('profit-bars')).toHaveCount(0);
   await expect(page.getByText('제품별 매출·마진은 대표·관리자·영업 권한에서 보입니다')).toBeVisible();
+  await page.goto('/gm/ax/costs?tab=sim');
   const main = await page.locator('main').innerText();
   expect(main).not.toContain('정가 마진');
   await page.goto('/gm/ax/costs?tab=customer');
@@ -108,6 +129,10 @@ test('inventory: after a draft is made the row says "발주 초안 있음" inste
   await expect(page.locator(`[data-testid="row-po-${mid}"]`)).toHaveCount(0);
   const drafts = await demo(page, 'sme', (d) => Object.values(d.purchaseOrders).filter((p) => p.status === 'draft').length);
   expect(drafts).toBeGreaterThan(0);
+  // the 발주 추천 tab says the same instead of offering another draft for that material
+  await page.goto('/sme/ax/inventory?tab=reorder');
+  await expect(page.getByTestId(`po-draft-exists-${mid}`)).toBeVisible();
+  await expect(page.getByTestId(`po-create-${mid}`)).toHaveCount(0);
 });
 
 test('requests: a request that just arrived from the portal is marked "방금 도착" (the list itself is sorted by urgency)', async ({ page }) => {
@@ -157,4 +182,22 @@ test('margins follow margin.read everywhere (same as the server projection): a r
       await expect(card).not.toContainText('매출');
     }
   }
+});
+
+test('requests: the chosen list scope survives opening a detail and coming Back (kept in the URL)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/requests');
+  await page.getByTestId('requests-scope-all').click();
+  await expect(page).toHaveURL(/requests\?tab=requests&scope=all/);
+  await expect(page.getByTestId('requests-scope-all')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('requests-scope-done')).toContainText('처리 완료');
+  await page.locator('table tbody tr').first().click();
+  await expect(page).toHaveURL(/\/sme\/ax\/requests\/[^?]+$/);
+  await page.goBack();
+  await expect(page.getByTestId('requests-scope-all')).toHaveAttribute('aria-pressed', 'true');
+  // tabs carry their own scope; switching tab and back keeps it
+  await page.getByRole('tab', { name: /견적/ }).click();
+  await expect(page).toHaveURL(/tab=quotes$/);
+  await page.getByRole('tab', { name: /요청함/ }).click();
+  await expect(page).toHaveURL(/tab=requests&scope=all/);
 });

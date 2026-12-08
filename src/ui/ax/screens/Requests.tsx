@@ -30,7 +30,7 @@ function ScopeChips({ value, onChange, counts, doneLabel, testId }: { value: Sco
   return (
     <div className="flex flex-wrap gap-1.5" role="group" aria-label="목록 범위" data-testid={testId}>
       {items.map((it) => (
-        <button key={it.v} type="button" onClick={() => onChange(it.v)} aria-pressed={value === it.v} data-testid={`${testId}-${it.v}`} className={cx('press inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-[0.82rem] font-medium', value === it.v ? 'border-primary bg-primary/10 font-bold text-ink' : 'border-line bg-raised text-ink-2 hover:bg-soft/60')}>
+        <button key={it.v} type="button" onClick={() => onChange(it.v)} aria-pressed={value === it.v} data-testid={`${testId}-${it.v}`} className={cx('press inline-flex min-h-[44px] lg:min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[0.82rem] font-medium', value === it.v ? 'border-primary bg-primary/10 font-bold text-ink' : 'border-line bg-raised text-ink-2 hover:bg-soft/60')}>
           {value === it.v && <Check className="h-3.5 w-3.5 text-primary" aria-hidden />}
           {it.l} <span className="num text-muted">{counts[it.v]}</span>
         </button>
@@ -51,7 +51,12 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
   const orders = useMemo(() => Object.values(ds.orders).sort((a, b) => b.placedAt.localeCompare(a.placedAt)), [ds.orders]);
   const openReq = requests.filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
   // v5.3: each list opens on what still needs work ("진행 중"); finished items are one tap away
-  const [scope, setScope] = useState<Record<'requests' | 'quotes' | 'orders', Scope>>({ requests: 'open', quotes: 'open', orders: 'open' });
+  // the scope of the visible tab is kept in the URL (?scope=done|all) so Back from a detail screen lands on the same list
+  const urlScope = sp.get('scope');
+  const firstScope: Scope = urlScope === 'done' || urlScope === 'all' ? urlScope : 'open';
+  const [scope, setScopeState] = useState<Record<'requests' | 'quotes' | 'orders', Scope>>(() => ({ requests: 'open', quotes: 'open', orders: 'open', [tab]: firstScope }));
+  const listHref = (t: string, sc: Scope) => href(`requests?tab=${t}${sc === 'open' ? '' : `&scope=${sc}`}`);
+  const setScope = (k: 'requests' | 'quotes' | 'orders', v: Scope) => { setScopeState((s) => ({ ...s, [k]: v })); router.replace(listHref(k, v)); };
   const isOpen = {
     requests: (r: CustomerRequest) => OPEN_REQ.includes(r.status),
     quotes: (q: Quote) => ['draft', 'pending_approval', 'approved', 'sent'].includes(q.status),
@@ -66,7 +71,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
   }, [requests, scope.requests, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const scopeChips = <K extends 'requests' | 'quotes' | 'orders'>(k: K, all: Parameters<(typeof isOpen)[K]>[0][]) => {
     const open = all.filter((x) => (isOpen[k] as (v: typeof x) => boolean)(x)).length;
-    return <ScopeChips value={scope[k]} onChange={(v) => setScope((s) => ({ ...s, [k]: v }))} counts={{ open, done: all.length - open, all: all.length }} doneLabel={k === 'requests' ? '종결' : '완료·종결'} testId={`${k}-scope`} />;
+    return <ScopeChips value={scope[k]} onChange={(v) => setScope(k, v)} counts={{ open, done: all.length - open, all: all.length }} doneLabel={k === 'requests' ? '처리 완료' : '완료·종결'} testId={`${k}-scope`} />;
   };
   // 간편하게 보기: the next 3 things to do across requests, quotes and orders (same data as the tables)
   const todo = [
@@ -103,7 +108,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
         value={tab}
         onChange={(v) => {
           setTab(v);
-          router.replace(href(`requests?tab=${v}`));
+          router.replace(listHref(v, scope[v]));
         }}
         tabs={[
           { value: 'requests', label: '요청함', count: openReq.length },
@@ -120,13 +125,13 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
           onRowClick={(r) => router.push(href(`requests/${r.id}`))}
           search={(r) => `${r.code} ${r.title} ${names.customer(r.customerId)}`}
           columns={[
-            { key: 'title', header: '요청', primary: true, cell: (r) => { const I = TYPE_ICON[r.type]; return <span className="flex items-center gap-2"><I className="h-4 w-4 shrink-0 text-g-growth" /><span className="min-w-0"><span className="line-clamp-2 block font-medium md:line-clamp-1">{r.title}</span><span className="text-[0.74rem] text-muted">{r.code}{hoursBetween(r.createdAt, now) < 1 && <span className="ml-1.5 rounded-full bg-accent/10 px-1.5 py-px text-[0.68rem] font-bold text-accent" data-testid={`req-new-${r.id}`}>방금 도착</span>}</span></span></span>; } },
+            { key: 'title', header: '요청', primary: true, cell: (r) => { const I = TYPE_ICON[r.type]; return <span className="flex items-center gap-2"><I className="h-4 w-4 shrink-0 text-g-growth" /><span className="min-w-0"><span className="line-clamp-2 block font-medium md:line-clamp-1">{r.title}</span><span className="text-[0.74rem] text-muted">{r.code}{OPEN_REQ.includes(r.status) && hoursBetween(r.createdAt, now) >= 0 && hoursBetween(r.createdAt, now) < 1 && <span className="ml-1.5 rounded-full bg-accent/10 px-1.5 py-px text-[0.68rem] font-bold text-accent" data-testid={`req-new-${r.id}`}>방금 도착</span>}</span></span></span>; } },
             { key: 'type', header: '유형', cell: (r) => <Badge>{TYPE_LABEL[r.type]}</Badge> },
             { key: 'customer', header: '거래처', cell: (r) => names.customer(r.customerId), sort: (r) => names.customer(r.customerId) },
             { key: 'status', header: '상태', cell: (r) => <Status machine="request" status={r.status} /> },
             { key: 'age', header: '경과', align: 'right', sort: (r) => r.createdAt, cell: (r) => { const h = hoursBetween(r.createdAt, now); const over = r.status === 'submitted' && h >= ds.settings.requestSlaHours; return <span className={over ? 'font-bold text-danger' : ''}>{h < 24 ? `${Math.floor(h)}시간` : `${Math.floor(h / 24)}일`}{over && ' · 기준 초과'}</span>; } },
           ]}
-          empty={scope.requests === 'open' ? { title: '처리할 요청이 없습니다', desc: '종결된 요청은 ‘종결’ 또는 ‘전체’에서 볼 수 있습니다.' } : { title: '들어온 요청이 없습니다', desc: '고객 포털에서 견적·샘플·문의를 요청하면 여기에 바로 표시됩니다.' }}
+          empty={scope.requests === 'open' ? { title: '처리할 요청이 없습니다', desc: '회신·종결된 요청은 ‘처리 완료’ 또는 ‘전체’에서 볼 수 있습니다.' } : { title: '들어온 요청이 없습니다', desc: '고객 포털에서 견적·샘플·문의를 요청하면 여기에 바로 표시됩니다.' }}
         />
       )}
       {tab === 'quotes' && (

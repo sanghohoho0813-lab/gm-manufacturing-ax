@@ -56,6 +56,8 @@ export function OrderDetail({ id }: { id: string }) {
             {o.status === 'confirmed' && canRun('workOrder.create') && <Button size="sm" onClick={() => router.push(href('planning'))} data-testid="order-plan">작업지시 만들기</Button>}
             {shortfallTask && canRun('order.readyFromStock') && <Button size="sm" variant="secondary" disabled={!fgAvailable} loading={pending} onClick={() => exec('order.readyFromStock', { orderId: o.id }, '완제품 재고로 출하 준비 상태가 되었습니다.')}>재고로 출하 준비{!fgAvailable && ' (재고 부족)'}</Button>}
             {o.status === 'ready_to_ship' && canRun('shipment.create') && !shipments.some((s) => s.status === 'prepared') && <Button size="sm" loading={pending} onClick={() => exec('shipment.create', { orderId: o.id }, '출하를 준비했습니다(LOT 자동 배정).')} data-testid="ship-create">출하 준비</Button>}
+            {/* after 출하 준비 the main action is shipping it — in the header (and the phone action bar), not only in the list below */}
+            {o.status === 'ready_to_ship' && canRun('shipment.ship') && shipments.find((s) => s.status === 'prepared') && <Button size="sm" icon={<Truck className="h-4 w-4" />} onClick={() => setShip({ id: shipments.find((s) => s.status === 'prepared')!.id, carrier: '한결화물(가상)', tracking: '' })} data-testid="order-ship">출하 처리</Button>}
             {['shipped', 'delivered'].includes(o.status) && o.status === 'delivered' && canRun('order.close') && <Button size="sm" variant="secondary" loading={pending} onClick={() => exec('order.close', { orderId: o.id }, '주문을 마감했습니다. 실제 원가가 확정됩니다.')} data-testid="order-close">주문 마감</Button>}
           </>
         }
@@ -215,7 +217,7 @@ function OrderNextStep({ orderId }: { orderId: string }) {
       // after '출하 준비' the order stays ready_to_ship with a prepared shipment — the next step is shipping it
       const prepared = Object.values(ds.shipments).some((s) => s.orderId === o.id && s.status === 'prepared');
       if (prepared)
-        return <NextStep testId="order-next" title={canRun('shipment.ship') ? '출하 처리를 하세요' : '출하 담당의 출하 처리 대기'}>{canRun('shipment.ship') ? '아래 출하 목록의 ‘출하 처리’에서 택배사·송장번호를 입력하면 고객 포털에 배송 중으로 표시됩니다.' : '출하 처리(송장 입력)는 출하 권한이 있는 담당자가 합니다.'}</NextStep>;
+        return <NextStep testId="order-next" title={canRun('shipment.ship') ? '출하 처리를 하세요' : '출하 담당의 출하 처리 대기'}>{canRun('shipment.ship') ? '위의 ‘출하 처리’(휴대폰은 아래 버튼 막대)에서 택배사·송장번호를 입력하면 고객 포털에 배송 중으로 표시됩니다.' : '출하 처리(송장 입력)는 출하 권한이 있는 담당자가 합니다.'}</NextStep>;
       return <NextStep testId="order-next" title={canRun('shipment.create') ? '출하를 준비하세요' : '출하 준비 대기'}>‘출하 준비’를 누르면 완제품 LOT가 선입선출로 배정됩니다{canRun('shipment.create') ? '' : '(출하 권한이 있는 담당자)'}.</NextStep>;
     }
     case 'shipped':

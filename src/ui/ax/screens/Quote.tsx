@@ -55,7 +55,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
   const total = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   const totalCost = q.lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0);
   const ev = { [q.id]: q.version };
-  const decision = can('cost.read') ? quoteDecision(lines, analyses, ds.settings.minMarginBp, request?.requestedDueDate ? '고객 요청' : '약속', ['draft', 'pending_approval'].includes(q.status)) : null;
+  // the decision states margins → only for roles that may see selling margins (a researcher's prices are projected to 0)
+  const decision = can('cost.read') && can('margin.read') ? quoteDecision(lines, analyses, ds.settings.minMarginBp, request?.requestedDueDate ? '고객 요청' : '약속', ['draft', 'pending_approval'].includes(q.status)) : null;
 
   async function save() {
     return run('quote.update', { quoteId: q.id, lines, promisedDate: promised || null, internalNote: note, customerNote: custNote }, { expectedVersions: ev });
@@ -97,7 +98,6 @@ export function QuoteWorkbench({ id }: { id: string }) {
             {q.status === 'pending_approval' && !canRun('quote.approve') && <Badge tone="warning">대표·관리자 승인 대기 — 역할을 대표로 바꿔 승인해 보세요</Badge>}
             {q.status === 'approved' && canRun('quote.send') && <Button size="sm" icon={<Send className="h-4 w-4" />} loading={pending} onClick={() => run('quote.send', { quoteId: q.id }, { expectedVersions: ev }).then((r) => r.ok && toast('고객에게 발송했습니다. 고객 포털에 바로 표시됩니다.'))} data-testid="quote-send">고객에게 발송</Button>}
             {['sent', 'declined', 'expired'].includes(q.status) && canRun('quote.revise') && <Button size="sm" variant="secondary" loading={pending} onClick={() => run<{ quoteId: string }>('quote.revise', { quoteId: q.id }).then((r) => { if (r.ok) { toast('개정 견적을 만들었습니다.'); router.push(href(`quotes/${r.result.quoteId}`)); } })}>개정 견적</Button>}
-            {['draft', 'pending_approval', 'approved', 'sent'].includes(q.status) && canRun('quote.cancel') && <Button size="sm" variant="ghost" onClick={() => { setReturnNote(''); setModal('cancel'); }} data-testid="quote-cancel">견적 취소</Button>}
           </>
         }
       />
@@ -145,10 +145,10 @@ export function QuoteWorkbench({ id }: { id: string }) {
                         <div className="num text-[1.15rem] font-bold">{a.producibleNow.toLocaleString('ko-KR')}개</div>
                         {a.producibleNow < l.qty && <div className="text-[0.74rem] text-warning">{a.limitingMaterialId ? `제약 원료: ${names.material(a.limitingMaterialId)}` : '부족 원료는 구매 담당 확인'}</div>}
                       </div>
-                      <div className={`rounded-xl border p-3 ${a.feasibility.meetsRequest === false ? 'border-danger/30 bg-danger/5' : 'border-line bg-canvas'}`}>
+                      <div className={`rounded-xl border p-3 ${a.feasibility.meetsRequest === false || !a.feasibility.shipDate ? 'border-danger/30 bg-danger/5' : 'border-line bg-canvas'}`}>
                         <div className="text-[0.76rem] text-muted">예상 출하일</div>
                         <div className="num text-[1.15rem] font-bold">{a.feasibility.shipDate ? formatLocalDate(a.feasibility.shipDate) : '계산 불가'}</div>
-                        <div className="text-[0.74rem] text-muted">{a.feasibility.meetsRequest === false ? `${request?.requestedDueDate ? '고객 요청' : '약속'} ${formatLocalDate(a.feasibility.requestedDate)} 불가 · 긴급 시 ${a.feasibility.expedite?.shipDate ?? '-'}` : a.feasibility.requestedDate ? `${request?.requestedDueDate ? '고객 요청 납기' : '약속 납기'} ${formatLocalDate(a.feasibility.requestedDate)} 충족 가능` : '요청 납기 없음'}</div>
+                        <div className="text-[0.74rem] text-muted">{!a.feasibility.shipDate ? '생산 계획 범위 안에 일정을 잡을 수 없는 수량입니다 — 수량을 나누거나 줄여 주세요' : a.feasibility.meetsRequest === false ? `${request?.requestedDueDate ? '고객 요청' : '약속'} ${formatLocalDate(a.feasibility.requestedDate)} 불가 · 긴급 시 ${a.feasibility.expedite?.shipDate ? formatLocalDate(a.feasibility.expedite.shipDate) : '-'}` : a.feasibility.requestedDate ? `${request?.requestedDueDate ? '고객 요청 납기' : '약속 납기'} ${formatLocalDate(a.feasibility.requestedDate)} 충족 가능` : '요청 납기 없음'}</div>
                       </div>
                       <div className="rounded-xl border border-line bg-canvas p-3">
                         <div className="text-[0.76rem] text-muted">통합 생산 기회</div>
@@ -189,7 +189,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
               <Field label="내부 메모(고객 비공개)" htmlFor="qnote">
                 <Textarea id="qnote" value={note} disabled={!editable} onChange={(e) => setNote(e.target.value)} />
               </Field>
-              <KeyValue cols={1} items={[{ k: '견적 금액', v: formatKRW(total) }, ...(can('cost.read') ? [{ k: '예상 원가(저장값)', v: formatKRW(totalCost) }, { k: '예상 마진', v: bpToPct(marginBp(total, totalCost)) }] : []), { k: '유효기간', v: q.validUntil }, { k: '견적 차수', v: `${q.revision}차` }]} />
+              <KeyValue cols={1} items={[{ k: '견적 금액', v: formatKRW(total) }, ...(can('cost.read') ? [{ k: '예상 원가(저장값)', v: formatKRW(totalCost) }, { k: '예상 마진', v: bpToPct(marginBp(total, totalCost)) }] : []), { k: '유효기간', v: formatLocalDate(q.validUntil) }, { k: '견적 차수', v: `${q.revision}차` }]} />
             </div>
           </Card>
           <Card>
@@ -211,6 +211,12 @@ export function QuoteWorkbench({ id }: { id: string }) {
         </div>
       </div>
 
+      {['draft', 'pending_approval', 'approved', 'sent'].includes(q.status) && canRun('quote.cancel') && (
+        <div className="mt-6 flex flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="quote-manage">
+          <p className="text-[0.82rem] text-ink-2">고객이 더 이상 진행하지 않나요? 취소하면 이 견적으로는 발주할 수 없습니다(사유 필수).</p>
+          <Button size="sm" variant="ghost" onClick={() => { setReturnNote(''); setModal('cancel'); }} data-testid="quote-cancel">견적 취소</Button>
+        </div>
+      )}
       <Modal open={!!dueRisk} onClose={() => setDueRisk(null)} title="약속 납기 충돌" size="sm" footer={<><Button variant="secondary" onClick={() => setDueRisk(null)}>납기 다시 정하기</Button><Button variant="danger" onClick={() => submit(true)} data-testid="accept-due-risk">위험을 알고 제출</Button></>}>
         <div className="space-y-2 text-[0.88rem]">
           <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 text-warning" /> 현재 공정 부하·원재료 기준 예상 출하일은 <b>{String(dueRisk?.shipDate ?? '-')}</b>입니다.</p>

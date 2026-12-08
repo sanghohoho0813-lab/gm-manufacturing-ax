@@ -3,7 +3,7 @@
 import { AiButton } from '../AiAssist';
 
 import { formatRange } from '@/domain/engines/formulation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search, ShieldCheck } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
@@ -34,9 +34,13 @@ export function QualityScreen() {
   const recent = Object.values(ds.inspections).filter((i) => i.inspectedAt).sort((a, b) => (b.inspectedAt ?? '').localeCompare(a.inspectedAt ?? '')).slice(0, 12);
   const mayRecord = canRun('inspection.record');
   const mayDispose = canRun('inspection.disposition');
+  // the deep link opens its inspection ONCE per id — later data changes must not re-open a dialog for another LOT
+  const handled = useRef<string | null>(null);
   useEffect(() => {
     const id = sp.get('inspection');
-    if (id && ds.inspections[id]?.status === 'pending' && mayRecord) {
+    if (!id || handled.current === id || !ds.inspections[id]) return;
+    handled.current = id;
+    if (ds.inspections[id]?.status === 'pending' && mayRecord) {
       setActive(ds.inspections[id]);
       setMeasured({});
     }
@@ -168,7 +172,7 @@ export function QualityScreen() {
           </div>
         )}
       </Modal>
-      <Modal open={!!disp} onClose={() => setDisp(null)} title="불량 처리 결정" footer={<><Button variant="secondary" onClick={() => setDisp(null)}>취소</Button><Button loading={pending} disabled={!disp || disp.reason.trim().length < 2} onClick={async () => { if (!disp) return; const r = await run('inspection.disposition', { inspectionId: disp.ins.id, disposition: disp.disposition, qty: Number(disp.qty), reason: disp.reason, reworkStepId: disp.step }); if (r.ok) { setDisp(null); toast('처리 결과를 기록했습니다.'); } }} data-testid="disposition-save">처리 저장</Button></>}>
+      <Modal open={!!disp} onClose={() => setDisp(null)} title={disp ? `불량 처리 결정 · ${disp.ins.code}${disp.ins.lotNo ? ` · LOT ${disp.ins.lotNo}` : ''}` : '불량 처리 결정'} footer={<><Button variant="secondary" onClick={() => setDisp(null)}>취소</Button><Button loading={pending} disabled={!disp || disp.reason.trim().length < 2} onClick={async () => { if (!disp) return; const r = await run('inspection.disposition', { inspectionId: disp.ins.id, disposition: disp.disposition, qty: Number(disp.qty), reason: disp.reason, reworkStepId: disp.step }); if (r.ok) { setDisp(null); toast('처리 결과를 기록했습니다.'); } }} data-testid="disposition-save">처리 저장</Button></>}>
         {disp && (
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-2">

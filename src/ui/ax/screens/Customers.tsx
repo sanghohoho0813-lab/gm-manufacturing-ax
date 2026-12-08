@@ -81,7 +81,7 @@ export function CustomerDetail({ id }: { id: string }) {
         <Card className="lg:col-span-2">
           <CardHeader title="거래 요약" />
           <div className="px-5 pb-5 pt-3">
-            <KeyValue items={[...(can('quotes.read') ? [{ k: '누적 매출(시연)', v: formatKRW(ins.revenue) }] : []), ...(can('margin.read') ? [{ k: '예상 이익', v: formatKRW(ins.expectedMargin) }, { k: '마진율', v: bpToPct(ins.marginBp) }] : []), { k: '견적 수주율', v: ins.conversionBp === null ? '—' : bpToPct(ins.conversionBp, 0) }, { k: '최근 주문', v: ins.lastOrderDate ?? '—' }, { k: '다음 예상', v: ins.nextExpectedDate ?? '—' }]} />
+            <KeyValue items={[...(can('quotes.read') ? [{ k: '누적 매출(시연)', v: formatKRW(ins.revenue) }] : []), ...(can('margin.read') ? [{ k: '예상 이익', v: formatKRW(ins.expectedMargin) }, { k: '마진율', v: bpToPct(ins.marginBp) }] : []), { k: '견적 수주율', v: ins.conversionBp === null ? '—' : bpToPct(ins.conversionBp, 0) }, { k: '최근 주문', v: ins.lastOrderDate ? dateNear(ins.lastOrderDate, now) : '—' }, { k: '다음 예상', v: ins.nextExpectedDate ? dateNear(ins.nextExpectedDate, now) : '—' }]} />
             {can('internalNote.read') && c.internalNote && <p className="mt-3 rounded-xl bg-canvas p-3 text-[0.84rem]">내부 메모: {c.internalNote}</p>}
             <div className="mt-5 text-[0.86rem] font-bold">주문 이력</div>
             <ul className="mt-2 divide-y divide-line">

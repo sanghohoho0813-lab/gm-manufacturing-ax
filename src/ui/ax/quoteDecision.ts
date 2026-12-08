@@ -47,8 +47,10 @@ export function quoteDecision(
     // different values look equal (e.g. 14.96% vs 15% must not read "15.0% … −0.0%p → 승인 필요")
     const dec = m !== minMarginBp && (m / 100).toFixed(1) === (minMarginBp / 100).toFixed(1) ? 2 : 1;
     const pct = (m / 100).toFixed(dec);
-    const gapText = `${m >= minMarginBp ? '+' : '−'}${(Math.abs(m - minMarginBp) / 100).toFixed(dec)}%p`;
-    items.push({ key: 'margin', label: '마진', text: `${name} ${pct}% · 최소 기준 ${(minMarginBp / 100).toFixed(dec)}% 대비 ${gapText}${needsApproval && approvalOpen ? ' → 대표 승인 필요' : ''}`, tone: needsApproval ? 'warn' : 'ok' });
+    const minShown = (minMarginBp / 100).toFixed(dec);
+    // the gap is taken from the SHOWN numbers so the three always add up (17.8% vs 18.0% → −0.2%p)
+    const gapText = `${m >= minMarginBp ? '+' : '−'}${Math.abs(Number(pct) - Number(minShown)).toFixed(dec)}%p`;
+    items.push({ key: 'margin', label: '마진', text: `${name} ${pct}% · 최소 기준 ${minShown}% 대비 ${gapText}${needsApproval && approvalOpen ? ' → 대표 승인 필요' : ''}`, tone: needsApproval ? 'warn' : 'ok' });
     short.push(`마진 ${pct}%(${gapText})`);
   }
 

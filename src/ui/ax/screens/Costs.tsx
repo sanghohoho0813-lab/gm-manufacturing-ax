@@ -24,7 +24,7 @@ export function CostsScreen() {
   type CostTab = 'profit' | 'sim' | 'variance' | 'customer';
   const fromUrl = sp.get('tab') as CostTab | null;
   // the tab is in the URL so a link (or Back) lands on the same tab, like the other list screens
-  const [tab, setTabState] = useState<CostTab>(fromUrl && ['profit', 'sim', 'variance', 'customer'].includes(fromUrl) ? fromUrl : 'profit');
+  const [tab, setTabState] = useState<CostTab>(fromUrl && ['profit', 'sim', 'variance', 'customer'].includes(fromUrl) ? fromUrl : seeMargin ? 'profit' : 'sim');
   const setTab = (v: CostTab) => { setTabState(v); router.replace(href(v === 'profit' ? 'costs' : `costs?tab=${v}`)); };
   const [changes, setChanges] = useState<Record<string, string>>({});
   const vols = useMemo(() => monthlyVolumes(eds, now), [eds, now]);

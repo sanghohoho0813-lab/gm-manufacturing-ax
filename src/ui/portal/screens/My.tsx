@@ -9,8 +9,8 @@ import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tabs, Textarea, cx, type Tone } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
-import { orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
-import { formatDateTime, formatLocalDate } from '@/domain/calendar';
+import { isQuoteExpired, orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
+import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { formatKRW } from '@/domain/money';
 
@@ -18,7 +18,8 @@ export const TONE: Record<CustomerTone, Tone> = { neutral: 'neutral', progress: 
 type TabKey = 'requests' | 'quotes' | 'orders' | 'samples';
 
 export function MyPage({ initialTab }: { initialTab?: TabKey }) {
-  const { ds, member } = useTenant();
+  const { ds, member, now } = useTenant();
+  const today = toLocalDate(now);
   const href = usePortalHref();
   const sp = useSearchParams();
   const router = useRouter();
@@ -57,7 +58,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
         openWhen={openReq}
         more={`전체 내역 보기 — 요청 ${requests.length} · 견적 ${quotes.length} · 주문 ${orders.length} · 샘플 ${samples.length}`}
         summary={(() => {
-          const decide = quotes.filter((q) => q.status === 'sent');
+          const decide = quotes.filter((q) => q.status === 'sent' && !isQuoteExpired(q, today));
           const toReceive = orders.filter((o) => o.status === 'shipped');
           const running = orders.filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status));
           const activeReq = requests.filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
@@ -66,7 +67,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
             <div className="mt-4 space-y-3">
               {decide.length > 0 && (
                 <div className="flex flex-col gap-3 rounded-2xl border border-line bg-raised p-5 sm:flex-row sm:items-center">
-                  <div className="flex-1"><div className="text-[1.05rem] font-bold">결정할 견적 {decide.length}건</div><div className="text-[0.88rem] text-ink-2">{decide[0].code} · 유효기간 {decide[0].validUntil}</div></div>
+                  <div className="flex-1"><div className="text-[1.05rem] font-bold">결정할 견적 {decide.length}건</div><div className="text-[0.88rem] text-ink-2">{decide[0].code} · 유효기간 {formatLocalDate(decide[0].validUntil)}</div></div>
                   <Button onClick={() => go('quotes')} data-testid="simple-my-quotes">견적 확인하기</Button>
                 </div>
               )}
@@ -119,7 +120,8 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
         <div className="space-y-3" data-testid="my-quotes">
           {quotes.length === 0 && <EmptyState title="받은 견적이 없습니다" />}
           {quotes.map((q) => {
-            const s = quoteCustomerStatus(q);
+            const s = quoteCustomerStatus(q, today);
+            const expired = isQuoteExpired(q, today);
             const total = q.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0);
             return (
               <Card key={q.id} className={cx('p-5', q.status === 'sent' && 'border-accent/50')}>
@@ -127,7 +129,13 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                 <ul className="mt-2 space-y-1 text-[0.86rem]">{q.lines.map((l) => <li key={l.productId} className="flex justify-between gap-2"><span>{ds.products[l.productId]?.name ?? '제품'}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
                 <div className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-2 text-[0.86rem]"><span className="text-muted">납기 {formatLocalDate(q.promisedDate)} · 유효기간 {formatLocalDate(q.validUntil)}</span><span className="num font-bold">합계 {formatKRW(total)} (VAT 별도)</span></div>
                 {q.customerNote && <p className="mt-2 text-[0.8rem] text-ink-2">안내: {q.customerNote}</p>}
-                {q.status === 'sent' && (
+                {q.status === 'sent' && expired && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2" data-testid={`expired-${q.id}`}>
+                    <span className="text-[0.84rem] text-ink-2">유효기간이 지나 이 견적으로는 발주할 수 없습니다.</span>
+                    <Button variant="secondary" onClick={() => router.push(href(`request/quote${q.lines[0] ? `?product=${q.lines[0].productId}` : ''}`))}>다시 견적 요청</Button>
+                  </div>
+                )}
+                {q.status === 'sent' && !expired && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button onClick={() => setConfirmQuote(q.id)} data-testid={`accept-${q.id}`}>이 견적으로 발주</Button>
                     <Button variant="secondary" onClick={() => setDecline({ id: q.id, reason: '', revise: true })} data-testid={`decline-${q.id}`}>수정 요청·거절</Button>

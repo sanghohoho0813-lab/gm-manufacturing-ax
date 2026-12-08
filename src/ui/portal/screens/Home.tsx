@@ -30,7 +30,7 @@ function DecideCard({ quotes, shipments, simple }: { quotes: Quote[]; shipments:
   // a 'sent' quote past its validity cannot be accepted (quote.accept → QUOTE_EXPIRED; no sweep marks it
   // expired) — never offer "수락하면 바로 주문" for it; say it needs a new quote instead
   const valid = quotes.filter((x) => x.validUntil >= today);
-  const expired = quotes.filter((x) => x.validUntil < today);
+  const expired = quotes.filter((x) => x.validUntil < today).sort((a, b) => b.validUntil.localeCompare(a.validUntil)); // latest first
   if (!valid.length && !expired.length && !shipments.length) return null;
   const q = [...valid].sort((a, b) => a.validUntil.localeCompare(b.validUntil))[0];
   const sh = shipments[0];
@@ -52,9 +52,9 @@ function DecideCard({ quotes, shipments, simple }: { quotes: Quote[]; shipments:
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" data-testid="portal-decide-expired">
           <div className="min-w-0">
             <div className="text-[1.05rem] font-bold">유효기간 지난 견적 {expired.length}건 · {expired[0].code}</div>
-            <p className="text-[0.84rem] text-ink-2">{formatLocalDate(expired[0].validUntil)}에 유효기간이 끝나 수락할 수 없습니다 — 같은 조건으로 다시 견적을 요청해 주세요.</p>
+            <p className="text-[0.84rem] text-ink-2">{formatLocalDate(expired[0].validUntil, 'long')}에 유효기간이 끝나 수락할 수 없습니다 — 같은 제품으로 다시 견적을 요청해 주세요.</p>
           </div>
-          <Link href={href('request/quote')} className="press inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line bg-raised px-5 text-[0.92rem] font-bold text-ink" data-testid="portal-decide-requote">다시 견적 요청 <ArrowRight className="h-4 w-4" /></Link>
+          <Link href={href(`request/quote${expired[0].lines[0] ? `?product=${expired[0].lines[0].productId}` : ''}`)} className="press inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line bg-raised px-5 text-[0.92rem] font-bold text-ink" data-testid="portal-decide-requote">다시 견적 요청 <ArrowRight className="h-4 w-4" /></Link>
         </div>
       )}
       {sh && (
@@ -71,7 +71,8 @@ function DecideCard({ quotes, shipments, simple }: { quotes: Quote[]; shipments:
 }
 
 export function PortalHome() {
-  const { profile, ds, member } = useTenant();
+  const { profile, ds, member, now } = useTenant();
+  const todayLocal = toLocalDate(now);
   const href = usePortalHref();
   const p = profile.portal;
   const banner = portalBanner(profile.slug);
@@ -103,7 +104,7 @@ export function PortalHome() {
               <section className="rounded-2xl border border-line bg-raised p-5">
                 <div className="text-[1.05rem] font-bold">{me.name}님의 진행 현황</div>
                 <ul className="mt-2 space-y-2 text-[0.92rem]">
-                  {myQuotes.slice(0, 1).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="flex justify-between gap-2 hover:underline"><span>견적 {q.code}</span><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge></Link></li>)}
+                  {myQuotes.slice(0, 1).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="flex justify-between gap-2 hover:underline"><span>견적 {q.code}</span><Badge tone="accent">{quoteCustomerStatus(q, todayLocal).label}</Badge></Link></li>)}
                   {myOrders.slice(0, 2).map((o) => { const st = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="block hover:underline"><span className="flex justify-between gap-2"><span>주문 {o.code}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span>{st.tone === 'action' && <span className="mt-0.5 block text-[0.8rem] text-warning" data-testid="simple-order-notice">{st.detail}</span>}</Link></li>; })}
                   {myReq.slice(0, 2).map((r) => { const st = requestCustomerStatus(ds, r); return <li key={r.id}><Link href={href(`requests/${r.id}`)} className="block hover:underline" data-testid="simple-home-request"><span className="flex justify-between gap-2"><span className="min-w-0 truncate">{r.title}</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></span></Link></li>; })}
                 </ul>
@@ -147,7 +148,7 @@ export function PortalHome() {
           <Card className="p-5" data-testid="portal-status-summary">
             <div className="flex items-center justify-between gap-2"><div className="font-bold">{me.name}님의 진행 현황</div><Link href={href('my')} className="text-[0.84rem] text-primary">전체 보기</Link></div>
             <ul className="mt-3 grid gap-2 md:grid-cols-3">
-              {myQuotes.slice(0, 2).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="hover-lift press block rounded-xl border border-accent/40 bg-accent/5 p-3"><Badge tone="accent">{quoteCustomerStatus(q).label}</Badge><div className="mt-1 text-[0.86rem] font-medium">견적 {q.code}</div><div className="text-[0.76rem] text-muted">{quoteCustomerStatus(q).nextAction}</div></Link></li>)}
+              {myQuotes.slice(0, 2).map((q) => <li key={q.id}><Link href={href('my?tab=quotes')} className="hover-lift press block rounded-xl border border-accent/40 bg-accent/5 p-3"><Badge tone="accent">{quoteCustomerStatus(q, todayLocal).label}</Badge><div className="mt-1 text-[0.86rem] font-medium">견적 {q.code}</div><div className="text-[0.76rem] text-muted">{quoteCustomerStatus(q, todayLocal).nextAction}</div></Link></li>)}
               {myOrders.slice(0, 2).map((o) => { const s = orderCustomerStatus(ds, o); return <li key={o.id}><Link href={href(`orders/${o.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone={TONE[s.tone]}>{s.label}</Badge><div className="mt-1 text-[0.86rem] font-medium">주문 {o.code}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
               {myReq.slice(0, 2).map((r) => { const s = requestCustomerStatus(ds, r); return <li key={r.id}><Link href={href(`requests/${r.id}`)} className="hover-lift press block rounded-xl border border-line p-3"><Badge tone="info">{s.label}</Badge><div className="mt-1 truncate text-[0.86rem] font-medium">{r.title}</div><div className="text-[0.76rem] text-muted">{s.detail}</div></Link></li>; })}
             </ul>

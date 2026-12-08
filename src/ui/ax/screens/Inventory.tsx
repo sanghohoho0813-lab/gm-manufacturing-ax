@@ -131,7 +131,7 @@ export function InventoryScreen() {
               <div className="mt-3">
                 <Explain method="RULE" inputs={{ 가용재고: qtyText(r.available, r.unit), 입고예정: qtyText(r.onOrder, r.unit), '계획 수요': qtyText(r.plannedDemand, r.unit), '일평균 사용': qtyText(Math.round(r.dailyUsage), r.unit), 리드타임: `${r.leadTimeDays}일`, 안전재고: qtyText(r.safetyStock, r.unit), 재주문점: qtyText(r.reorderPoint, r.unit) }} reasons={['재주문점 = 일평균 사용량 × 리드타임 + 안전재고', '권장량 = 계획 수요 + 재주문점 − (가용 + 입고예정), 발주 단위로 올림']} />
               </div>
-              {canRun('purchase.create') && <Button className="mt-3" size="sm" icon={<ShoppingCart className="h-4 w-4" />} loading={pending} onClick={() => createPo(r.materialId, r.suggestedQty)} data-testid={`po-create-${r.materialId}`}>발주 초안 만들기</Button>}
+              {draftFor.has(r.materialId) ? <button type="button" className="mt-3 text-[0.82rem] font-medium text-primary underline" onClick={() => { setTab('purchase'); router.replace(href('inventory?tab=purchase')); }} data-testid={`po-draft-exists-${r.materialId}`}>발주 초안 있음 — 발주 목록에서 확정하기</button> : canRun('purchase.create') && <Button className="mt-3" size="sm" icon={<ShoppingCart className="h-4 w-4" />} loading={pending} onClick={() => createPo(r.materialId, r.suggestedQty)} data-testid={`po-create-${r.materialId}`}>발주 초안 만들기</Button>}
             </Card>
           ))}
         </div>
@@ -243,7 +243,7 @@ export function InventoryScreen() {
               </ul>
             </div>
             <div className="flex flex-wrap gap-2">
-              {canRun('purchase.create') && <Button size="sm" onClick={() => createPo(sel.id, sel.orderMultiple)}>발주 초안</Button>}
+              {draftFor.has(sel.id) ? <span className="text-[0.82rem] font-medium text-ink-2">발주 초안 있음</span> : canRun('purchase.create') && <Button size="sm" onClick={() => createPo(sel.id, sel.orderMultiple)}>발주 초안</Button>}
               {canRun('material.updatePrice') && <Button size="sm" variant="secondary" onClick={() => setPriceModal({ m: sel, price: String(sel.price), reason: '' })}>단가 변경</Button>}
             </div>
           </div>

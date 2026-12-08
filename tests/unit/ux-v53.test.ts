@@ -81,5 +81,10 @@ describe('quote decision summary (v5.3)', () => {
     expect(t).toContain('−0.04%p');
     const d2 = quoteDecision(lines, [{ ...a, cost: { ...a.cost, unitCost: 8720 } }], 1250, '약속')!; // 12.8% vs 12.5%
     expect(d2.items.find((x) => x.key === 'margin')!.text).toContain('최소 기준 12.5% 대비 +0.3%p');
+    // re-review: the gap is the difference of the SHOWN numbers (17.75% → 17.8% vs 18.0% → −0.2%p, not −0.3%p)
+    const d3 = quoteDecision(lines, [{ ...a, cost: { ...a.cost, unitCost: 8225 } }], 1800, '약속')!; // 17.75%
+    const t3 = d3.items.find((x) => x.key === 'margin')!.text;
+    expect(t3).toContain('17.8%');
+    expect(t3).toContain('최소 기준 18.0% 대비 −0.2%p');
   });
 });

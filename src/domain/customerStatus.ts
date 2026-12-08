@@ -1,5 +1,6 @@
-import type { CustomerRequest, DataSet, Order, Quote, Sample } from './types';
+import type { CustomerRequest, DataSet, LocalDate, Order, Quote, Sample } from './types';
 import { executableSteps } from './engines/scheduling';
+import { formatLocalDate } from './calendar';
 
 /**
  * The ONE mapping from internal workflow state to what an external customer sees.
@@ -65,10 +66,17 @@ export function requestCustomerStatus(ds: DataSet, r: CustomerRequest): Customer
   }
 }
 
-export function quoteCustomerStatus(q: Quote): CustomerStatus {
+/** A sent quote past its validity date can no longer be accepted (quote.accept refuses with QUOTE_EXPIRED). */
+export function isQuoteExpired(q: Quote, today: LocalDate): boolean {
+  return q.status === 'expired' || (q.status === 'sent' && q.validUntil < today);
+}
+
+export function quoteCustomerStatus(q: Quote, today?: LocalDate): CustomerStatus {
+  if (today && q.status === 'sent' && isQuoteExpired(q, today))
+    return { label: '유효기간 만료', tone: 'stopped', detail: `${formatLocalDate(q.validUntil, 'long')}에 유효기간이 끝났습니다.`, progress: 100, nextAction: '같은 제품으로 다시 견적을 요청해 주세요.' };
   switch (q.status) {
     case 'sent':
-      return { label: '견적 도착', tone: 'action', detail: `유효기간 ${q.validUntil}까지`, progress: 70, nextAction: '견적을 확인하고 발주 또는 거절해 주세요.' };
+      return { label: '견적 도착', tone: 'action', detail: `유효기간 ${formatLocalDate(q.validUntil)}까지`, progress: 70, nextAction: '견적을 확인하고 발주 또는 거절해 주세요.' };
     case 'accepted':
       return { label: '발주 완료', tone: 'done', detail: '주문으로 전환되었습니다.', progress: 100, nextAction: null };
     case 'declined':
@@ -98,16 +106,16 @@ function orderStatusCore(ds: DataSet, o: Order): CustomerStatus {
     case 'placed':
       return { label: '발주 접수', tone: 'neutral', detail: '주문 내용을 확인하고 있습니다.', progress: 10, nextAction: '생산 시작 전에는 취소를 요청할 수 있습니다.' };
     case 'confirmed':
-      return { label: '주문 확정 · 생산 준비', tone: 'progress', detail: `납기 ${o.promisedDate}`, progress: 25, nextAction: null };
+      return { label: '주문 확정 · 생산 준비', tone: 'progress', detail: `납기 ${formatLocalDate(o.promisedDate)}`, progress: 25, nextAction: null };
     case 'in_production': {
       if (wos.length && wos.every((w) => w.status === 'completed')) {
-        return { label: '부족분 처리 중', tone: 'action', detail: `생산은 끝났지만 주문 수량 일부가 부족해 추가 생산 또는 재고 출하를 검토하고 있습니다 · 납기 ${o.promisedDate}`, progress: 80, nextAction: '담당자가 출하 일정을 안내해 드립니다.' };
+        return { label: '부족분 처리 중', tone: 'action', detail: `생산은 끝났지만 주문 수량 일부가 부족해 추가 생산 또는 재고 출하를 검토하고 있습니다 · 납기 ${formatLocalDate(o.promisedDate)}`, progress: 80, nextAction: '담당자가 출하 일정을 안내해 드립니다.' };
       }
       const idx = wos.length ? Math.min(...wos.map((w) => w.currentStepIndex)) : 0;
       const stepName = steps[Math.min(idx, steps.length - 1)]?.name ?? '생산';
       const qc = wos.some((w) => w.status === 'qc_hold');
       const pct = steps.length ? 30 + Math.round((idx / steps.length) * 50) : 50;
-      return { label: qc ? '품질 확인 중' : `생산 중 · ${stepName}`, tone: 'progress', detail: `${Math.min(idx + 1, steps.length)}/${steps.length} 공정 · 납기 ${o.promisedDate}`, progress: pct, nextAction: null };
+      return { label: qc ? '품질 확인 중' : `생산 중 · ${stepName}`, tone: 'progress', detail: `${Math.min(idx + 1, steps.length)}/${steps.length} 공정 · 납기 ${formatLocalDate(o.promisedDate)}`, progress: pct, nextAction: null };
     }
     case 'ready_to_ship':
       return { label: '출하 준비', tone: 'progress', detail: '품질검사를 마치고 출하를 준비하고 있습니다.', progress: 85, nextAction: null };
