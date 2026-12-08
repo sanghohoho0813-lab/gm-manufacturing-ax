@@ -81,7 +81,7 @@ export function CourseRunner() {
   const s = steps[state.step];
   const total = steps.reduce((a, b) => a + b.seconds, 0);
   return (
-    <div className="no-print fixed bottom-20 left-3 right-3 z-[45] md:bottom-6 md:left-6 md:right-auto md:w-[400px]" data-testid="course-runner" role="region" aria-label="시연 코스">
+    <div className="course-runner no-print fixed bottom-20 left-3 right-3 z-[45] md:left-6 md:right-auto md:w-[400px] lg:bottom-6" data-testid="course-runner" role="region" aria-label="시연 코스">
       <div className="animate-fade-up overflow-hidden rounded-2xl border border-line bg-raised shadow-frame">
         <div className="flex items-center justify-between bg-shell px-4 py-2.5 text-on-shell">
           <div className="flex items-center gap-2 text-[0.8rem] font-bold">

@@ -144,3 +144,19 @@ test('plain language: no Baseline / Proof Event / COST labels on screen; the KPI
   const min = (await demo(page, 'sme', (d) => (d.settings as unknown as { minMarginBp: number }).minMarginBp)) / 100;
   rows.forEach((r, i) => expect(r.includes('기준 미달'), r).toBe(pct[i] < min));
 });
+
+test('R&D project: progress steps + one "다음 할 일" from its experiments; "과제 중단" sits apart at the bottom', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/ax/rnd/gm_prj_02');
+  const progress = page.getByTestId('project-progress');
+  await expect(progress).toBeVisible();
+  await expect(progress.locator('[aria-current="step"]')).toHaveCount(1);
+  await expect(page.getByTestId('project-next')).toBeVisible();
+  const header = await page.locator('main h1').first().boundingBox();
+  const drop = page.getByTestId('project-manage').getByTestId('project-drop');
+  await expect(drop).toBeVisible();
+  expect((await drop.boundingBox())!.y, 'drop is far from the header actions').toBeGreaterThan(header!.y + 300);
+  // the next step follows the data: a waiting result → "검토", otherwise not
+  const waiting = await demo(page, 'gm', (d) => Object.values(d.experiments).filter((e) => e.projectId === 'gm_prj_02' && e.status === 'result_entered').length);
+  if (waiting) await expect(page.getByTestId('project-next')).toContainText(`검토 대기 시험 ${waiting}건`);
+});

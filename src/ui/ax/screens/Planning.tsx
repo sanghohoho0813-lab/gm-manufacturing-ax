@@ -77,7 +77,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                     <li key={r.orderId} className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
                         <div className="text-[1rem] font-semibold">{r.orderCode} · {names.customer(r.customerId)}</div>
-                        <div className="text-[0.86rem] text-ink-2">약속 {r.promisedDate} → 예상 {r.projectedShip ?? '미정'}{r.lateDays ? ` (${r.lateDays}일 지연)` : ''} · {r.cause}</div>
+                        <div className="text-[0.86rem] text-ink-2">약속 {formatLocalDate(r.promisedDate)} → 예상 {r.projectedShip ? formatLocalDate(r.projectedShip) : '미정'}{r.lateDays ? ` (${r.lateDays}일 지연)` : ''} · {r.cause}</div>
                       </div>
                       <Button size="sm" variant="secondary" onClick={() => router.push(href(`orders/${r.orderId}`))}>주문 보기</Button>
                     </li>
@@ -144,7 +144,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                 {d.risks.map((r) => (
                   <li key={r.orderId} className="py-2.5">
                     <div className="flex items-center justify-between gap-2"><AxLink to={`orders/${r.orderId}`} className="font-bold">{ds.orders[r.orderId]?.code}</AxLink><Badge tone="danger">+{r.lateDays}일</Badge></div>
-                    <div className="text-[0.78rem] text-ink-2">{names.customer(r.customerId)} · 약속 {r.promisedDate} → 예상 {r.projectedShip ?? '미정'}</div>
+                    <div className="text-[0.78rem] text-ink-2">{names.customer(r.customerId)} · 약속 {formatLocalDate(r.promisedDate)} → 예상 {r.projectedShip ? formatLocalDate(r.projectedShip) : '미정'}</div>
                     <div className="text-[0.76rem] text-muted">{r.cause}</div>
                   </li>
                 ))}
@@ -170,7 +170,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                         {lines.map((l) => (
                           <li key={l.orderId} className="flex items-center justify-between gap-2">
                             <span><AxLink to={`orders/${l.orderId}`}>{l.orderCode}</AxLink> {names.customer(l.customerId)}</span>
-                            <span className="num text-ink-2">{l.qty.toLocaleString('ko-KR')}개 · 납기 {l.promisedDate}</span>
+                            <span className="num text-ink-2">{l.qty.toLocaleString('ko-KR')}개 · 납기 {formatLocalDate(l.promisedDate)}</span>
                           </li>
                         ))}
                       </ul>
@@ -207,8 +207,8 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                         <td className="num px-4 text-right">{s.qty.toLocaleString('ko-KR')}</td>
                         <td className="px-4">{wo && <Status machine="workOrder" status={wo.status} />}</td>
                         <td className="num whitespace-nowrap px-4">{s.completion ?? '—'}</td>
-                        <td className="num whitespace-nowrap px-4">{s.shipDate ?? '—'}{im && im.deltaDays !== 0 && <Badge tone={im.deltaDays > 0 ? 'danger' : 'success'} className="ml-1">{im.deltaDays > 0 ? '+' : ''}{im.deltaDays}일</Badge>}</td>
-                        <td className="num whitespace-nowrap px-4">{s.promisedDate ?? '—'}{s.lateDays > 0 && <Badge tone="danger" className="ml-1">지연 {s.lateDays}일</Badge>}</td>
+                        <td className="num whitespace-nowrap px-4">{formatLocalDate(s.shipDate)}{im && im.deltaDays !== 0 && <Badge tone={im.deltaDays > 0 ? 'danger' : 'success'} className="ml-1">{im.deltaDays > 0 ? '+' : ''}{im.deltaDays}일</Badge>}</td>
+                        <td className="num whitespace-nowrap px-4">{formatLocalDate(s.promisedDate)}{s.lateDays > 0 && <Badge tone="danger" className="ml-1">지연 {s.lateDays}일</Badge>}</td>
                         <td className="px-4 text-right">
                           {canRun('workOrder.reprioritize') && (
                             <div className="flex justify-end gap-1">

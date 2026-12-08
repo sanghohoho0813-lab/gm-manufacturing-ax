@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, FlaskConical, HelpCircle, XCircle } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
@@ -35,6 +35,17 @@ export function Finder() {
   const [application, setApplication] = useState(apps[0] ?? '');
   const [targets, setTargets] = useState<Partial<Record<PropertyKey, PropertyRange>>>({});
   const [done, setDone] = useState(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  // on a phone the results sit below a long form — bring them into view (PC shows them side by side)
+  const showResults = () => {
+    setDone(true);
+    requestAnimationFrame(() => {
+      const el = resultsRef.current;
+      if (!el || el.getBoundingClientRect().top < window.innerHeight * 0.6) return;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduced';
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    });
+  };
   const results = useMemo(() => Object.values(ds.products).filter((p) => p.status === 'active').map((p) => ({ p, ...matchProduct(p, application, targets) })).filter((r) => r.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? 0 : a.verdict === 'match' ? -1 : 1)), [ds.products, application, targets]);
   const hasTargets = Object.keys(targets).length > 0;
   const inverted = (Object.entries(targets) as [PropertyKey, PropertyRange][]).filter(([, r]) => r.min !== undefined && r.max !== undefined && r.min > r.max).map(([k]) => k);
@@ -53,6 +64,7 @@ export function Finder() {
   }
   return (
     <div>
+      <p className="sr-only" aria-live="polite">{done && hasTargets ? `추천 결과 ${results.length}개` : ''}</p>
       <h1 className="text-[1.6rem] font-bold">요구조건으로 소재 찾기</h1>
       <p className="mt-1 text-[0.9rem] text-ink-2">용도와 필요한 물성 범위를 입력하면 승인된 시험 데이터가 있는 제품만 비교해 추천합니다. 시험 데이터가 없는 항목은 ‘확인 필요’로 표시합니다.</p>
       <div className="mt-5 grid gap-5 lg:grid-cols-[380px_1fr]">
@@ -69,12 +81,12 @@ export function Finder() {
             ))}
           </div>
           {inverted.length > 0 && <p className="mt-3 text-[0.8rem] text-danger">최소값이 최대값보다 큰 항목이 있습니다: {inverted.map((k) => PROPERTY_META[k].label).join(', ')}</p>}
-          <Button className="mt-5 w-full" size="lg" disabled={!hasTargets || inverted.length > 0} onClick={() => setDone(true)} data-testid="finder-run">추천 보기</Button>
+          <Button className="mt-5 w-full" size="lg" disabled={!hasTargets || inverted.length > 0} onClick={showResults} data-testid="finder-run">추천 보기</Button>
           {!hasTargets && <p className="mt-2 text-center text-[0.78rem] text-muted">필요 물성을 하나 이상 입력하면 비교할 수 있습니다.</p>}
         </Card>
-        <div>
+        <div ref={resultsRef} className="scroll-mt-24" data-testid="finder-results-area">
           {!done || !hasTargets ? (
-            <Notice tone="info" title="왼쪽에 조건을 입력하고 ‘추천 보기’를 누르세요">예: 전자부품 · 열전도율 2.0 이상 · 점도 220 이하</Notice>
+            <Notice tone="info" title="조건을 입력하고 ‘추천 보기’를 누르세요">예: 전자부품 · 열전도율 2.0 이상 · 점도 220 이하</Notice>
           ) : (
             <div className="space-y-3" data-testid="finder-results">
               {results.filter((r) => r.verdict === 'match').length === 0 && (

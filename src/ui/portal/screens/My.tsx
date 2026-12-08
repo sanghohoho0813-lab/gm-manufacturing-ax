@@ -10,7 +10,7 @@ import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tab
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
 import { orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { formatKRW } from '@/domain/money';
 
@@ -106,7 +106,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
             return (
               <li key={r.id}>
                 <Link href={href(`requests/${r.id}`)} className="hover-lift press block rounded-2xl border border-line bg-raised p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{r.title}</span><Badge tone={TONE[s.tone]}>{s.label}</Badge></div>
+                  <div className="flex items-start justify-between gap-2"><span className="min-w-0 font-bold">{r.title}</span><span className="shrink-0"><Badge tone={TONE[s.tone]}>{s.label}</Badge></span></div>
                   <div className="mt-1 text-[0.78rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}</div>
                   <div className="mt-2"><Progress value={s.progress} label="진행률" /></div>
                 </Link>
@@ -123,9 +123,9 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
             const total = q.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0);
             return (
               <Card key={q.id} className={cx('p-5', q.status === 'sent' && 'border-accent/50')}>
-                <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-bold">견적 {q.code}</div><Badge tone={TONE[s.tone]}>{s.label}</Badge></div>
+                <div className="flex items-start justify-between gap-2"><div className="min-w-0 font-bold">견적 {q.code}</div><span className="shrink-0"><Badge tone={TONE[s.tone]}>{s.label}</Badge></span></div>
                 <ul className="mt-2 space-y-1 text-[0.86rem]">{q.lines.map((l) => <li key={l.productId} className="flex justify-between gap-2"><span>{ds.products[l.productId]?.name ?? '제품'}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
-                <div className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-2 text-[0.86rem]"><span className="text-muted">납기 {q.promisedDate ?? '-'} · 유효기간 {q.validUntil}</span><span className="num font-bold">합계 {formatKRW(total)} (VAT 별도)</span></div>
+                <div className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-2 text-[0.86rem]"><span className="text-muted">납기 {formatLocalDate(q.promisedDate)} · 유효기간 {formatLocalDate(q.validUntil)}</span><span className="num font-bold">합계 {formatKRW(total)} (VAT 별도)</span></div>
                 {q.customerNote && <p className="mt-2 text-[0.8rem] text-ink-2">안내: {q.customerNote}</p>}
                 {q.status === 'sent' && (
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -146,7 +146,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
             return (
               <li key={o.id} className="rounded-2xl border border-line bg-raised p-4">
                 <Link href={href(`orders/${o.id}`)} className="block">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">주문 {o.code}</span><Badge tone={TONE[s.tone]}>{s.label}</Badge></div>
+                  <div className="flex items-start justify-between gap-2"><span className="min-w-0 font-bold">주문 {o.code}</span><span className="shrink-0"><Badge tone={TONE[s.tone]}>{s.label}</Badge></span></div>
                   <div className="mt-1 text-[0.8rem] text-ink-2">{o.lines.map((l) => `${ds.products[l.productId]?.name ?? ''} ${l.qty.toLocaleString('ko-KR')}개`).join(', ')}</div>
                   <div className="mt-2"><Progress value={s.progress} label="진행률" tone={s.tone === 'done' ? 'success' : 'primary'} /></div>
                   <div className="mt-1 text-[0.76rem] text-muted">{s.detail}</div>
@@ -164,7 +164,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
             const st = sampleCustomerStatus(s);
             return (
               <li key={s.id} className="rounded-2xl border border-line bg-raised p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">{s.code} · {ds.products[s.productId ?? '']?.name ?? '개발 샘플'} {s.qty}개</span><Badge tone={TONE[st.tone]}>{st.label}</Badge></div>
+                <div className="flex items-start justify-between gap-2"><span className="min-w-0 font-bold">{s.code} · {ds.products[s.productId ?? '']?.name ?? '개발 샘플'} {s.qty}개</span><span className="shrink-0"><Badge tone={TONE[st.tone]}>{st.label}</Badge></span></div>
                 <div className="text-[0.8rem] text-muted">{st.detail}</div>
                 {s.status === 'shipped' && <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => setFeedback({ id: s.id, ok: true, note: '' })} data-testid={`sample-ok-${s.id}`}>적합 회신</Button><Button size="sm" variant="secondary" onClick={() => setFeedback({ id: s.id, ok: false, note: '' })}>부적합 회신</Button></div>}
               </li>
@@ -181,7 +181,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
               <div className="flex justify-between"><span className="text-muted">부가세(10%)</span><span className="num">{formatKRW(Math.round(cqTotal * 0.1))}</span></div>
               <div className="flex justify-between font-bold"><span>합계(VAT 포함)</span><span className="num">{formatKRW(cqTotal + Math.round(cqTotal * 0.1))}</span></div>
             </div>
-            <p className="text-[0.8rem] text-ink-2">약속 납기 {cq.promisedDate ?? '-'} · 발주하면 주문이 생성되며, 생산 시작 전까지 취소를 요청할 수 있습니다.</p>
+            <p className="text-[0.8rem] text-ink-2">약속 납기 {formatLocalDate(cq.promisedDate)} · 발주하면 주문이 생성되며, 생산 시작 전까지 취소를 요청할 수 있습니다.</p>
           </div>
         )}
       </Modal>
@@ -254,7 +254,7 @@ export function PortalOrderDetail({ id }: { id: string }) {
       <Card className="mt-4 p-5">
         <div className="font-bold">주문 내용</div>
         <ul className="mt-2 space-y-1 text-[0.88rem]">{o.lines.map((l) => <li key={l.productId} className="flex justify-between"><span>{ds.products[l.productId]?.name}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
-        <div className="mt-2 text-[0.8rem] text-muted">약속 납기 {o.promisedDate}</div>
+        <div className="mt-2 text-[0.8rem] text-muted">약속 납기 {formatLocalDate(o.promisedDate)}</div>
       </Card>
       {shipments.map((sh) => (
         <Card key={sh.id} className="mt-4 p-5" data-testid="portal-shipment">
@@ -287,7 +287,7 @@ export function PortalRequestDetail({ id }: { id: string }) {
     <div className="mx-auto max-w-3xl">
       <Link href={href('my')} className="text-[0.84rem] text-primary">← 내 요청</Link>
       <h1 className="mt-2 text-[1.5rem] font-bold">{r.title}</h1>
-      <div className="mt-1 text-[0.82rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}{r.requestedDueDate ? ` · 희망 납기 ${r.requestedDueDate}` : ''}</div>
+      <div className="mt-1 text-[0.82rem] text-muted">{r.code} · {formatDateTime(r.createdAt)}{r.requestedDueDate ? ` · 희망 납기 ${formatLocalDate(r.requestedDueDate)}` : ''}</div>
       <div className="mt-4"><ErrorBox error={error} onDismiss={clearError} /></div>
       <Card className="mt-4 p-5" data-testid="portal-request-status">
         <Badge tone={TONE[s.tone]}>{s.label}</Badge>

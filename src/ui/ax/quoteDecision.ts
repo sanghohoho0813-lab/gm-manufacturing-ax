@@ -43,21 +43,27 @@ export function quoteDecision(
     items.push({ key: 'margin', label: '마진', text: '단가가 없어 계산할 수 없음', tone: 'warn' });
     short.push('마진 계산 불가');
   } else {
-    const gap = (m - minMarginBp) / 100;
-    const pct = (m / 100).toFixed(1);
-    const gapText = `${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}%p`;
-    items.push({ key: 'margin', label: '마진', text: `${name} ${pct}% · 최소 기준 ${(minMarginBp / 100).toFixed(0)}% 대비 ${gapText}${needsApproval && approvalOpen ? ' → 대표 승인 필요' : ''}`, tone: needsApproval ? 'warn' : 'ok' });
+    // same precision for the margin, the minimum and the gap; 2 decimals when 1 decimal would make
+    // different values look equal (e.g. 14.96% vs 15% must not read "15.0% … −0.0%p → 승인 필요")
+    const dec = m !== minMarginBp && (m / 100).toFixed(1) === (minMarginBp / 100).toFixed(1) ? 2 : 1;
+    const pct = (m / 100).toFixed(dec);
+    const gapText = `${m >= minMarginBp ? '+' : '−'}${(Math.abs(m - minMarginBp) / 100).toFixed(dec)}%p`;
+    items.push({ key: 'margin', label: '마진', text: `${name} ${pct}% · 최소 기준 ${(minMarginBp / 100).toFixed(dec)}% 대비 ${gapText}${needsApproval && approvalOpen ? ' → 대표 승인 필요' : ''}`, tone: needsApproval ? 'warn' : 'ok' });
     short.push(`마진 ${pct}%(${gapText})`);
   }
 
   const late = as.filter((a) => a.feasibility.meetsRequest === false);
   const requested = as.find((a) => a.feasibility.requestedDate)?.feasibility.requestedDate ?? null;
-  if (late.length) {
-    const unknown = late.some((a) => !a.feasibility.shipDate);
-    const days = unknown ? null : Math.max(...late.map((a) => diffDays(a.feasibility.shipDate!, a.feasibility.requestedDate!)));
+  // a line the scheduler cannot place has no ship date (meetsRequest is null then, not false):
+  // never report "맞출 수 있음" for it — quote.submit rejects it as DUE_CONFLICT
+  if (as.some((a) => !a.feasibility.shipDate)) {
+    items.push({ key: 'due', label: '납기', text: `출하일 계산 불가 — 생산 계획 범위 안에 일정을 잡을 수 없는 수량입니다(수량을 나누거나 줄여 주세요)`, tone: 'warn' });
+    short.push('출하일 계산 불가');
+  } else if (late.length) {
+    const days = Math.max(...late.map((a) => diffDays(a.feasibility.shipDate!, a.feasibility.requestedDate!)));
     const ship = late.map((a) => a.feasibility.shipDate).filter(Boolean).sort().pop();
-    items.push({ key: 'due', label: '납기', text: days === null ? `${dueLabel} 납기 ${formatLocalDate(requested)} — 출하일 계산 불가` : `예상 출하 ${formatLocalDate(ship)} · ${dueLabel} ${formatLocalDate(requested)}보다 ${days}일 늦음`, tone: 'warn' });
-    short.push(days === null ? '출하일 계산 불가' : `납기 ${days}일 늦음`);
+    items.push({ key: 'due', label: '납기', text: `예상 출하 ${formatLocalDate(ship)} · ${dueLabel} ${formatLocalDate(requested)}보다 ${days}일 늦음`, tone: 'warn' });
+    short.push(`납기 ${days}일 늦음`);
   } else if (requested) {
     items.push({ key: 'due', label: '납기', text: `${dueLabel} 납기 ${formatLocalDate(requested)} 맞출 수 있음`, tone: 'ok' });
     short.push('납기 가능');

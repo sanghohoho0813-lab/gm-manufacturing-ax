@@ -8,7 +8,7 @@ import { DataTable } from '../../components/table';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { customerInsights, type CustomerInsight } from '@/domain/engines/crm';
 import { bpToPct, formatKRWCompact, formatKRW } from '@/domain/money';
-import { formatDateTime, toLocalDate } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 
 const STATUS_LABEL: Record<CustomerInsight['status'], { label: string; tone: 'neutral' | 'warning' | 'danger' | 'success' | 'info' }> = {
   due_soon: { label: '재주문 시점', tone: 'warning' },
@@ -17,6 +17,11 @@ const STATUS_LABEL: Record<CustomerInsight['status'], { label: string; tone: 'ne
   active: { label: '정상 거래', tone: 'success' },
   new: { label: '신규(주문 없음)', tone: 'info' },
 };
+
+/** Same-year dates as "MM.DD (요일)"; other years keep the year so an old last order is never read as this year's. */
+function dateNear(date: string, now: string): string {
+  return date.slice(0, 4) === now.slice(0, 4) ? formatLocalDate(date) : date.replace(/-/g, '.');
+}
 
 export function CustomersScreen() {
   const { now, can, engineDs: eds } = useTenant();
@@ -36,8 +41,8 @@ export function CustomersScreen() {
           { key: 'name', header: '거래처', primary: true, cell: (c) => <span className="font-medium">{c.name}</span>, sort: (c) => c.name },
           { key: 'seg', header: '업종', cell: (c) => c.segment },
           { key: 'status', header: '관리 상태', cell: (c) => <Badge tone={STATUS_LABEL[c.status].tone}>{STATUS_LABEL[c.status].label}</Badge> },
-          { key: 'last', header: '최근 주문', sort: (c) => c.lastOrderDate ?? '', cell: (c) => c.lastOrderDate ?? '—' },
-          { key: 'next', header: '다음 예상', cell: (c) => (c.nextExpectedDate ? `${c.nextExpectedDate} (${c.avgIntervalDays}일 주기)` : c.intervalConfidence === 'reference' ? '표본 부족' : '—') },
+          { key: 'last', header: '최근 주문', sort: (c) => c.lastOrderDate ?? '', cell: (c) => (c.lastOrderDate ? <span className="num whitespace-nowrap">{dateNear(c.lastOrderDate, now)}</span> : '—') },
+          { key: 'next', header: '다음 예상', cell: (c) => (c.nextExpectedDate ? <span><span className="num whitespace-nowrap">{dateNear(c.nextExpectedDate, now)}</span> <span className="text-[0.8em] text-muted">· {c.avgIntervalDays}일 주기</span></span> : c.intervalConfidence === 'reference' ? '표본 부족' : '—') },
           ...(can('quotes.read') ? [{ key: 'rev', header: '누적 매출', align: 'right' as const, sort: (c: CustomerInsight) => c.revenue, cell: (c: CustomerInsight) => formatKRWCompact(c.revenue) }] : []),
           { key: 'conv', header: '견적 수주율', align: 'right', cell: (c) => (c.conversionBp === null ? '—' : `${bpToPct(c.conversionBp, 0)} (${c.quotesAccepted})`) },
         ]}

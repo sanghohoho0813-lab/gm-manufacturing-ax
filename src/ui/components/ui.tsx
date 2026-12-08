@@ -90,7 +90,33 @@ export function DemoBadge({ label = 'DEMO DATA', className }: { label?: string; 
  * bottom menu (thumb reach, always visible while scrolling a long detail screen); on PC they stay in the
  * header. One set of buttons — only the position changes (no duplicate or missing function).
  */
+/** Publishes the fixed action bar's real height as `--mobile-actions-h` (0 when it is not fixed), so the
+ * page padding, toasts and the demo-course card sit above it instead of a guessed 6.5rem. */
+function useMobileActionsHeight(ref: React.RefObject<HTMLDivElement | null>, on: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const root = document.documentElement;
+    const set = () => {
+      const cs = getComputedStyle(el);
+      const h = cs.position === 'fixed' && cs.display !== 'none' ? Math.ceil(el.getBoundingClientRect().height) : 0;
+      root.style.setProperty('--mobile-actions-h', `${h}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    window.addEventListener('resize', set);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', set);
+      root.style.removeProperty('--mobile-actions-h');
+    };
+  }, [ref, on]);
+}
+
 export function PageHeader({ title, desc, actions, eyebrow, badge, mobileBar }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode; badge?: ReactNode; mobileBar?: boolean }) {
+  const barRef = useRef<HTMLDivElement>(null);
+  useMobileActionsHeight(barRef, !!mobileBar && !!actions);
   return (
     <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
@@ -103,6 +129,7 @@ export function PageHeader({ title, desc, actions, eyebrow, badge, mobileBar }: 
       </div>
       {actions && (
         <div
+          ref={barRef}
           className={cx(
             'flex flex-wrap items-center gap-2',
             mobileBar && 'mobile-action-bar fixed inset-x-0 z-20 justify-end border-t border-line bg-raised/95 px-3 py-2.5 shadow-[0_-6px_18px_-10px_rgb(0_0_0/0.25)] backdrop-blur lg:static lg:z-auto lg:justify-start lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none',

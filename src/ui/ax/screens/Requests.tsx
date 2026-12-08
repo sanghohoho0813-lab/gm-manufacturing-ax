@@ -11,7 +11,7 @@ import { Badge, Button, Card, CardHeader, cx, ErrorBox, Field, KeyValue, Notice,
 import { DataTable } from '../../components/table';
 import { Modal, useToast } from '../../components/overlay';
 import { AxLink, Status, useAxHref, useNames } from '../common';
-import { formatDateTime, hoursBetween } from '@/domain/calendar';
+import { formatDateTime, hoursBetween, formatLocalDate } from '@/domain/calendar';
 import { formatKRW } from '@/domain/money';
 import { PROPERTY_META, formatRange } from '@/domain/engines/formulation';
 import type { CustomerRequest, Order, PropertyKey, Quote } from '@/domain/types';
@@ -73,7 +73,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
     ...requests.filter((r) => r.status === 'submitted').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => ({ key: r.id, score: 3 + hoursBetween(r.createdAt, now) / 24, title: `요청 확인 · ${r.title}`, note: `${names.customer(r.customerId)} · 접수 후 ${Math.round(hoursBetween(r.createdAt, now))}시간`, to: `requests/${r.id}`, cta: '요청 열기' })),
     ...quotes.filter((q) => q.status === 'pending_approval').map((q) => ({ key: q.id, score: 4, title: `대표 승인 대기 · 견적 ${q.code}`, note: `${names.customer(q.customerId)} · ${q.approvalReason ?? ''}`, to: `quotes/${q.id}`, cta: '견적 열기' })),
     ...quotes.filter((q) => q.status === 'approved').map((q) => ({ key: q.id, score: 3.5, title: `고객에게 발송 · 견적 ${q.code}`, note: `${names.customer(q.customerId)} · 승인 완료`, to: `quotes/${q.id}`, cta: '발송하러 가기' })),
-    ...orders.filter((o) => o.status === 'placed').map((o) => ({ key: o.id, score: 3.8, title: `주문 확정 · ${o.code}`, note: `${names.customer(o.customerId)} · 약속 납기 ${o.promisedDate}`, to: `orders/${o.id}`, cta: '주문 열기' })),
+    ...orders.filter((o) => o.status === 'placed').map((o) => ({ key: o.id, score: 3.8, title: `주문 확정 · ${o.code}`, note: `${names.customer(o.customerId)} · 약속 납기 ${formatLocalDate(o.promisedDate)}`, to: `orders/${o.id}`, cta: '주문 열기' })),
   ].sort((a, b) => b.score - a.score);
   return (
     <div>
@@ -120,7 +120,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
           onRowClick={(r) => router.push(href(`requests/${r.id}`))}
           search={(r) => `${r.code} ${r.title} ${names.customer(r.customerId)}`}
           columns={[
-            { key: 'title', header: '요청', primary: true, cell: (r) => { const I = TYPE_ICON[r.type]; return <span className="flex items-center gap-2"><I className="h-4 w-4 shrink-0 text-g-growth" /><span className="min-w-0"><span className="line-clamp-2 block font-medium md:line-clamp-1">{r.title}</span><span className="text-[0.74rem] text-muted">{r.code}</span></span></span>; } },
+            { key: 'title', header: '요청', primary: true, cell: (r) => { const I = TYPE_ICON[r.type]; return <span className="flex items-center gap-2"><I className="h-4 w-4 shrink-0 text-g-growth" /><span className="min-w-0"><span className="line-clamp-2 block font-medium md:line-clamp-1">{r.title}</span><span className="text-[0.74rem] text-muted">{r.code}{hoursBetween(r.createdAt, now) < 1 && <span className="ml-1.5 rounded-full bg-accent/10 px-1.5 py-px text-[0.68rem] font-bold text-accent" data-testid={`req-new-${r.id}`}>방금 도착</span>}</span></span></span>; } },
             { key: 'type', header: '유형', cell: (r) => <Badge>{TYPE_LABEL[r.type]}</Badge> },
             { key: 'customer', header: '거래처', cell: (r) => names.customer(r.customerId), sort: (r) => names.customer(r.customerId) },
             { key: 'status', header: '상태', cell: (r) => <Status machine="request" status={r.status} /> },

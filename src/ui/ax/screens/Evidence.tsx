@@ -21,7 +21,7 @@ function fmt(k: KpiValue): string {
   return `${k.value.toLocaleString('ko-KR')}${k.contract.unit}`;
 }
 
-const CAT_LABEL = { COST: '비용 절감', REVENUE: '매출 기회', SCALE: '확장성', SUPPORT: '보조 지표' } as const;
+const CAT_LABEL = { COST: '비용 지표', REVENUE: '매출 지표', SCALE: '확장 지표', SUPPORT: '보조 지표' } as const;
 
 export function EvidenceScreen() {
   const { ds, now, canRun, mode, engineDs: eds } = useTenant();

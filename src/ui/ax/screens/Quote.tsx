@@ -15,7 +15,7 @@ import type { QuoteLineAnalysis } from '@/domain/engines/quoteAnalysis';
 import { quoteAnalysisFor } from '@/domain/ai/actions';
 import { api } from '../../live/session';
 import { bpToPct, formatKRW, marginBp } from '@/domain/money';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate } from '@/domain/calendar';
 import { quoteCustomerStatus } from '@/domain/customerStatus';
 
 interface LineDraft {
@@ -102,7 +102,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
         }
       />
       <ErrorBox error={error && error.code !== 'DUE_CONFLICT' ? error : null} onDismiss={clearError} />
-      {decision && <DecisionStrip decision={decision} />}
+      {decision && <DecisionStrip decision={decision} editable={editable} />}
       {q.rejectNote && q.status === 'draft' && <div className="mb-4"><Notice tone="warning" title="대표 반려 의견">{q.rejectNote}</Notice></div>}
       {q.approvalReason && q.status === 'pending_approval' && <div className="mb-4"><Notice tone="warning" title="승인이 필요한 이유">{q.approvalReason}</Notice></div>}
 
@@ -147,8 +147,8 @@ export function QuoteWorkbench({ id }: { id: string }) {
                       </div>
                       <div className={`rounded-xl border p-3 ${a.feasibility.meetsRequest === false ? 'border-danger/30 bg-danger/5' : 'border-line bg-canvas'}`}>
                         <div className="text-[0.76rem] text-muted">예상 출하일</div>
-                        <div className="num text-[1.15rem] font-bold">{a.feasibility.shipDate ?? '계산 불가'}</div>
-                        <div className="text-[0.74rem] text-muted">{a.feasibility.meetsRequest === false ? `${request?.requestedDueDate ? '고객 요청' : '약속'} ${a.feasibility.requestedDate} 불가 · 긴급 시 ${a.feasibility.expedite?.shipDate ?? '-'}` : a.feasibility.requestedDate ? `${request?.requestedDueDate ? '고객 요청 납기' : '약속 납기'} ${a.feasibility.requestedDate} 충족 가능` : '요청 납기 없음'}</div>
+                        <div className="num text-[1.15rem] font-bold">{a.feasibility.shipDate ? formatLocalDate(a.feasibility.shipDate) : '계산 불가'}</div>
+                        <div className="text-[0.74rem] text-muted">{a.feasibility.meetsRequest === false ? `${request?.requestedDueDate ? '고객 요청' : '약속'} ${formatLocalDate(a.feasibility.requestedDate)} 불가 · 긴급 시 ${a.feasibility.expedite?.shipDate ?? '-'}` : a.feasibility.requestedDate ? `${request?.requestedDueDate ? '고객 요청 납기' : '약속 납기'} ${formatLocalDate(a.feasibility.requestedDate)} 충족 가능` : '요청 납기 없음'}</div>
                       </div>
                       <div className="rounded-xl border border-line bg-canvas p-3">
                         <div className="text-[0.76rem] text-muted">통합 생산 기회</div>
@@ -164,7 +164,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
                     )}
                     {a.recipeRedacted && a.materialShort && (
                       <Notice tone="warning" title="원재료 부족">
-                        이 수량에는 일부 원재료가 부족해 입고 후 착수합니다(예상 출하 {a.feasibility.shipDate ?? '확인 필요'}). 품목·수량은 구매 담당에게 확인하세요.
+                        이 수량에는 일부 원재료가 부족해 입고 후 착수합니다(예상 출하 {a.feasibility.shipDate ? formatLocalDate(a.feasibility.shipDate) : '확인 필요'}). 품목·수량은 구매 담당에게 확인하세요.
                       </Notice>
                     )}
                     <Explain method="OPTIMIZATION" reasons={a.reasons} inputs={{ 수량: l.qty.toLocaleString('ko-KR'), ...(a.recipeRedacted ? { '원재료·포장재': formatKRW(a.cost.materialCost) } : { 원재료: formatKRW(a.cost.materialCost), 포장재: formatKRW(a.cost.packagingCost) }), 가공비: formatKRW(a.cost.conversionCost), 셋업비: formatKRW(a.cost.setupCost), '불량 여유': `${(a.cost.scrapRateBp / 100).toFixed(1)}%` }} />
@@ -180,7 +180,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
           <Card>
             <CardHeader title="견적 조건" action={<AiButton spot="quote" size="sm" request={() => ({ spot: 'quote', quoteId: q.id, lines, promised: promised || null })} onInsert={editable ? (t) => setCustNote((cur) => appendDraft(cur, t)) : undefined} insertLabel="고객 안내에 넣기" />} />
             <div className="space-y-3 px-5 pb-5 pt-3">
-              <Field label="약속 납기" htmlFor="promised" hint={request?.requestedDueDate ? `고객 희망 납기 ${request.requestedDueDate}` : undefined}>
+              <Field label="약속 납기" htmlFor="promised" hint={request?.requestedDueDate ? `고객 희망 납기 ${formatLocalDate(request.requestedDueDate)}` : undefined}>
                 <Input id="promised" type="date" value={promised} disabled={!editable} onChange={(e) => setPromised(e.target.value)} data-testid="quote-promised" />
               </Field>
               <Field label="고객 안내(고객 화면에 표시)" htmlFor="qcust" hint="AI 견적 코멘트의 초안을 넣고 수정할 수 있습니다">
@@ -200,7 +200,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
                 <ul className="mt-2 space-y-1 text-[0.82rem] text-ink-2">
                   {q.lines.map((l) => <li key={l.productId}>{names.product(l.productId)} · {l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</li>)}
                 </ul>
-                <div className="mt-2 text-[0.78rem] text-muted">납기 {q.promisedDate ?? '-'} · 유효 {q.validUntil}</div>
+                <div className="mt-2 text-[0.78rem] text-muted">납기 {formatLocalDate(q.promisedDate)} · 유효 {formatLocalDate(q.validUntil)}</div>
               </div>
               {q.status === 'sent' && <p className="mt-2 text-[0.78rem] text-muted">고객 포털 &gt; 내 요청·주문에서 수락 또는 거절할 수 있습니다.</p>}
               {q.status === 'accepted' && <Notice tone="success" title="고객이 발주했습니다"><AxLink to="requests?tab=orders">주문 목록 보기</AxLink></Notice>}
@@ -245,12 +245,12 @@ const TONE_CLS = { ok: 'text-success', warn: 'text-warning', neutral: 'text-mute
 const TONE_WORD = { ok: '충족', warn: '확인 필요', neutral: '정보' } as const;
 
 /** The three facts the approver decides on, side by side (icon + word + text: never colour alone). */
-function DecisionStrip({ decision }: { decision: QuoteDecision }) {
+function DecisionStrip({ decision, editable }: { decision: QuoteDecision; editable: boolean }) {
   return (
     <section className="mb-4 rounded-2xl border border-line bg-raised p-4 shadow-card" aria-label="결정 요약" data-testid="quote-decision">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[0.92rem] font-bold">결정 요약</h2>
-        <span className="text-[0.72rem] text-muted">원가·납기 엔진 계산값 · 수량·단가를 바꾸면 바로 다시 계산</span>
+        <span className="text-[0.72rem] text-muted">원가·납기 엔진 계산값{editable ? ' · 수량·단가를 바꾸면 바로 다시 계산' : ''}</span>
       </div>
       <ul className="grid gap-2 md:grid-cols-3">
         {decision.items.map((it) => {

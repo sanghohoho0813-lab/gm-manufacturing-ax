@@ -56,4 +56,30 @@ describe('quote decision summary (v5.3)', () => {
     expect(quoteDecision([{ qty: 1, unitPrice: 1 }], [null], ds.settings.minMarginBp, '약속')).toBeNull();
     expect(quoteDecision([], [], ds.settings.minMarginBp, '약속')).toBeNull();
   });
+
+  it('red team P0: a quantity the scheduler cannot place is NOT reported as "맞출 수 있음"', () => {
+    const due = '2027-01-15';
+    const a = analyse(10_000_000, 99999, due);
+    expect(a.feasibility.shipDate).toBeNull();
+    const d = quoteDecision([{ qty: 10_000_000, unitPrice: 99999 }], [a], ds.settings.minMarginBp, '고객 요청')!;
+    const item = d.items.find((x) => x.key === 'due')!;
+    expect(item.tone).toBe('warn');
+    expect(item.text).toContain('출하일 계산 불가');
+    expect(item.text).not.toContain('맞출 수 있음');
+    expect(d.short).not.toContain('납기 가능');
+  });
+
+  it('red team P2: margin, minimum and gap use the same precision (no "15.0% … −0.0%p → 승인 필요")', () => {
+    const a = analyse(1000, 1, null);
+    const lines = [{ qty: 1000, unitPrice: 10000 }];
+    const an = [{ ...a, cost: { ...a.cost, unitCost: 8504 } }]; // margin 14.96%
+    const d = quoteDecision(lines, an, 1500, '약속')!;
+    const t = d.items.find((x) => x.key === 'margin')!.text;
+    expect(d.needsApproval).toBe(true);
+    expect(t).toContain('14.96%');
+    expect(t).toContain('최소 기준 15.00%');
+    expect(t).toContain('−0.04%p');
+    const d2 = quoteDecision(lines, [{ ...a, cost: { ...a.cost, unitCost: 8720 } }], 1250, '약속')!; // 12.8% vs 12.5%
+    expect(d2.items.find((x) => x.key === 'margin')!.text).toContain('최소 기준 12.5% 대비 +0.3%p');
+  });
 });

@@ -162,7 +162,7 @@ export const systemHandlers: Record<string, Handler> = {
     const method = str(p.method, '측정 방법', { min: 4, max: 300 });
     const contract = KPI_CONTRACTS.find((k) => k.key === key)!;
     // a LOCKED baseline is immutable: re-locking would let anyone move the goalposts
-    if (tx.ds.settings.baselines[key]?.status === 'LOCKED') throw new DomainError('BASELINE_LOCKED', '이미 잠긴 Baseline은 변경할 수 없습니다. 변경이 필요하면 새 KPI 기간으로 관리해 주세요.');
+    if (tx.ds.settings.baselines[key]?.status === 'LOCKED') throw new DomainError('BASELINE_LOCKED', '이미 확정(잠금)된 도입 전 기준값은 바꿀 수 없습니다. 바꿔야 하면 새 측정 기간으로 관리해 주세요.');
     let value: number;
     let sampleSize: number;
     if (p.value !== undefined && p.value !== '') {

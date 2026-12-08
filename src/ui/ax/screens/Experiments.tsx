@@ -8,7 +8,7 @@ import { DataTable } from '../../components/table';
 import { useToast } from '../../components/overlay';
 import { AxLink, Status, useAxHref, useNames } from '../common';
 import { PROPERTY_META, evaluateExperiment, formatRange, inRange } from '@/domain/engines/formulation';
-import { formatDateTime } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate } from '@/domain/calendar';
 import type { Experiment, PropertyKey, PropertyRange } from '@/domain/types';
 
 export function ExperimentsScreen() {
@@ -19,7 +19,7 @@ export function ExperimentsScreen() {
   const rows = Object.values(ds.experiments).sort((a, b) => (a.status === 'result_entered' ? -1 : 0) - (b.status === 'result_entered' ? -1 : 0) || b.createdAt.localeCompare(a.createdAt));
   return (
     <div>
-      <PageHeader title="시험·실험" desc="결과를 입력한 사람과 검토하는 사람은 반드시 다릅니다(4-eyes). 검토가 끝난 결과만 배합 판단과 제품 규격에 사용됩니다." />
+      <PageHeader title="시험·실험" desc="결과를 입력한 사람과 검토하는 사람은 반드시 다릅니다(두 사람 확인). 검토가 끝난 결과만 배합 판단과 제품 규격에 사용됩니다." />
       <DataTable<Experiment>
         testId="experiments-table"
         rows={rows}
@@ -58,7 +58,7 @@ export function ExperimentDetail({ id }: { id: string }) {
   const canApprove = !!ds.members[actor.userId]?.canApprove || actor.role === 'owner';
   return (
     <div>
-      <PageHeader eyebrow={<AxLink to="experiments">← 시험·실험</AxLink>} title={`${e.code} · ${e.attempt}차 시험`} badge={<Status machine="experiment" status={e.status} />} desc={`${f?.code ?? ''} · ${prj ? prj.title : '제품 승인 시험'} · 계획일 ${e.plannedDate}`} actions={prj ? <Button size="sm" variant="secondary" onClick={() => router.push(href(`rnd/${prj.id}`))}>과제 보기</Button> : undefined} />
+      <PageHeader eyebrow={<AxLink to="experiments">← 시험·실험</AxLink>} title={`${e.code} · ${e.attempt}차 시험`} badge={<Status machine="experiment" status={e.status} />} desc={`${f?.code ?? ''} · ${prj ? prj.title : '제품 승인 시험'} · 계획일 ${formatLocalDate(e.plannedDate)}`} actions={prj ? <Button size="sm" variant="secondary" onClick={() => router.push(href(`rnd/${prj.id}`))}>과제 보기</Button> : undefined} />
       <ErrorBox error={error} onDismiss={clearError} />
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -87,7 +87,7 @@ export function ExperimentDetail({ id }: { id: string }) {
                 <Notice tone={preview === 'pass' ? 'success' : 'warning'} title={`자동 판정 미리보기: ${preview === 'pass' ? '목표 충족' : preview === 'fail' ? '목표 미달' : '측정 누락'}`}>검토자가 데이터 신뢰성을 확인해야 확정됩니다. 입력: {names.member(e.enteredBy)} · {formatDateTime(e.enteredAt)}</Notice>
                 {canRun('experiment.review') && (
                   <>
-                    {sameAsEnterer && <Notice tone="warning" title="결과를 입력한 사람은 검토할 수 없습니다(4-eyes)">역할 전환에서 연구소장(승인권자)으로 바꿔 검토해 보세요.</Notice>}
+                    {sameAsEnterer && <Notice tone="warning" title="결과를 입력한 사람은 검토할 수 없습니다(두 사람 확인)">역할 전환에서 연구소장(승인권자)으로 바꿔 검토해 보세요.</Notice>}
                     {!canApprove && <Notice tone="warning" title="검토 권한(승인권자)이 없는 계정입니다" />}
                     <Field label="검토 의견" htmlFor="rn"><Textarea id="rn" value={note} onChange={(ev) => setNote(ev.target.value)} /></Field>
                     <div className="flex gap-2">

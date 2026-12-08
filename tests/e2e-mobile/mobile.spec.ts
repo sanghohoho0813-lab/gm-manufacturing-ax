@@ -452,3 +452,43 @@ test('v5.3 UX on a phone: compact progress, the quote decision in the action bar
   await expect(page.getByTestId('portal-drawer')).toHaveCount(0);
   await noHorizontalOverflow(page);
 });
+
+test('red team v5.3: the demo-course card sits above the phone action bar (never covers the page buttons); the bar keeps 44px targets', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/requests');
+  const q = await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!);
+    return Object.values(d.quotes as Record<string, { id: string; status: string }>).find((x) => x.status === 'draft')!.id;
+  });
+  await page.evaluate(() => sessionStorage.setItem('gmx:course:v1', JSON.stringify({ slug: 'sme', step: 3, startedAt: Date.now() })));
+  await page.goto(`/sme/ax/quotes/${q}`);
+  const runner = page.getByTestId('course-runner');
+  const bar = page.getByTestId('page-actions');
+  await expect(runner).toBeVisible();
+  await expect(bar).toBeVisible();
+  for (const unfold of [false, true]) {
+    if (unfold) await page.getByTestId('course-fold').click();
+    await page.waitForTimeout(250);
+    const m = await page.evaluate(() => {
+      const r = document.querySelector('[data-testid=course-runner]')!.getBoundingClientRect();
+      const a = document.querySelector('[data-testid=page-actions]')!.getBoundingClientRect();
+      const small = [...document.querySelectorAll('[data-testid=page-actions] :is(button, a)')].filter((b) => (b as HTMLElement).offsetParent && b.getBoundingClientRect().height < 43.5).length;
+      return { runnerBottom: r.bottom, barTop: a.top, small };
+    });
+    expect(m.runnerBottom, `course card above the action bar (unfolded=${unfold})`).toBeLessThanOrEqual(m.barTop + 1);
+    expect(m.small, 'action bar buttons ≥ 44px').toBe(0);
+  }
+  await expect(page.getByTestId('quote-submit')).toBeInViewport();
+});
+
+test('v5.3 UX on a phone: the material finder brings its results into view (they sit below the long form)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/portal/finder');
+  await expect(page.getByText('조건을 입력하고 ‘추천 보기’를 누르세요')).toBeVisible();
+  await page.getByTestId('finder-heatResistC-min').fill('150');
+  await page.getByTestId('finder-run').click();
+  await expect(page.getByTestId('finder-results')).toBeVisible();
+  await page.waitForTimeout(800); // smooth scroll
+  const top = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top);
+  expect(top, 'results start in the upper part of the screen').toBeLessThan(400);
+});

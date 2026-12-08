@@ -33,13 +33,17 @@ export function QualityScreen() {
   const pending_ = Object.values(ds.inspections).filter((i) => i.status === 'pending' || i.status === 'failed').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const recent = Object.values(ds.inspections).filter((i) => i.inspectedAt).sort((a, b) => (b.inspectedAt ?? '').localeCompare(a.inspectedAt ?? '')).slice(0, 12);
   const mayRecord = canRun('inspection.record');
+  const mayDispose = canRun('inspection.disposition');
   useEffect(() => {
     const id = sp.get('inspection');
     if (id && ds.inspections[id]?.status === 'pending' && mayRecord) {
       setActive(ds.inspections[id]);
       setMeasured({});
     }
-  }, [sp, ds.inspections, mayRecord]);
+    // a failed inspection is opened on its disposition (재작업·폐기·특채) — the work order waits on it
+    const f = id ? ds.inspections[id] : undefined;
+    if (f?.status === 'failed' && mayDispose) setDisp((cur) => cur ?? { ins: f, disposition: 'rework', qty: String(ds.workOrders[f.workOrderId]?.qty ?? ''), reason: '', step: executableSteps(ds).filter((s) => s.kind === 'process').slice(-1)[0]?.id ?? '' });
+  }, [sp, ds.inspections, mayRecord]); // eslint-disable-line react-hooks/exhaustive-deps
   const mixStep = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
   const a = useMemo(() => ({
     byProduct: defectByProduct(eds, addDays(today, -89), today),

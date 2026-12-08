@@ -2,11 +2,12 @@
 
 import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
+import { useId } from 'react';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
 import { Badge, Card, cx } from '../../components/ui';
 import { formatKRW } from '@/domain/money';
-import { formatLocalDate } from '@/domain/calendar';
+import { formatLocalDate, toLocalDate } from '@/domain/calendar';
 import type { Quote, Shipment } from '@/domain/types';
 import { Icon } from '../../shell/icons';
 import Image from 'next/image';
@@ -23,22 +24,37 @@ import { TONE } from './My';
  */
 function DecideCard({ quotes, shipments, simple }: { quotes: Quote[]; shipments: Shipment[]; simple?: boolean }) {
   const href = usePortalHref();
-  const { ds } = useTenant();
-  if (!quotes.length && !shipments.length) return null;
-  const q = [...quotes].sort((a, b) => a.validUntil.localeCompare(b.validUntil))[0];
+  const { ds, now } = useTenant();
+  const titleId = useId(); // the card can render twice in 간편 보기 (summary + kept full view)
+  const today = toLocalDate(now);
+  // a 'sent' quote past its validity cannot be accepted (quote.accept → QUOTE_EXPIRED; no sweep marks it
+  // expired) — never offer "수락하면 바로 주문" for it; say it needs a new quote instead
+  const valid = quotes.filter((x) => x.validUntil >= today);
+  const expired = quotes.filter((x) => x.validUntil < today);
+  if (!valid.length && !expired.length && !shipments.length) return null;
+  const q = [...valid].sort((a, b) => a.validUntil.localeCompare(b.validUntil))[0];
   const sh = shipments[0];
   const total = q ? q.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0) : 0;
-  const n = quotes.length + shipments.length;
+  const n = valid.length + expired.length + shipments.length;
   return (
-    <section className={cx('flex flex-col gap-3 rounded-2xl bg-accent/[0.07] p-5 ring-1 ring-accent/30', !simple && 'mb-5')} aria-labelledby="decide-title" data-testid="portal-decide">
-      <div className="text-[0.78rem] font-bold text-accent" id="decide-title">확인이 필요한 일 {n}건</div>
+    <section className={cx('flex flex-col gap-3 rounded-2xl bg-accent/[0.07] p-5 ring-1 ring-accent/30', !simple && 'mb-5')} aria-labelledby={titleId} data-testid="portal-decide">
+      <div className="text-[0.78rem] font-bold text-accent" id={titleId}>확인이 필요한 일 {n}건</div>
       {q && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="text-[1.05rem] font-bold">견적 {q.code} · {formatKRW(total)}{quotes.length > 1 ? ` 외 ${quotes.length - 1}건` : ''}</div>
+            <div className="text-[1.05rem] font-bold">견적 {q.code} · {formatKRW(total)}{valid.length > 1 ? ` 외 ${valid.length - 1}건` : ''}</div>
             <p className="text-[0.84rem] text-ink-2">유효기간 {formatLocalDate(q.validUntil)}까지 · 납기 {q.promisedDate ? formatLocalDate(q.promisedDate) : '협의'} — 수락하면 바로 주문이 접수됩니다.</p>
           </div>
           <Link href={href('my?tab=quotes')} className="press inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-5 text-[0.92rem] font-bold text-on-primary hover:brightness-110" data-testid="portal-decide-quote">견적 확인·수락 <ArrowRight className="h-4 w-4" /></Link>
+        </div>
+      )}
+      {expired.length > 0 && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" data-testid="portal-decide-expired">
+          <div className="min-w-0">
+            <div className="text-[1.05rem] font-bold">유효기간 지난 견적 {expired.length}건 · {expired[0].code}</div>
+            <p className="text-[0.84rem] text-ink-2">{formatLocalDate(expired[0].validUntil)}에 유효기간이 끝나 수락할 수 없습니다 — 같은 조건으로 다시 견적을 요청해 주세요.</p>
+          </div>
+          <Link href={href('request/quote')} className="press inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line bg-raised px-5 text-[0.92rem] font-bold text-ink" data-testid="portal-decide-requote">다시 견적 요청 <ArrowRight className="h-4 w-4" /></Link>
         </div>
       )}
       {sh && (

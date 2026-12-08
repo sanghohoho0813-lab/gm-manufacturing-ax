@@ -12,7 +12,9 @@ import { AxLink, Status, useAxHref, useNames } from '../common';
 import { PROPERTY_META, approvalReadiness, checkTargets, effectiveExcludedTags, formatRange } from '@/domain/engines/formulation';
 import { formulationCostPerKg } from '@/domain/engines/costing';
 import { requestCustomerStatus } from '@/domain/customerStatus';
-import { formatDateTime, diffDays, toLocalDate } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate, diffDays, toLocalDate } from '@/domain/calendar';
+import { STATUS_LABELS } from '@/domain/stateMachines';
+import { NextStep, ProgressSteps } from '../../components/progress';
 import type { PropertyKey, PropertyRange, RndProject } from '@/domain/types';
 
 export function RndScreen() {
@@ -73,6 +75,27 @@ export function RndScreen() {
   );
 }
 
+const PROJECT_FLOW = ['intake', 'design', 'testing', 'approved', 'transferred'] as const;
+
+/** One "다음 할 일" for the project, from its status and its experiments (same idea as the order screen). */
+function ProjectNextStep({ status, waiting, planned }: { status: RndProject['status']; waiting: number; planned: number }) {
+  const { canRun } = useTenant();
+  switch (status) {
+    case 'intake':
+      return <NextStep testId="project-next" title="과제를 착수하세요">목표 물성을 확인하고 기준 배합을 고른 뒤, 배합·원가 엔진에서 후보를 분석합니다.</NextStep>;
+    case 'design':
+      return <NextStep testId="project-next" title="후보 배합으로 시험 계획을 세우세요">아래 ‘배합 후보’에서 ‘시험 계획’을 누르면 측정할 물성이 목표에 맞춰 채워집니다.</NextStep>;
+    case 'testing':
+      if (waiting) return <NextStep testId="project-next" title={`검토 대기 시험 ${waiting}건을 검토하세요`}>입력한 사람이 아닌 다른 연구원이 검토해야 배합 승인 판단에 쓰입니다.</NextStep>;
+      if (planned) return <NextStep testId="project-next" title={`시험 결과 ${planned}건을 입력하세요`}>측정값을 입력하면 목표 물성과 바로 비교됩니다. 시험하지 않은 물성은 ‘미검증’으로 남습니다.</NextStep>;
+      return <NextStep testId="project-next" title="승인 조건을 확인하세요">검토 완료 합격 시험과 목표 물성 전 항목 측정이 있어야 승인할 수 있습니다. 부족하면 재실험을 계획합니다.</NextStep>;
+    case 'approved':
+      return <NextStep testId="project-next" title={canRun('project.transfer') ? '승인된 배합을 양산 이관하세요' : '양산 이관 대기'}>이관하면 제품이 등록되어 이 승인 배합으로 작업지시를 낼 수 있습니다(승인 전 배합은 생산에 쓸 수 없음).</NextStep>;
+    default:
+      return null;
+  }
+}
+
 export function ProjectDetail({ id }: { id: string }) {
   const { ds, canRun, engineDs: eds } = useTenant();
   const names = useNames();
@@ -99,16 +122,24 @@ export function ProjectDetail({ id }: { id: string }) {
         actions={
           <>
             <Button size="sm" variant="secondary" onClick={() => router.push(href('formulation'))} icon={<FlaskConical className="h-4 w-4" />}>배합·원가 엔진에서 후보 분석</Button>
-            {['intake', 'design', 'testing'].includes(p.status) && canRun('project.update') && <Button size="sm" variant="ghost" onClick={() => setDrop('')}>과제 중단</Button>}
           </>
         }
       />
       <ErrorBox error={error} onDismiss={clearError} />
+      <ProgressSteps
+        steps={PROJECT_FLOW.map((k) => ({ key: k, label: STATUS_LABELS.project[k] }))}
+        current={PROJECT_FLOW.indexOf(p.status as (typeof PROJECT_FLOW)[number])}
+        done={p.status === 'transferred'}
+        label="과제 진행"
+        testId="project-progress"
+        terminal={p.status === 'dropped' ? <>중단된 과제입니다. 시험·배합 이력은 그대로 남아 있습니다.</> : undefined}
+      />
+      <ProjectNextStep status={p.status} waiting={exps.filter((e) => e.status === 'result_entered').length} planned={exps.filter((e) => e.status === 'planned').length} />
       <div className="grid gap-5 lg:grid-cols-3">
         <Card>
           <CardHeader title="목표 물성·조건" />
           <div className="px-5 pb-5 pt-3">
-            <KeyValue cols={1} items={[{ k: '용도', v: p.application }, ...(Object.entries(p.targets) as [PropertyKey, PropertyRange][]).map(([k, r]) => ({ k: PROPERTY_META[k].label, v: formatRange(r, ` ${PROPERTY_META[k].unit}`) })), { k: '목표 원가', v: p.targetCostPerKg ? `${p.targetCostPerKg.toLocaleString('ko-KR')}원/kg` : '—' }, { k: '제외 조건', v: excluded.join(', ') || '—' }, { k: '목표일', v: p.dueDate ?? '—' }]} />
+            <KeyValue cols={1} items={[{ k: '용도', v: p.application }, ...(Object.entries(p.targets) as [PropertyKey, PropertyRange][]).map(([k, r]) => ({ k: PROPERTY_META[k].label, v: formatRange(r, ` ${PROPERTY_META[k].unit}`) })), { k: '목표 원가', v: p.targetCostPerKg ? `${p.targetCostPerKg.toLocaleString('ko-KR')}원/kg` : '—' }, { k: '제외 조건', v: excluded.join(', ') || '—' }, { k: '목표일', v: formatLocalDate(p.dueDate) }]} />
             {p.note && <p className="mt-3 rounded-xl bg-canvas p-3 text-[0.8rem] text-ink-2">{p.note}</p>}
             {req && (
               <div className="mt-4 rounded-xl border border-line p-3">
@@ -192,6 +223,12 @@ export function ProjectDetail({ id }: { id: string }) {
           </div>
         )}
       </Modal>
+      {['intake', 'design', 'testing'].includes(p.status) && canRun('project.update') && (
+        <div className="mt-6 flex flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="project-manage">
+          <p className="text-[0.82rem] text-ink-2">과제를 더 진행하지 않기로 했나요? 중단 사유는 기록되고, 고객 요청 과제면 고객에게 회신됩니다.</p>
+          <Button size="sm" variant="ghost" onClick={() => setDrop('')} data-testid="project-drop">과제 중단</Button>
+        </div>
+      )}
       <Modal open={drop !== null} onClose={() => setDrop(null)} title="과제 중단" size="sm" footer={<><Button variant="secondary" onClick={() => setDrop(null)}>취소</Button><Button variant="danger" disabled={(drop ?? '').trim().length < 2} onClick={async () => { const r = await run('project.update', { projectId: p.id, status: 'dropped', reason: drop }); if (r.ok) { setDrop(null); toast('과제를 중단했습니다.'); } }}>중단</Button></>}>
         <Field label="중단 사유(고객 요청이면 고객에게 회신됨)" required><Textarea value={drop ?? ''} onChange={(e) => setDrop(e.target.value)} /></Field>
       </Modal>

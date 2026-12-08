@@ -245,6 +245,11 @@ svg text { font-family: var(--font-sans); }
 @media (max-width: 1023.98px) {
   .mobile-action-bar { bottom: var(--bottom-nav-h, 0px); }
   .mobile-action-bar:empty { display: none; }
-  main:has([data-mobile-actions]:not(:empty)) { padding-bottom: calc(var(--bottom-nav-h, 64px) + 6.5rem); }
-  :root:has([data-mobile-actions]:not(:empty)) { --toast-offset: calc(var(--bottom-nav-h, 64px) + 5rem); }
+  /* thumb targets in the bar are at least 44px even when the PC header uses small buttons */
+  .mobile-action-bar :is(button, a) { min-height: 44px; }
+  /* --mobile-actions-h is the bar's measured height (PageHeader), so a two-line bar is never under content */
+  main:has([data-mobile-actions]:not(:empty)) { padding-bottom: calc(var(--bottom-nav-h, 64px) + var(--mobile-actions-h, 6.5rem) + 1rem); }
+  :root:has([data-mobile-actions]:not(:empty)) { --toast-offset: calc(var(--bottom-nav-h, 64px) + var(--mobile-actions-h, 4.5rem) + 0.5rem); }
+  /* the demo-course card sits above the action bar, never over the buttons the course asks to press */
+  :root:has([data-mobile-actions]:not(:empty)) .course-runner { bottom: calc(var(--bottom-nav-h, 64px) + var(--mobile-actions-h, 4.5rem) + 0.5rem); }
 }

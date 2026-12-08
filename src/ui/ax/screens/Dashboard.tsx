@@ -17,7 +17,7 @@ import { costOfPoorQuality, defectPareto } from '@/domain/engines/quality';
 import { customerInsights, monthlyRevenue } from '@/domain/engines/crm';
 import { productProfitability } from '@/domain/engines/variance';
 import { priceImpact } from '@/domain/engines/costing';
-import { addDays, toLocalDate, diffDays } from '@/domain/calendar';
+import { addDays, toLocalDate, diffDays, formatLocalDate } from '@/domain/calendar';
 import { bpToPct, formatKRWCompact, formatKRW } from '@/domain/money';
 import { startTour } from '../../guide/Tour';
 import { ROLE_LABEL, redactMoneyText } from '@/domain/permissions';
@@ -59,7 +59,9 @@ export function Dashboard() {
     const pendingQuotes = Object.values(eds.quotes).filter((q) => q.status === 'pending_approval').length;
     const activeWo = Object.values(eds.workOrders).filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status));
     const pendingIns = Object.values(eds.inspections).filter((i) => i.status === 'pending');
-    return { sched, risks, reorder, excess, aged, copq, pareto, cust, rev, prof, impact, recentChanges, missions, thisMonth, activeOrders, waitingReq, pendingQuotes, activeWo, pendingIns };
+    // failed inspections still hold their work order until 재작업·폐기·특채 is decided
+    const failedIns = Object.values(eds.inspections).filter((i) => i.status === 'failed');
+    return { sched, risks, reorder, excess, aged, copq, pareto, cust, rev, prof, impact, recentChanges, missions, thisMonth, activeOrders, waitingReq, pendingQuotes, activeWo, pendingIns, failedIns };
   }, [eds, now, today, can, actor.role]);
 
   const projects = Object.values(ds.projects);
@@ -133,7 +135,7 @@ export function Dashboard() {
         }
       >
 
-      {floor && <MyWork role={role} activeWo={d.activeWo} pendingIns={d.pendingIns} />}
+      {floor && <MyWork role={role} activeWo={d.activeWo} pendingIns={d.pendingIns} failedIns={d.failedIns} />}
 
       {/* Today */}
       <Card className="mb-6 overflow-hidden" data-tour="coach-card">
@@ -204,7 +206,7 @@ export function Dashboard() {
                       <AxLink to={`orders/${r.orderId}`} className="font-bold">{ds.orders[r.orderId]?.code}</AxLink> <span className="text-[0.84rem] text-ink-2">{names.customer(r.customerId)}</span>
                       <div className="text-[0.78rem] text-muted">{r.cause}</div>
                     </div>
-                    <div className="num shrink-0 text-[0.84rem]">약속 {r.promisedDate} → 예상 {r.projectedShip ?? '미정'} <Badge tone="danger">+{r.lateDays}일</Badge></div>
+                    <div className="num shrink-0 text-[0.84rem]">약속 {formatLocalDate(r.promisedDate)} → 예상 {r.projectedShip ? formatLocalDate(r.projectedShip) : '미정'} <Badge tone="danger">+{r.lateDays}일</Badge></div>
                   </li>
                 ))}
               </ul>
@@ -235,8 +237,8 @@ export function Dashboard() {
           </Card>
         )}
 
-        {/* Low margin & price impact */}
-        {can('cost.read') && (
+        {/* Low margin & price impact — selling margins need margin.read (a researcher sees unit costs, not margins) */}
+        {can('cost.read') && can('margin.read') && (
           <Card>
             <CardHeader title="이익률 낮은 제품" sub="실제 수주가 ÷ 수주 시점 원가 기준(아래 '정가 기준 마진'과 다를 수 있음)" action={<AxLink to="costs">원가·손익</AxLink>} />
             <div className="px-5 pb-5 pt-3">
@@ -252,17 +254,17 @@ export function Dashboard() {
               <ul className="mb-3 space-y-1 text-[0.82rem]">
                 {d.recentChanges.slice(0, 3).map((c) => (
                   <li key={c.id} className="flex justify-between gap-2">
-                    <span className="text-ink-2">{names.material(c.materialId)} <span className="text-muted">({c.effectiveDate})</span></span>
+                    <span className="text-ink-2">{names.material(c.materialId)} <span className="text-muted">({formatLocalDate(c.effectiveDate)})</span></span>
                     <span className="num font-medium">{c.previousPrice.toLocaleString('ko-KR')} → {c.newPrice.toLocaleString('ko-KR')}원 <Badge tone={c.newPrice > c.previousPrice ? 'warning' : 'success'}>{c.newPrice > c.previousPrice ? '+' : ''}{(((c.newPrice - c.previousPrice) / c.previousPrice) * 100).toFixed(1)}%</Badge></span>
                   </li>
                 ))}
               </ul>
               <div className="text-[0.76rem] text-muted">현재 단가 기준 제품별 월 원가 영향(최근 3개월 평균 출하량)</div>
               <ul className="mt-1 space-y-1 text-[0.82rem]">
-                {d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)).slice(0, 3).map((r) => (
+                {(can('margin.read') ? d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)) : [...d.impact].sort((a, b) => b.unitCostAfter - a.unitCostAfter)).slice(0, 3).map((r) => (
                   <li key={r.productId} className="flex justify-between gap-2">
                     <span className="truncate">{r.productName}</span>
-                    <span className="num">정가 기준 마진 {bpToPct(r.marginAfterBp)}</span>
+                    {can('margin.read') ? <span className="num">정가 기준 마진 {bpToPct(r.marginAfterBp)}</span> : <span className="num">단위원가 {formatKRW(r.unitCostAfter)}</span>}
                   </li>
                 ))}
               </ul>
@@ -355,7 +357,7 @@ export function Dashboard() {
  * The shop-floor first block (v5.3): production sees its running work orders, quality the inspections
  * waiting for a decision — big rows, one tap to the screen where the work is recorded.
  */
-function MyWork({ role, activeWo, pendingIns }: { role: string; activeWo: WorkOrder[]; pendingIns: Inspection[] }) {
+function MyWork({ role, activeWo, pendingIns, failedIns }: { role: string; activeWo: WorkOrder[]; pendingIns: Inspection[]; failedIns: Inspection[] }) {
   const router = useRouter();
   const href = useAxHref();
   const names = useNames();
@@ -363,16 +365,19 @@ function MyWork({ role, activeWo, pendingIns }: { role: string; activeWo: WorkOr
   const quality = role === 'quality';
   const steps = executableSteps(ds);
   const rows = quality
-    ? pendingIns.slice(0, 5).map((i) => ({ key: i.id, title: `${i.code} · ${names.product(ds.workOrders[i.workOrderId]?.productId)}`, note: `LOT ${i.lotNo || '-'} · 판정 전에는 포장·출하가 멈춥니다`, to: `quality?inspection=${i.id}`, cta: '검사 열기' }))
+    ? [
+        ...failedIns.map((i) => ({ key: i.id, title: `${i.code} · ${names.product(ds.workOrders[i.workOrderId]?.productId)}`, note: `불합격 — 재작업·폐기·특채를 정해야 작업이 다시 움직입니다`, to: `quality?inspection=${i.id}`, cta: '불량 처리' })),
+        ...pendingIns.map((i) => ({ key: i.id, title: `${i.code} · ${names.product(ds.workOrders[i.workOrderId]?.productId)}`, note: `LOT ${i.lotNo || '-'} · 판정 전에는 포장·출하가 멈춥니다`, to: `quality?inspection=${i.id}`, cta: '검사 열기' })),
+      ].slice(0, 5)
     : [...activeWo].sort((a, b) => (a.status === 'qc_hold' ? 1 : 0) - (b.status === 'qc_hold' ? 1 : 0)).slice(0, 5).map((w) => ({ key: w.id, title: `${w.code} · ${names.product(w.productId)}`, note: w.status === 'qc_hold' ? '품질 판정 대기 — 품질 담당 처리 후 포장' : `${w.qty.toLocaleString('ko-KR')}개 · 지금 ${steps[w.currentStepIndex]?.name ?? '-'}`, to: `work-orders/${w.id}`, cta: w.status === 'qc_hold' ? '작업 보기' : '실적 입력' }));
   return (
     <section className="mb-6 rounded-2xl border border-line bg-raised p-5 shadow-card" aria-labelledby="my-work" data-testid="my-work">
       <div className="mb-3 flex items-baseline justify-between gap-2">
-        <h2 id="my-work" className="text-[1.1rem] font-bold">{quality ? `판정 기다리는 검사 ${pendingIns.length}건` : `내 작업 · 진행 중 ${activeWo.length}건`}</h2>
+        <h2 id="my-work" className="text-[1.1rem] font-bold">{quality ? `내 작업 · 판정 ${pendingIns.length}건${failedIns.length ? ` · 불량 처리 ${failedIns.length}건` : ''}` : `내 작업 · 진행 중 ${activeWo.length}건`}</h2>
         <AxLink to={quality ? 'quality' : 'planning?tab=workorders'} className="shrink-0 text-[0.84rem]">전체 목록</AxLink>
       </div>
       {rows.length === 0 ? (
-        <p className="text-[0.9rem] text-ink-2">{quality ? '지금 판정할 검사가 없습니다.' : '지금 진행 중인 작업지시가 없습니다.'}</p>
+        <p className="text-[0.9rem] text-ink-2">{quality ? '지금 판정하거나 처리할 검사가 없습니다.' : '지금 진행 중인 작업지시가 없습니다.'}</p>
       ) : (
         <ul className="space-y-2">
           {rows.map((r) => (

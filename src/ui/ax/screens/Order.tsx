@@ -154,7 +154,7 @@ export function OrderDetail({ id }: { id: string }) {
             <Card data-testid="variance-card">
               <CardHeader title="예상원가 vs 실제원가" sub={v.complete ? '생산 실적·투입 LOT 단가 기준' : '생산 완료 후 계산'} />
               <div className="px-5 pb-5 pt-3">
-                <KeyValue cols={1} items={[{ k: '매출', v: formatKRW(v.revenue) }, { k: '예상원가', v: formatKRW(v.expectedCost) }, { k: '실제원가', v: v.actualCost !== null ? formatKRW(v.actualCost) : '—' }, { k: '차이', v: v.variance !== null ? formatKRW(v.variance) : '—' }, { k: '예상 마진', v: bpToPct(v.expectedMarginBp) }, { k: '실제 마진', v: bpToPct(v.actualMarginBp) }]} />
+                <KeyValue cols={1} items={[...(can('margin.read') ? [{ k: '매출', v: formatKRW(v.revenue) }] : []), { k: '예상원가', v: formatKRW(v.expectedCost) }, { k: '실제원가', v: v.actualCost !== null ? formatKRW(v.actualCost) : '—' }, { k: '차이', v: v.variance !== null ? formatKRW(v.variance) : '—' }, ...(can('margin.read') ? [{ k: '예상 마진', v: bpToPct(v.expectedMarginBp) }, { k: '실제 마진', v: bpToPct(v.actualMarginBp) }] : [])]} />
                 <div className="mt-3">
                   <Explain method="ARITHMETIC" reasons={v.explanation} inputs={Object.fromEntries(v.components.map((c) => [c.label, `${formatKRW(c.expected)} → ${c.actual !== null ? formatKRW(c.actual) : '—'}`]))} defaultOpen={v.complete} />
                 </div>
@@ -211,8 +211,13 @@ function OrderNextStep({ orderId }: { orderId: string }) {
           </NextStep>
         );
       return <NextStep testId="order-next" title="생산 진행 중" action={wos[0] ? link(`work-orders/${wos[0].id}`, `${wos[0].code} 열기`, 'order-next-wo') : undefined}>모든 공정이 끝나면 완제품이 입고되고 ‘출하 대기’로 바뀝니다.</NextStep>;
-    case 'ready_to_ship':
-      return <NextStep testId="order-next" title="출하를 준비하세요">‘출하 준비’를 누르면 완제품 LOT가 선입선출로 배정됩니다.</NextStep>;
+    case 'ready_to_ship': {
+      // after '출하 준비' the order stays ready_to_ship with a prepared shipment — the next step is shipping it
+      const prepared = Object.values(ds.shipments).some((s) => s.orderId === o.id && s.status === 'prepared');
+      if (prepared)
+        return <NextStep testId="order-next" title={canRun('shipment.ship') ? '출하 처리를 하세요' : '출하 담당의 출하 처리 대기'}>{canRun('shipment.ship') ? '아래 출하 목록의 ‘출하 처리’에서 택배사·송장번호를 입력하면 고객 포털에 배송 중으로 표시됩니다.' : '출하 처리(송장 입력)는 출하 권한이 있는 담당자가 합니다.'}</NextStep>;
+      return <NextStep testId="order-next" title={canRun('shipment.create') ? '출하를 준비하세요' : '출하 준비 대기'}>‘출하 준비’를 누르면 완제품 LOT가 선입선출로 배정됩니다{canRun('shipment.create') ? '' : '(출하 권한이 있는 담당자)'}.</NextStep>;
+    }
     case 'shipped':
       return <NextStep testId="order-next" title="고객 도착 후 납품 완료 처리">아래 출하 목록에서 ‘납품 완료’를 누르거나, 고객이 포털에서 수령 확인을 할 수 있습니다.</NextStep>;
     case 'delivered':

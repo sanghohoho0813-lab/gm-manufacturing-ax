@@ -34,7 +34,7 @@ export function ProductsScreen() {
       <PageHeader title={profile.type === 'materials_rnd' ? '소재 제품' : '제품·구성표'} desc={`제품마다 ${profile.terms.formulation}(원재료 비율)과 포장 구성이 연결되어, 원가·생산 가능 수량·소요량이 자동 계산됩니다.`} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {products.map((p) => {
-          const m = can('cost.read') && p.formulationId ? marginBp(p.listPrice, costBreakdown(eds, p.id, standardBatchQty(eds, p.id)).unitCost) : null;
+          const m = can('cost.read') && can('margin.read') && p.formulationId ? marginBp(p.listPrice, costBreakdown(eds, p.id, standardBatchQty(eds, p.id)).unitCost) : null;
           return (
             <Card key={p.id} interactive className="overflow-hidden" onClick={() => { setSel(p); setBatch(0); }} data-testid={`product-${p.code}`}>
               <ProductVisual code={p.code} packageLabel={p.packageLabel} color={p.color} className="h-36 rounded-none" />

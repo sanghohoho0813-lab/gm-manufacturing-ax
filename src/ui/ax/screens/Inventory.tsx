@@ -43,6 +43,8 @@ export function InventoryScreen() {
   const cover = (m: Material) => (d.usage[m.id] ? d.pos[m.id].available / d.usage[m.id] : Number.POSITIVE_INFINITY);
   const materials = Object.values(ds.materials).sort((a, b) => risk(a) - risk(b) || cover(a) - cover(b) || a.name.localeCompare(b.name));
   const pos = Object.values(ds.purchaseOrders).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const draftFor = new Set(pos.filter((p) => p.status === 'draft').map((p) => p.materialId));
+  const [poFor, setPoFor] = useState<string | null>(null);
   const excess = materials.filter((m) => m.category !== 'packaging' && d.usage[m.id] > 0 && d.pos[m.id].available / d.usage[m.id] > 60);
   const showPrice = can('materialPrice.read');
 
@@ -94,7 +96,9 @@ export function InventoryScreen() {
                 return (
                   <span className="flex flex-wrap items-center gap-1.5" data-testid={`material-state-${m.id}`}>
                     <Badge tone={k === 0 ? 'danger' : k < 3 ? 'warning' : 'neutral'}>{k === 0 ? '긴급 발주' : k === 1 ? '발주 필요' : k === 2 ? '안전재고 미만' : '정상'}</Badge>
-                    {r && canRun('purchase.create') && <Button size="sm" variant="secondary" loading={pending} onClick={(e) => { e.stopPropagation(); createPo(m.id, r.suggestedQty); }} data-testid={`row-po-${m.id}`}>발주 초안</Button>}
+                    {/* a draft already exists → say so instead of inviting a duplicate draft */}
+                    {r && draftFor.has(m.id) && <span className="text-[0.76rem] font-medium text-ink-2" data-testid={`row-po-draft-${m.id}`}>발주 초안 있음</span>}
+                    {r && !draftFor.has(m.id) && canRun('purchase.create') && <Button size="sm" variant="secondary" loading={pending && poFor === m.id} disabled={pending} onClick={(e) => { e.stopPropagation(); setPoFor(m.id); createPo(m.id, r.suggestedQty).finally(() => setPoFor(null)); }} onKeyDown={(e) => e.stopPropagation()} data-testid={`row-po-${m.id}`}>발주 초안</Button>}
                   </span>
                 );
               },
