@@ -15,6 +15,7 @@ import { CATEGORY_LABEL } from '@/domain/engines/formulation';
 import { formatKRW, formatKRWCompact } from '@/domain/money';
 import { formatDateTime } from '@/domain/calendar';
 import type { Material, PurchaseOrder } from '@/domain/types';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 type TabKey = 'materials' | 'reorder' | 'purchase' | 'aged' | 'products' | 'prices';
 
@@ -27,6 +28,7 @@ export function InventoryScreen() {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || 'materials');
+  useFollowUrlTab<TabKey>(sp.get('tab'), ['materials', 'reorder', 'purchase', 'aged', 'products', 'prices'], 'materials', tab, setTab);
   const [sel, setSel] = useState<Material | null>(null);
   const [priceModal, setPriceModal] = useState<{ m: Material; price: string; reason: string } | null>(null);
   const [scrap, setScrap] = useState<{ m: Material; lotNo: string; qty: number; reason: string } | null>(null);

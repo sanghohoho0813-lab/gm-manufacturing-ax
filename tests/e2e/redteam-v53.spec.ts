@@ -201,3 +201,25 @@ test('requests: the chosen list scope survives opening a detail and coming Back 
   await page.getByRole('tab', { name: /요청함/ }).click();
   await expect(page).toHaveURL(/tab=requests&scope=all/);
 });
+
+test('tabs follow the URL after the screen is open: re-clicking the sidebar entry or Back returns to the matching tab', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/inventory?tab=purchase');
+  await expect(page.getByRole('tab', { name: /구매 발주/ })).toHaveAttribute('aria-selected', 'true');
+  // the sidebar entry for the same screen (no ?tab) brings the first tab back
+  await page.getByTestId('nav-inventory').click();
+  await expect(page).toHaveURL(/\/sme\/ax\/inventory$/);
+  await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+  // Back returns to the earlier URL (?tab=purchase) on the same open screen: the tab follows it
+  await page.goBack();
+  await expect(page).toHaveURL(/inventory\?tab=purchase/);
+  await expect(page.getByRole('tab', { name: /구매 발주/ })).toHaveAttribute('aria-selected', 'true');
+  // switching tabs replaces the URL (tabs do not pile up Back steps)
+  await page.getByRole('tab', { name: /발주 추천/ }).click();
+  await expect(page).toHaveURL(/inventory\?tab=reorder/);
+  // cost screen: a role-dependent first tab still lands right when the role is known only after load
+  await page.goto('/gm/ax/costs');
+  await setRole(page, 'gm_u_res');
+  await page.goto('/gm/ax/costs');
+  await expect(page.getByRole('tab', { name: /원재료 가격 영향/ })).toHaveAttribute('aria-selected', 'true');
+});

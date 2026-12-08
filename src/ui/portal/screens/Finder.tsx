@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, FlaskConical, HelpCircle, XCircle } from 'lucide-react';
 import { useTenant } from '../../data/TenantProvider';
@@ -37,15 +37,23 @@ export function Finder() {
   const [done, setDone] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   // on a phone the results sit below a long form — bring them into view (PC shows them side by side)
-  const showResults = () => {
-    setDone(true);
-    requestAnimationFrame(() => {
+  // scroll AFTER the results are on the page: scrolling in the click handler ran against the old,
+  // shorter page and stopped short (the browser clamps to the old page end)
+  const [scrollReq, setScrollReq] = useState(0);
+  const showResults = () => { setDone(true); setScrollReq((n) => n + 1); };
+  useEffect(() => {
+    if (!scrollReq) return;
+    const id = requestAnimationFrame(() => {
       const el = resultsRef.current;
-      if (!el || el.getBoundingClientRect().top < window.innerHeight * 0.6) return;
+      // already in the upper part of the screen (e.g. the side column on a wide screen) → leave the page alone
+      if (!el || el.getBoundingClientRect().top < window.innerHeight * 0.35) return;
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduced';
-      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      // land just below the fixed top header (clock + company bar), not under it
+      const headerBottom = document.querySelector('[data-testid=portal-header]')?.getBoundingClientRect().bottom ?? 0;
+      window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - Math.max(0, headerBottom) - 12, behavior: reduce ? 'auto' : 'smooth' });
     });
-  };
+    return () => cancelAnimationFrame(id);
+  }, [scrollReq]);
   const results = useMemo(() => Object.values(ds.products).filter((p) => p.status === 'active').map((p) => ({ p, ...matchProduct(p, application, targets) })).filter((r) => r.verdict !== 'mismatch').sort((a, b) => (a.verdict === b.verdict ? 0 : a.verdict === 'match' ? -1 : 1)), [ds.products, application, targets]);
   const hasTargets = Object.keys(targets).length > 0;
   const inverted = (Object.entries(targets) as [PropertyKey, PropertyRange][]).filter(([, r]) => r.min !== undefined && r.max !== undefined && r.min > r.max).map(([k]) => k);
@@ -84,7 +92,7 @@ export function Finder() {
           <Button className="mt-5 w-full" size="lg" disabled={!hasTargets || inverted.length > 0} onClick={showResults} data-testid="finder-run">추천 보기</Button>
           {!hasTargets && <p className="mt-2 text-center text-[0.78rem] text-muted">필요 물성을 하나 이상 입력하면 비교할 수 있습니다.</p>}
         </Card>
-        <div ref={resultsRef} className="scroll-mt-24" data-testid="finder-results-area">
+        <div ref={resultsRef} data-testid="finder-results-area">
           {!done || !hasTargets ? (
             <Notice tone="info" title="조건을 입력하고 ‘추천 보기’를 누르세요">예: 전자부품 · 열전도율 2.0 이상 · 점도 220 이하</Notice>
           ) : (

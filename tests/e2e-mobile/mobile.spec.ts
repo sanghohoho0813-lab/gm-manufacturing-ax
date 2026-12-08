@@ -492,9 +492,21 @@ test('v5.3 UX on a phone: the material finder brings its results into view (they
   await page.evaluate(() => { const b = document.querySelector('[data-testid=finder-run]')!; b.scrollIntoView({ block: 'end' }); window.scrollBy(0, 90); });
   const before = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top / window.innerHeight);
   expect(before, 'precondition: results area is low on the screen').toBeGreaterThan(0.6);
-  await page.getByTestId('finder-run').click();
+  // tap where it is (a plain click() would let the test tool scroll the page first and hide the behaviour)
+  await page.getByTestId('finder-run').dispatchEvent('click');
   await expect(page.getByTestId('finder-results')).toBeVisible();
-  await page.waitForTimeout(900); // smooth scroll
-  const after = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top / window.innerHeight);
-  expect(after, 'results are brought up into view').toBeLessThan(0.35);
+  // wait for the (smooth) scroll to settle instead of a fixed delay, then check where the results landed
+  const where = () => page.evaluate(() => {
+    const top = document.querySelector('[data-testid=finder-results-area]')!.getBoundingClientRect().top;
+    const header = document.querySelector('[data-testid=portal-header]')!.getBoundingClientRect().bottom;
+    const atEnd = window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 2;
+    return { top: Math.round(top), header: Math.round(header), ratio: top / window.innerHeight, atEnd };
+  });
+  await expect.poll(async () => { const a = (await where()).top; await page.waitForTimeout(150); return a === (await where()).top; }, { message: 'scroll settles', timeout: 5000 }).toBe(true);
+  const w = await where();
+  // brought up near the top — or as far as the page can scroll when the results are short
+  expect(w.ratio < 0.35 || w.atEnd, `results are brought up into view (top ${w.ratio.toFixed(2)} of screen, at page end: ${w.atEnd})`).toBe(true);
+  expect(w.ratio, 'results moved up from where they were').toBeLessThan(before);
+  // …and not hidden under the fixed top header (clock + company bar)
+  expect(w.top, `results start below the fixed header (${w.header}px)`).toBeGreaterThanOrEqual(w.header);
 });

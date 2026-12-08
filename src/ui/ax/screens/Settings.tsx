@@ -14,6 +14,7 @@ import type { AuditEntry, DataSet, ProcessStepConfig, Role } from '@/domain/type
 import { formatDateTime } from '@/domain/calendar';
 import { useAxHref } from '../common';
 import { LiveAdmin } from '../../live/LiveAdmin';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 type TabKey = 'display' | 'roles' | 'data' | 'process' | 'rules' | 'ai' | 'assets' | 'audit';
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -50,6 +51,7 @@ export function SettingsScreen() {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || 'display');
+  useFollowUrlTab<TabKey>(sp.get('tab'), ['display', 'roles', 'data', 'process', 'rules', 'ai', 'assets', 'audit'], 'display', tab, setTab);
   const [steps, setSteps] = useState<ProcessStepConfig[]>(ds.settings.processSteps);
   const [rules, setRules] = useState({ minMarginBp: ds.settings.minMarginBp, targetMarginBp: ds.settings.targetMarginBp, requestSlaHours: ds.settings.requestSlaHours, quoteValidityDays: ds.settings.quoteValidityDays, agedStockDays: ds.settings.agedStockDays, dormantCustomerDays: ds.settings.dormantCustomerDays, reworkCostPerUnit: ds.settings.reworkCostPerUnit });
   const [csv, setCsv] = useState<{ collection: 'customers' | 'materials'; rows: Record<string, string>[] } | null>(null);

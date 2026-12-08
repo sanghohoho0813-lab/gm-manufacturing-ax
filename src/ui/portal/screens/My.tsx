@@ -13,6 +13,7 @@ import { isQuoteExpired, orderCustomerStatus, quoteCustomerStatus, requestCustom
 import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { formatKRW } from '@/domain/money';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 export const TONE: Record<CustomerTone, Tone> = { neutral: 'neutral', progress: 'primary', action: 'accent', done: 'success', stopped: 'neutral' };
 type TabKey = 'requests' | 'quotes' | 'orders' | 'samples';
@@ -26,6 +27,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || initialTab || 'requests');
+  useFollowUrlTab<TabKey>(sp.get('tab'), ['requests', 'quotes', 'orders', 'samples'], initialTab || 'requests', tab, setTab);
   const [openReq, setOpenReq] = useState(sp.get('tab') ? 1 : 0);
   const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
   const [confirmQuote, setConfirmQuote] = useState<string | null>(null);

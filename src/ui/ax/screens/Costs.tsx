@@ -12,6 +12,7 @@ import { monthlyVolumes } from '@/domain/engines/inventory';
 import { orderVariance, productProfitability } from '@/domain/engines/variance';
 import { customerInsights } from '@/domain/engines/crm';
 import { bpToPct, formatKRW, formatKRWCompact } from '@/domain/money';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 export function CostsScreen() {
   const { ds, now, can, engineDs: eds } = useTenant();
@@ -25,7 +26,8 @@ export function CostsScreen() {
   const fromUrl = sp.get('tab') as CostTab | null;
   // the tab is in the URL so a link (or Back) lands on the same tab, like the other list screens
   const [tab, setTabState] = useState<CostTab>(fromUrl && ['profit', 'sim', 'variance', 'customer'].includes(fromUrl) ? fromUrl : seeMargin ? 'profit' : 'sim');
-  const setTab = (v: CostTab) => { setTabState(v); router.replace(href(v === 'profit' ? 'costs' : `costs?tab=${v}`)); };
+  const setTab = (v: CostTab) => { setTabState(v); router.replace(href(`costs?tab=${v}`)); };
+  useFollowUrlTab<CostTab>(fromUrl, ['profit', 'sim', 'variance', 'customer'], seeMargin ? 'profit' : 'sim', tab, setTabState);
   const [changes, setChanges] = useState<Record<string, string>>({});
   const vols = useMemo(() => monthlyVolumes(eds, now), [eds, now]);
   const parsed = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== '' && Number(v) > 0).map(([k, v]) => [k, Number(v)]));

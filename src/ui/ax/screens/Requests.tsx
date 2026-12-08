@@ -16,6 +16,7 @@ import { formatKRW } from '@/domain/money';
 import { PROPERTY_META, formatRange } from '@/domain/engines/formulation';
 import type { CustomerRequest, Order, PropertyKey, Quote } from '@/domain/types';
 import { requestCustomerStatus } from '@/domain/customerStatus';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 const TYPE_LABEL: Record<CustomerRequest['type'], string> = { quote: '견적', sample: '샘플', inquiry: '문의', development: '맞춤 개발', reorder: '재주문' };
 const TYPE_ICON = { quote: FileText, sample: TestTube, inquiry: MessageSquare, development: FlaskConical, reorder: Inbox };
@@ -46,6 +47,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
   const href = useAxHref();
   const names = useNames();
   const [tab, setTab] = useState<'requests' | 'quotes' | 'orders'>((sp.get('tab') as 'requests' | 'quotes' | 'orders') || initialTab || 'requests');
+  useFollowUrlTab<'requests' | 'quotes' | 'orders'>(sp.get('tab'), ['requests', 'quotes', 'orders'], initialTab || 'requests', tab, setTab);
   const requests = useMemo(() => Object.values(ds.requests).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [ds.requests]);
   const quotes = useMemo(() => Object.values(ds.quotes).filter((q) => q.status !== 'superseded').sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [ds.quotes]);
   const orders = useMemo(() => Object.values(ds.orders).sort((a, b) => b.placedAt.localeCompare(a.placedAt)), [ds.orders]);

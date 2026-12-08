@@ -13,6 +13,7 @@ import { formatKRWCompact } from '@/domain/money';
 import { startCourse } from '../../guide/CourseRunner';
 import { startTour } from '../../guide/Tour';
 import { useAxHref } from '../common';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 const TAB_KEYS = ['course', 'loop', 'beforeafter', 'principles', 'roi', 'value', 'reset'] as const;
 type TabKey = (typeof TAB_KEYS)[number];
@@ -45,6 +46,7 @@ export function GuideScreen() {
   const href = useAxHref();
   const toast = useToast();
   const [tab, setTab] = useState<TabKey>(() => { const t = sp.get('tab'); return t && (TAB_KEYS as readonly string[]).includes(t) ? (t as TabKey) : 'course'; });
+  useFollowUrlTab<TabKey>(sp.get('tab'), TAB_KEYS, 'course', tab, setTab);
   const [inputs, setInputs] = useState<RoiInputs>(profile.type === 'materials_rnd' ? { ...DEFAULT_ROI_INPUTS, annualRevenue: 25_000_000_000, inventoryValue: 6_000_000_000, monthlyQuotes: 60, avgQuoteValue: 30_000_000, materialCostRatioPct: 60 } : DEFAULT_ROI_INPUTS);
   const [assume, setAssume] = useState<RoiAssumptions>(DEFAULT_ROI_ASSUMPTIONS);
   const [confirmReset, setConfirmReset] = useState(false);

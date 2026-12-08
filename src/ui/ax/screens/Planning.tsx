@@ -16,6 +16,7 @@ import { mergeSuggestions, unplannedOrderLines } from '@/domain/engines/batching
 import { formatKRW } from '@/domain/money';
 import { formatLocalDate } from '@/domain/calendar';
 import type { WorkOrder } from '@/domain/types';
+import { useFollowUrlTab } from '../../shell/hooks';
 
 /** The busiest single day of a step over the planning window (same numbers as the grid cells). */
 function peakOf(l: StepLoad): { date: string; pct: number } | null {
@@ -36,6 +37,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<'plan' | 'workorders'>((sp.get('tab') as 'plan' | 'workorders') || initialTab || 'plan');
+  useFollowUrlTab<'plan' | 'workorders'>(sp.get('tab'), ['plan', 'workorders'], initialTab || 'plan', tab, setTab);
   const [openReq, setOpenReq] = useState(0);
   const [showDone, setShowDone] = useState(false);
   const [sim, setSim] = useState<{ woId: string; priority: number } | null>(null);
