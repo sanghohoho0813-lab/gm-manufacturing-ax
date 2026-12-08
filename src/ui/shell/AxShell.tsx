@@ -5,7 +5,7 @@ import { HeaderClock } from './HeaderClock';
 import { ScreenSettingsButton, ScreenSettingsHost, ViewStatus, openScreenSettings } from './ScreenSettings';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeftRight, LayoutGrid, Menu, Store, UserRound } from 'lucide-react';
 import { useTenant } from '../data/TenantProvider';
 import type { MenuItem, ModuleKey } from '@/config/tenants';
@@ -182,7 +182,7 @@ export function RoleSwitch({ size = 'md' }: { size?: 'md' | 'lg' }) {
     <label className="inline-flex items-center gap-1.5" data-tour="role">
       <UserRound className="h-4 w-4 text-muted" aria-hidden />
       <span className="sr-only">시연 역할 전환</span>
-      <select value={member.id} onChange={(e) => setMember(e.target.value)} className={cx('rounded-lg border border-line bg-raised px-2 text-ink', size === 'lg' ? 'h-11 min-w-0 flex-1 text-[0.86rem]' : 'h-9 max-w-[160px] text-[0.78rem] min-[1700px]:max-w-[190px]')} data-testid="role-switch">
+      <select value={member.id} onChange={(e) => setMember(e.target.value)} className={cx('rounded-lg border border-line bg-raised px-2 text-ink', size === 'lg' ? 'h-11 min-w-0 flex-1 text-[0.86rem]' : 'h-9 max-w-[140px] text-[0.78rem] min-[1700px]:max-w-[190px]')} data-testid="role-switch">
         {staff.map((m) => (
           <option key={m.id} value={m.id}>
             {ROLE_LABEL[m.role]} · {m.name}
@@ -220,7 +220,7 @@ function DesktopHeader({ compact }: { compact: boolean }) {
         <DataModeBadge />
       </div>
       {/* compact (the PC half of PC+모바일): the controls wrap instead of being cut off */}
-      <div className={cx('order-1 ml-auto flex items-center gap-2', compact ? 'min-w-0 flex-wrap justify-end py-2' : 'h-14 shrink-0 xl:order-2 xl:h-16')}>
+      <div className={cx('order-1 ml-auto flex items-center gap-1.5', compact ? 'min-w-0 flex-wrap justify-end py-2' : 'h-14 shrink-0 xl:order-2 xl:h-16')}>
         <ViewToggle compact={compact} header />
         <RoleSwitch />
         <HeaderLinks compact />
@@ -253,9 +253,30 @@ function MobileHeader({ onMenu }: { onMenu: () => void }) {
   );
 }
 
+/** Publishes the bottom menu's real height (font size and safe area change it) for bars that sit above it. */
+function useBottomNavHeight(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // (a fixed element has no offsetParent — check its display instead: the menu is hidden on PC)
+    const set = () => document.documentElement.style.setProperty('--bottom-nav-h', `${getComputedStyle(el).display === 'none' ? 0 : Math.ceil(el.getBoundingClientRect().height)}px`);
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    set();
+    window.addEventListener('resize', set);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', set);
+      document.documentElement.style.removeProperty('--bottom-nav-h');
+    };
+  }, [ref]);
+}
+
 function MobileBottomNav({ onMore }: { onMore: () => void }) {
   const { base, actor } = useTenant();
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
+  useBottomNavHeight(navRef);
   const visible = new Set(useVisibleMenu().flatMap((g) => g.items.map((it) => it.key as string)));
   // the 4th slot follows the role: a module the role cannot open never appears here
   const fourth = visible.has('requests')
@@ -274,7 +295,7 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
     ...(fourth ? [fourth] : []),
   ];
   return (
-    <nav className={cx("safe-bottom fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-raised/95 backdrop-blur lg:hidden", items.length === 4 ? "grid-cols-5" : "grid-cols-4")} aria-label="하단 메뉴">
+    <nav ref={navRef} className={cx("safe-bottom fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-raised/95 backdrop-blur lg:hidden", items.length === 4 ? "grid-cols-5" : "grid-cols-4")} aria-label="하단 메뉴">
       {items.map((it) => {
         const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
         return (

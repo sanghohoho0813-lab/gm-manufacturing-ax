@@ -240,3 +240,11 @@ svg text { font-family: var(--font-sans); }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* v5.3 mobile action bar: the detail screen's buttons sit just above the bottom menu on phones/tablets */
+@media (max-width: 1023.98px) {
+  .mobile-action-bar { bottom: var(--bottom-nav-h, 0px); }
+  .mobile-action-bar:empty { display: none; }
+  main:has([data-mobile-actions]:not(:empty)) { padding-bottom: calc(var(--bottom-nav-h, 64px) + 6.5rem); }
+  :root:has([data-mobile-actions]:not(:empty)) { --toast-offset: calc(var(--bottom-nav-h, 64px) + 5rem); }
+}

@@ -62,7 +62,7 @@ const config: Config = {
         growx: { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
       },
       animation: {
-        'fade-up': 'fade-up 260ms cubic-bezier(0.2,0.8,0.2,1) both',
+        'fade-up': 'fade-up 260ms cubic-bezier(0.2,0.8,0.2,1) backwards',
         'sheet-up': 'sheet-up 220ms cubic-bezier(0.2,0.8,0.2,1) both',
         'drawer-in': 'drawer-in 220ms cubic-bezier(0.2,0.8,0.2,1) both',
         'drawer-left': 'drawer-left 220ms cubic-bezier(0.2,0.8,0.2,1) both',

@@ -44,6 +44,7 @@ export function OrderDetail({ id }: { id: string }) {
         title={`주문 ${o.code}`}
         badge={<Status machine="order" status={o.status} />}
         desc={`${names.customer(o.customerId)} · 주문 ${formatDateTime(o.placedAt)} · 약속 납기 ${o.promisedDate}`}
+        mobileBar
         actions={
           <>
             {o.status === 'placed' && canRun('order.confirm') && <Button size="sm" loading={pending} onClick={() => exec('order.confirm', { orderId: o.id }, '주문을 확정했습니다. 생산 담당에게 작업지시 업무가 생성됩니다.')} data-testid="order-confirm">주문 확정</Button>}

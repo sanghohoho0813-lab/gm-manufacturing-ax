@@ -85,7 +85,12 @@ export function DemoBadge({ label = 'DEMO DATA', className }: { label?: string; 
 }
 
 // ---------------------------------------------------------------- Page header & section
-export function PageHeader({ title, desc, actions, eyebrow, badge }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode; badge?: ReactNode }) {
+/**
+ * `mobileBar`: on phones/tablets (< 1024px) the SAME action buttons sit in a bar fixed just above the
+ * bottom menu (thumb reach, always visible while scrolling a long detail screen); on PC they stay in the
+ * header. One set of buttons — only the position changes (no duplicate or missing function).
+ */
+export function PageHeader({ title, desc, actions, eyebrow, badge, mobileBar }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode; badge?: ReactNode; mobileBar?: boolean }) {
   return (
     <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
@@ -96,7 +101,18 @@ export function PageHeader({ title, desc, actions, eyebrow, badge }: { title: Re
         </h1>
         {desc && <p className="page-desc mt-1.5 max-w-3xl text-[0.92rem] text-ink-2" title={typeof desc === 'string' ? desc : undefined}>{desc}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div
+          className={cx(
+            'flex flex-wrap items-center gap-2',
+            mobileBar && 'mobile-action-bar fixed inset-x-0 z-20 justify-end border-t border-line bg-raised/95 px-3 py-2.5 shadow-[0_-6px_18px_-10px_rgb(0_0_0/0.25)] backdrop-blur lg:static lg:z-auto lg:justify-start lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none',
+          )}
+          data-mobile-actions={mobileBar ? 'true' : undefined}
+          data-testid={mobileBar ? 'page-actions' : undefined}
+        >
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

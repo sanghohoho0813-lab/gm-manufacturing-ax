@@ -161,6 +161,7 @@ export function RequestDetail({ id }: { id: string }) {
         title={r.title}
         badge={<Status machine="request" status={r.status} />}
         desc={`${r.code} · ${names.customer(r.customerId)} · ${r.requesterName} · 접수 ${formatDateTime(r.createdAt)}`}
+        mobileBar
         actions={
           <>
             {r.status === 'submitted' && canRun('request.receive') && <Button size="sm" variant="secondary" loading={pending} onClick={() => exec('request.receive', { requestId: r.id }, '담당자로 접수했습니다.')} data-testid="req-receive">담당 접수</Button>}

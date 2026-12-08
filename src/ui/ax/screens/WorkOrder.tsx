@@ -62,6 +62,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
         title={`${wo.code} · ${names.product(wo.productId)}`}
         badge={<Status machine="workOrder" status={wo.status} />}
         desc={`LOT ${wo.lotNo || '작업 시작 시 배정'} · ${wo.qty.toLocaleString('ko-KR')}개 · 착수 ${wo.plannedStart}${wo.reworkCount ? ` · 재작업 ${wo.reworkCount}회` : ''}`}
+        mobileBar
         actions={
           <>
             {wo.status === 'planned' && canRun('workOrder.release') && <Button size="lg" loading={pending} onClick={() => run('workOrder.release', { workOrderId: wo.id }, { expectedVersions: ev }).then((r) => r.ok && toast('원재료를 확보하고 작업을 시작했습니다.'))} data-testid="wo-release">작업 시작(자재 확보)</Button>}

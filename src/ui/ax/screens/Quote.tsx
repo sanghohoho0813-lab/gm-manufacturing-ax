@@ -79,6 +79,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
         title={`견적 ${q.code}`}
         badge={<Status machine="quote" status={q.status} />}
         desc={`${names.customer(q.customerId)} · 작성 ${formatDateTime(q.createdAt)}${request ? ` · 요청 ${request.code}` : ''}`}
+        mobileBar
         actions={
           <>
             {editable && <Button size="sm" variant="secondary" icon={<Save className="h-4 w-4" />} disabled={!dirty} loading={pending} onClick={() => save().then((r) => r.ok && toast('저장했습니다.'))} data-testid="quote-save">저장</Button>}

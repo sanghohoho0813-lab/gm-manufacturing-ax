@@ -342,3 +342,41 @@ test('red team: settings opened from the full menu close with ONE Back; touch ta
   await page.goBack();
   await expect(page).toHaveURL(/\/sme\/portal$/);
 });
+
+test('v5.3 UX: detail screens keep their actions in a bar just above the bottom menu while scrolling (one set of buttons)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/requests');
+  const ids = await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!);
+    const q = Object.values(d.quotes as Record<string, { id: string; status: string }>).find((x) => x.status === 'draft')!.id;
+    const o = Object.values(d.orders as Record<string, { id: string; status: string }>).find((x) => x.status === 'placed' || x.status === 'confirmed')!.id;
+    return { q, o };
+  });
+  for (const url of [`/sme/ax/quotes/${ids.q}`, `/sme/ax/orders/${ids.o}`]) {
+    await page.goto(url);
+    const bar = page.getByTestId('page-actions');
+    await expect(bar).toBeVisible();
+    await page.mouse.wheel(0, 1500);
+    await page.waitForTimeout(300);
+    await expect(bar).toBeInViewport();
+    const m = await page.evaluate(() => {
+      const a = document.querySelector('[data-testid=page-actions]')!.getBoundingClientRect();
+      const n = document.querySelector('nav[aria-label="하단 메뉴"]')!.getBoundingClientRect();
+      return { gap: Math.abs(n.top - a.bottom), buttons: document.querySelectorAll('[data-testid=page-actions] button').length };
+    });
+    expect(m.gap, `${url}: bar sits on the bottom menu`).toBeLessThanOrEqual(2);
+    expect(m.buttons).toBeGreaterThan(0);
+    // the last content is not hidden behind the bar
+    await page.mouse.wheel(0, 20000);
+    await page.waitForTimeout(300);
+    const covered = await page.evaluate(() => {
+      const w = document.querySelector('[aria-label="제작 표시"]')!.getBoundingClientRect();
+      const a = document.querySelector('[data-testid=page-actions]')!.getBoundingClientRect();
+      return w.bottom > a.top;
+    });
+    expect(covered, `${url}: footer hidden behind the bar`).toBe(false);
+  }
+  // the quote's own button works from the bar
+  await page.goto(`/sme/ax/quotes/${ids.q}`);
+  await expect(page.getByTestId('quote-submit')).toBeVisible();
+});

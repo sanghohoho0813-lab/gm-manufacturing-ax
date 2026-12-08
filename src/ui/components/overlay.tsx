@@ -232,7 +232,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[100] flex flex-col items-center gap-2 px-4 md:bottom-6" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[var(--toast-offset,5rem)] z-[100] flex flex-col items-center gap-2 px-4 lg:bottom-6" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} className="pointer-events-auto flex max-w-md animate-fade-up items-center gap-2 rounded-xl bg-ink px-4 py-3 text-[0.86rem] text-white shadow-lift">
             {t.tone === 'success' ? <CheckCircle2 className="h-4 w-4 text-[rgb(110,231,183)]" /> : t.tone === 'danger' ? <XCircle className="h-4 w-4 text-[rgb(252,165,165)]" /> : <Info className="h-4 w-4 text-[rgb(147,197,253)]" />}
