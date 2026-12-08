@@ -37,8 +37,7 @@ export function Finder() {
   const [done, setDone] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   // on a phone the results sit below a long form — bring them into view (PC shows them side by side)
-  // scroll AFTER the results are on the page: scrolling in the click handler ran against the old,
-  // shorter page and stopped short (the browser clamps to the old page end)
+  // scroll after the results are on the page, so the target is measured on the final layout
   const [scrollReq, setScrollReq] = useState(0);
   const showResults = () => { setDone(true); setScrollReq((n) => n + 1); };
   useEffect(() => {

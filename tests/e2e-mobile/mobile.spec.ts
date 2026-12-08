@@ -510,3 +510,28 @@ test('v5.3 UX on a phone: the material finder brings its results into view (they
   // …and not hidden under the fixed top header (clock + company bar)
   expect(w.top, `results start below the fixed header (${w.header}px)`).toBeGreaterThanOrEqual(w.header);
 });
+
+test('v5.3 UX on a phone: results halfway down the screen are also brought up (not left half visible), below the fixed header', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/portal/finder');
+  await page.getByTestId('finder-heatResistC-min').fill('150');
+  // the results area starts around the middle of the screen (the form's end and the button are still in view)
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid=finder-results-area]')!;
+    window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight * 0.5);
+  });
+  const before = await page.getByTestId('finder-results-area').evaluate((el) => el.getBoundingClientRect().top / window.innerHeight);
+  expect(before, 'precondition: results start around the middle').toBeGreaterThan(0.4);
+  expect(before).toBeLessThan(0.6);
+  await page.getByTestId('finder-run').dispatchEvent('click');
+  await expect(page.getByTestId('finder-results')).toBeVisible();
+  const where = () => page.evaluate(() => {
+    const top = document.querySelector('[data-testid=finder-results-area]')!.getBoundingClientRect().top;
+    const header = document.querySelector('[data-testid=portal-header]')!.getBoundingClientRect().bottom;
+    return { top: Math.round(top), header: Math.round(header), ratio: top / window.innerHeight };
+  });
+  await expect.poll(async () => { const a = (await where()).top; await page.waitForTimeout(150); return a === (await where()).top; }, { message: 'scroll settles', timeout: 5000 }).toBe(true);
+  const w = await where();
+  expect(w.ratio, 'results moved up toward the top').toBeLessThan(0.3);
+  expect(w.top, `results start below the fixed header (${w.header}px)`).toBeGreaterThanOrEqual(w.header);
+});
