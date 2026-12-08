@@ -81,3 +81,15 @@
 | 간편하게 보기(선택) | `--view-simple-bg` #E5F5EF | `--view-simple-fg` #17654F | 단순 카드(LayoutPanelTop) — AI의 반짝임·보라와 구별 |
 
 선택 상태 = 은은한 전체 배경 + 네 면 같은 링 + 체크 + 이름 + `aria-checked`. 미선택도 아이콘 색으로 구별. 기기 보기(PC/모바일)와 이름·아이콘이 겹치지 않는다.
+
+## 7. 결정 우선 컴포넌트 (5회차 v5.3 UX)
+
+| 컴포넌트 | 쓰임 | 규칙 | 코드 |
+|---|---|---|---|
+| 판단 요약 `DecisionStrip` | 견적 상세 | 항목마다 아이콘 + 글자 상태(충족 / 확인 필요 / 정보) — 색만으로 구분 금지. 수치는 엔진 결과만 | `Quote.tsx`, `quoteDecision.ts` |
+| 진행 단계 `ProgressSteps` | 주문·작업지시 | PC: 단계 칩(완료 ✓, 현재 `aria-current="step"`), 휴대폰: "지금: … · n/N" + 막대 + 단계 목록 | `components/progress.tsx` |
+| 다음 할 일 `NextStep` | 주문 | 상태마다 1개, 권한이 있으면 바로가기 버튼 | `progress.tsx`, `Order.tsx` |
+| 범위 칩 | 견적·주문 목록 | 진행 중(기본) · 완료 · 전체, 개수 표시, `aria-pressed`, 선택은 ✓ 아이콘 | `Requests.tsx` |
+| 관리 상자 | 취소 등 되돌리기 어려운 동작 | 화면 맨 아래 점선 상자, 주 행동 옆·고정 막대에 두지 않음 | `order-manage`, `wo-manage` |
+| 탭 가장자리 흐림 | 휴대폰 가로 스크롤 탭 | 오른쪽 끝을 흐리게 해 더 있음을 표시(테두리 막대 아님) | `ui.tsx` Tabs |
+| 막대 차트 값 | 좁은 폭 | 이름이 잘리면 값을 다음 줄로 내림. 기준 미달은 글자로도 표시 | `charts.tsx` HBar |

@@ -73,12 +73,12 @@ export function GuideScreen() {
         value={tab}
         onChange={(v) => { setTab(v); router.replace(href(`guide?tab=${v}`)); }}
         tabs={[
-          { value: 'course', label: '3~5분 시연 코스' },
-          { value: 'loop', label: 'AX↔플랫폼 전체 체험' },
+          { value: 'course', label: '시연 코스(3~5분)' },
+          { value: 'loop', label: '전체 업무 체험' },
           { value: 'beforeafter', label: '도입 전·후' },
-          { value: 'principles', label: '핵심 기술·판단 원리' },
-          { value: 'roi', label: '경제효과 시뮬레이터' },
-          { value: 'value', label: '대표·직원·거래처 가치' },
+          { value: 'principles', label: '판단 원리' },
+          { value: 'roi', label: '경제효과(가정)' },
+          { value: 'value', label: '역할별 가치' },
           { value: 'reset', label: '투어·초기화' },
         ]}
       />

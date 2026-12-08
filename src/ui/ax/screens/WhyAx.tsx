@@ -47,9 +47,17 @@ export function WhyAxScreen() {
         <StoryVisual phase="growth" />
       </div>
       <div className="mb-8 overflow-hidden rounded-3xl border border-line bg-raised p-4">{profile.type === 'materials_rnd' ? <LabArt className="mx-auto max-h-64 w-full" /> : <FactoryLineArt className="w-full" steps={['입고', '계량', '배합', '충진', '검사', '포장', '출하']} />}</div>
+      {/* a long story page: jump straight to a step (phones scroll ~8 screens otherwise) */}
+      <nav aria-label="이 페이지의 순서" className="scrollbar-thin relative -mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible" data-testid="why-toc">
+        {sections.map((s) => (
+          <a key={s.no} href={`#why-${s.no}`} className="press inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-raised px-3 text-[0.82rem] font-medium text-ink-2 hover:bg-soft">
+            <span className="num text-[0.74rem] font-bold text-muted">{String(s.no).padStart(2, '0')}</span>{s.title}
+          </a>
+        ))}
+      </nav>
       <ol className="space-y-5">
         {sections.map((s) => (
-          <li key={s.no}>
+          <li key={s.no} id={`why-${s.no}`} className="scroll-mt-28">
             <Card className="p-5 md:p-6">
               <div className="flex items-start gap-4">
                 <span className="num flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-shell text-[0.86rem] font-bold text-wordmark">{String(s.no).padStart(2, '0')}</span>
