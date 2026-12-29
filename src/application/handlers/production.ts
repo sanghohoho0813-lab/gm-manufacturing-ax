@@ -1,4 +1,4 @@
-import type { InspectionItem, WorkOrder } from '@/domain/types';
+import type { InspectionItem, Order, WorkOrder } from '@/domain/types';
 import { DomainError } from '@/domain/money';
 import { assertTransition } from '@/domain/stateMachines';
 import { batchRequirements, costBreakdown } from '@/domain/engines/costing';
@@ -6,7 +6,7 @@ import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domai
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
 import { CONDITION_META } from '@/domain/conditions';
-import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, shipProgress } from '@/domain/shipping';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, ownStock, shipProgress } from '@/domain/shipping';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
@@ -27,6 +27,14 @@ function remainingForOrder(tx: Tx, orderId: string, productId: string): number {
     } else covered += alloc;
   }
   return ordered - covered;
+}
+
+/** After a split delivery: how much of a product the order still needs made. */
+function remainderToMake(tx: Tx, o: Order, productId: string): number {
+  const ds = tx.view();
+  const rest = shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
+  const open = tx.all('workOrders').filter((w) => w.productId === productId && !['completed', 'cancelled'].includes(w.status)).reduce((s, w) => s + w.allocations.filter((a) => a.orderId === o.id).reduce((x, a) => x + a.qty, 0), 0);
+  return rest - ownStock(ds, o, productId) - open;
 }
 
 function syncOrderStatus(tx: Tx, orderId: string): void {
@@ -69,8 +77,9 @@ export const productionHandlers: Record<string, Handler> = {
       if (o.status !== 'confirmed' && o.status !== 'in_production' && o.status !== 'partially_shipped') throw new DomainError('INVALID_TRANSITION', `${o.code}: 확정된 주문만 작업지시를 만들 수 있습니다.`);
       if (!o.lines.some((l) => l.productId === productId)) throw new DomainError('INVALID_INPUT', `${o.code}에는 이 제품이 없습니다.`);
       // after a split delivery only the part not yet shipped can still need production
-      const unshipped = o.status === 'partially_shipped' ? (shipProgress(tx.view(), o).lines.find((l) => l.productId === productId)?.remaining ?? 0) : Infinity;
-      const remaining = Math.min(remainingForOrder(tx, orderId, productId), unshipped);
+      // (what it still needs − its own finished stock still on hand − work orders already open for it;
+      // a completed work order whose output was lost or taken no longer counts as covering it)
+      const remaining = o.status === 'partially_shipped' ? remainderToMake(tx, o, productId) : remainingForOrder(tx, orderId, productId);
       if (remaining <= 0) throw new DomainError('ALREADY_PLANNED', `${o.code}은(는) 이미 작업지시가 모두 생성되었습니다.`);
       return { orderId, qty: remaining };
     });
@@ -393,8 +402,8 @@ export const productionHandlers: Record<string, Handler> = {
     for (const other of tx.all('shipments').filter((x) => x.status === 'prepared' && x.orderId !== o.id)) for (const l of other.lines) used.set(`${l.productId}|${l.lotNo}`, (used.get(`${l.productId}|${l.lotNo}`) ?? 0) + l.qty);
     const lines = [...want.entries()].map(([productId, qty]) => {
       const lots = lotBalances(ds, productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
-      if (partial) {
-        // a split delivery may only use stock that no other waiting order is counting on
+      if (partial || o.status !== 'ready_to_ship') {
+        // a split delivery, or the remainder of one, may only use stock no other waiting order is counting on
         const free = freeStock(ds, productId, o.id);
         if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(다른 출하 대기 주문 몫 제외).`, { productId, available: Math.max(0, free) });
       }

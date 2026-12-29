@@ -78,18 +78,47 @@ export const CONSENT_METHOD_LABEL: Record<ConsentMethod, string> = { phone: '전
 
 
 /**
+ * Finished goods that this order's OWN completed work orders made and the order has not shipped
+ * (or picked) yet, still on hand. After a split delivery this is the stock the remainder counts on.
+ */
+export function ownStock(ds: DataSet, o: Order, productId: string): number {
+  const bal = new Map(lotBalances(ds, productId).map((l) => [l.lotNo, l.qty]));
+  const taken = new Map<string, number>();
+  for (const sid of o.shipmentIds) {
+    const sh = ds.shipments[sid];
+    if (!sh || sh.status === 'cancelled') continue;
+    for (const l of sh.lines) if (l.productId === productId) taken.set(l.lotNo, (taken.get(l.lotNo) ?? 0) + l.qty);
+  }
+  let own = 0;
+  for (const w of Object.values(ds.workOrders)) {
+    if (w.status !== 'completed' || w.productId !== productId || !w.lotNo) continue;
+    const alloc = w.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
+    if (!alloc) continue;
+    const totalAlloc = w.allocations.reduce((s, a) => s + a.qty, 0) || 1;
+    const made = Math.min(alloc, Math.floor((w.goodQty * alloc) / totalAlloc));
+    own += Math.min(Math.max(0, made - (taken.get(w.lotNo) ?? 0)), bal.get(w.lotNo) ?? 0);
+  }
+  return own;
+}
+
+/**
  * Finished goods of a product that no OTHER order is counting on (single source for
- * ‘재고로 출하 준비’, split delivery and the order screen):
- * on hand − other orders' prepared shipments − what other ready-to-ship orders still need.
+ * ‘재고로 출하 준비’, split delivery, the remainder of a split order and the order screen):
+ * on hand − other orders' prepared shipments − what other ready-to-ship orders still need
+ * − what other partially shipped orders' own production made for their remainder.
  */
 export function freeStock(ds: DataSet, productId: string, orderId: string): number {
   const onHand = lotBalances(ds, productId).reduce((s, l) => s + l.qty, 0);
   const prepared = Object.values(ds.shipments)
     .filter((sh) => sh.status === 'prepared' && sh.orderId !== orderId)
     .reduce((s, sh) => s + sh.lines.filter((l) => l.productId === productId).reduce((a, l) => a + l.qty, 0), 0);
-  const promised = Object.values(ds.orders)
-    .filter((o) => o.id !== orderId && o.status === 'ready_to_ship')
-    .reduce((s, o) => s + (shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0), 0);
+  let promised = 0;
+  for (const o of Object.values(ds.orders)) {
+    if (o.id === orderId) continue;
+    const rest = () => shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
+    if (o.status === 'ready_to_ship') promised += rest();
+    else if (o.status === 'partially_shipped') promised += Math.min(rest(), ownStock(ds, o, productId));
+  }
   return onHand - prepared - promised;
 }
 
