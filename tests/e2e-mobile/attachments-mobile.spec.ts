@@ -18,6 +18,14 @@ test('B-02 on a phone: a customer adds a photo to a waiting request from its sta
   await files.getByTestId('portal-request-files-input').setInputFiles({ name: '현장.jpg', mimeType: 'image/jpeg', buffer: JPG });
   await expect(files.getByTestId('portal-request-files-item')).toContainText('현장.jpg');
   await expect(files.getByTestId('portal-request-files-item')).toContainText('사진');
+  // download and remove are full touch targets on a phone too (review: they were 40.5px)
+  for (const id of ['portal-request-files-open', 'portal-request-files-remove']) {
+    const b = (await files.getByTestId(id).first().boundingBox())!;
+    expect(b.height, id).toBeGreaterThanOrEqual(44);
+  }
+  await files.getByTestId('portal-request-files-remove').click();
+  const confirm = (await files.getByTestId('portal-request-files-remove-confirm').boundingBox())!;
+  expect(confirm.height).toBeGreaterThanOrEqual(44);
   await noHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });

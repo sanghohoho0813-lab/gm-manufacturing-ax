@@ -1,3 +1,4 @@
+import { BODY_LIMIT, PLATFORM_BODY_CAP, bodyLimit, rfc8187, tooLargeMessage } from '@/server/bodyLimit';
 import { describe, expect, it } from 'vitest';
 import { ATTACHMENT_MAX_BYTES, checkAttachment, cleanFileName, sniffAttachment } from '@/domain/attachments';
 
@@ -36,5 +37,33 @@ describe('B-02 attachment rules (shared by DEMO, LIVE server and screens)', () =
     expect(cleanFileName(long)).toHaveLength(100);
     expect(cleanFileName(long).endsWith('.pdf')).toBe(true);
     expect(() => checkAttachment('.pdf', bytes('%PDF-'))).toThrow(/이름/);
+  });
+
+  it('B-02 review: names are cut by whole characters (an emoji never breaks), invisible/direction characters are removed; DWG needs a real release code', () => {
+    const name = cleanFileName(`${'a'.repeat(95)}😀${'b'.repeat(10)}.pdf`);
+    expect(name).toBe(`${'a'.repeat(95)}😀.pdf`);
+    expect(name.isWellFormed()).toBe(true);
+    expect(cleanFileName('invoice\u202Efdp.exe.pdf')).toBe('invoicefdp.exe.pdf'); // right-to-left override spoofing
+    expect(cleanFileName('도\u200b면\u0085.pdf')).toBe('도면.pdf'); // zero-width + C1 control
+    expect(cleanFileName('\u1100\u1161.pdf')).toBe('가.pdf'); // NFC (macOS decomposed Korean)
+    expect(sniffAttachment(bytes('AC1015\0\0'))).toBe('image/vnd.dwg');
+    expect(sniffAttachment(bytes('AC10<html><script>'))).toBeNull();
+    expect(sniffAttachment(bytes('AC1099'))).toBeNull();
+  });
+});
+
+describe('B-02 review: LIVE upload body limit and download name', () => {
+  it('a 3MB file as base64 JSON fits the upload limit, which stays under the platform cap; other routes keep the small limit', () => {
+    const body = JSON.stringify({ tenant: 'sme-live', requestId: 'req_'.padEnd(40, 'x'), kind: 'drawing', commandId: 'cmd_'.padEnd(80, 'x'), name: '가'.repeat(100) + '.pdf', shared: true, data: 'A'.repeat(Math.ceil(ATTACHMENT_MAX_BYTES / 3) * 4) });
+    expect(body.length).toBeLessThanOrEqual(bodyLimit(['attachments']));
+    expect(bodyLimit(['attachments'])).toBeLessThan(PLATFORM_BODY_CAP);
+    expect(bodyLimit(['attachments', 'remove'])).toBe(BODY_LIMIT.default);
+    expect(bodyLimit(['command'])).toBe(BODY_LIMIT.default);
+    expect(tooLargeMessage(['attachments'])).toMatch(/3MB/);
+  });
+
+  it('download names are fully percent-encoded (apostrophe, brackets) and never throw on broken characters', () => {
+    expect(rfc8187("it's (최종).pdf")).toBe('it%27s%20%28%EC%B5%9C%EC%A2%85%29.pdf');
+    expect(() => rfc8187('a\ud800b.pdf')).not.toThrow();
   });
 });

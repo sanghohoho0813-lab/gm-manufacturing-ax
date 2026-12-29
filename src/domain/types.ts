@@ -282,6 +282,10 @@ export interface FileRef {
   uploadedAt?: ISODateTime;
   /** 'customer' or 'staff' — who attached it (no staff name to the customer). */
   uploadedBy?: 'customer' | 'staff';
+  /** B-02 review: a staff file reaches the customer only when shared (customer files are always shared). */
+  shared?: boolean;
+  /** set on restore: the backup had no file contents, only this record */
+  contentMissing?: boolean;
 }
 
 export type QuoteStatus =

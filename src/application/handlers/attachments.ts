@@ -2,7 +2,7 @@ import { DomainError } from '@/domain/money';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES, ATTACHMENTS_PER_REQUEST, FILE_ID, cleanFileName, type AttachmentKind } from '@/domain/attachments';
 import type { FileRef } from '@/domain/types';
 import type { Tx } from '../tx';
-import { int, oneOf, str } from '../validate';
+import { bool, int, oneOf, str } from '../validate';
 import type { Handler } from './sales';
 
 /**
@@ -30,10 +30,15 @@ export const attachmentHandlers: Record<string, Handler> = {
     const size = int(p.size, '파일 크기', { min: 1, max: ATTACHMENT_MAX_BYTES });
     const sha256 = str(p.sha256, '파일 확인값', { min: 64, max: 64 });
     if (!/^[a-f0-9]{64}$/.test(sha256)) throw new DomainError('INVALID_INPUT', '파일 확인값 형식이 올바르지 않습니다.');
+    // B-02 review P2: the same file twice on one request is a retry or a slip, not a new document
+    if (r.attachments.some((x) => x.sha256 === sha256)) throw new DomainError('DUPLICATE', `${name}: 같은 파일이 이미 붙어 있습니다.`);
     const kind = oneOf(p.kind ?? 'other', '파일 종류', ['drawing', 'spec', 'photo', 'other'] as AttachmentKind[]);
-    const ref: FileRef = { fileId, name, size, mime, sha256, kind, uploadedAt: tx.now, uploadedBy: tx.actor.role === 'customer' ? 'customer' : 'staff' };
+    const byCustomer = tx.actor.role === 'customer';
+    // B-02 review P1: a staff file is internal unless the person chose to share it with the customer
+    const shared = byCustomer ? true : p.shared === undefined ? false : bool(p.shared);
+    const ref: FileRef = { fileId, name, size, mime, sha256, kind, uploadedAt: tx.now, uploadedBy: byCustomer ? 'customer' : 'staff', shared };
     tx.update('requests', r.id, { attachments: [...r.attachments, ref] }, `파일 첨부: ${name}`);
-    tx.event({ eventType: 'request.fileAttached', entityType: 'request', entityId: r.id, result: `${name} (${Math.round(size / 1024)}KB)` });
+    tx.event({ eventType: 'request.fileAttached', entityType: 'request', entityId: r.id, result: `${name} (${Math.round(size / 1024)}KB${byCustomer ? '' : shared ? ', 고객과 공유' : ', 내부 전용'})` });
     return { fileId };
   },
 
@@ -47,6 +52,8 @@ export const attachmentHandlers: Record<string, Handler> = {
     if (tx.actor.role === 'customer' && (f.uploadedBy === 'staff' || !['submitted', 'received'].includes(r.status))) {
       throw new DomainError('FORBIDDEN', '담당자가 검토를 시작한 뒤에는 파일을 지울 수 없습니다. 담당자에게 요청해 주세요.');
     }
+    // B-02 review P2: files of a finished request are part of its record — staff remove only while it is open
+    if (!OPEN.includes(r.status)) throw new DomainError('INVALID_STATE', '마감·취소된 요청의 파일은 기록으로 남깁니다.');
     tx.update('requests', r.id, { attachments: r.attachments.filter((a) => a.fileId !== fileId) }, `파일 삭제: ${f.name}`);
     tx.event({ eventType: 'request.fileRemoved', entityType: 'request', entityId: r.id, result: f.name });
     return { ok: true };

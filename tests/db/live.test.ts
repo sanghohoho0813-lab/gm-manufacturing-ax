@@ -445,6 +445,67 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     await c.end();
   });
 
+  it('B-02 review: bytes before record (no dangling record), no bytes kept for refused or replayed uploads, staff files internal unless shared, duplicates refused, emoji names stored', async () => {
+    const reqId = (await custA.ok<{ requestId: string }>('request.submit', { type: 'inquiry', message: '첨부 검토(LIVE)' })).requestId;
+    const pdf = (n: number) => Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(2000, n)]);
+    const up = (u: ApiUser, body: Record<string, unknown>) => u.req('POST', 'attachments', { tenant: u.tenant, requestId: reqId, kind: 'drawing', commandId: cmdId(), ...body });
+    const blobs = async () => (await t.db.query<{ n: number }>('select count(*)::int as n from app.attachment_blobs where owner_id = $1', [reqId])).rows[0].n;
+    const files = async (u: ApiUser = owner) => ((await u.snapshot(u === custA ? 'portal' : undefined)).body as { ds: DataSet }).ds.requests[reqId].attachments;
+    // P1: the bytes write fails → no record is left pointing at missing bytes
+    const q = t.db.query.bind(t.db);
+    let failOnce = true;
+    t.db.query = (async (sql: string, params?: unknown[]) => {
+      if (failOnce && sql.startsWith('insert into app.attachment_blobs')) {
+        failOnce = false;
+        throw new Error('disk full (test)');
+      }
+      return q(sql, params);
+    }) as typeof t.db.query;
+    try {
+      expect((await up(custA, { name: '실패.pdf', data: pdf(1).toString('base64') })).status).toBe(500);
+    } finally {
+      t.db.query = q;
+    }
+    expect(await files()).toEqual([]);
+    expect(await blobs()).toBe(0);
+    // a refused command keeps no bytes (another customer's request)
+    expect((await up(custB, { name: '남의요청.pdf', data: pdf(2).toString('base64') })).status).toBe(403);
+    expect(await blobs()).toBe(0);
+    // P2: a long name with an emoji at the cut point is stored (no broken character)
+    const longName = `${'a'.repeat(95)}😀${'b'.repeat(10)}.pdf`;
+    const e = await up(custA, { name: longName, data: pdf(3).toString('base64') });
+    expect(e.status).toBe(200);
+    // P2: the same content twice on one request is refused, nothing extra stored
+    const dup = await up(custA, { name: '다른이름.pdf', data: pdf(3).toString('base64') });
+    expect(dup.status).toBe(400);
+    expect((dup.body as { error?: { code: string } }).error?.code).toBe('DUPLICATE');
+    expect(await blobs()).toBe(1);
+    // P1: a staff file is internal by default — the customer neither lists nor downloads it; a shared one reaches them
+    const internal = await up(sales, { name: '내부_원가검토.pdf', data: pdf(4).toString('base64') });
+    const shared = await up(sales, { name: '회신_사양서.pdf', data: pdf(5).toString('base64'), shared: true });
+    expect([internal.status, shared.status]).toEqual([200, 200]);
+    const internalId = (internal.body as { result: { fileId: string } }).result.fileId;
+    const sharedId = (shared.body as { result: { fileId: string } }).result.fileId;
+    expect((await files()).map((f) => [f.name.slice(-12), f.uploadedBy, f.shared])).toEqual([['aaaaaa😀.pdf', 'customer', true], ['내부_원가검토.pdf', 'staff', false], ['회신_사양서.pdf', 'staff', true]]);
+    expect((await files(custA)).map((f) => f.name.slice(-12))).toEqual(['aaaaaa😀.pdf', '회신_사양서.pdf']);
+    expect((await files())[0].name).toBe(`${'a'.repeat(95)}😀.pdf`); // cut by whole characters, emoji kept intact
+    const get = (u: ApiUser, fileId: string) => u.req('GET', 'attachments/file', null, { tenant: u.tenant!, requestId: reqId, fileId });
+    expect((await get(custA, internalId)).status).toBe(404);
+    expect((await get(custA, sharedId)).status).toBe(200);
+    // P2: replaying an upload after its file was removed answers 409 and does not bring the bytes back
+    const commandId = cmdId();
+    const first = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: reqId, kind: 'photo', commandId, name: '현장.pdf', data: pdf(6).toString('base64') });
+    const fid = (first.body as { result: { fileId: string } }).result.fileId;
+    expect((await custA.req('POST', 'attachments/remove', { tenant: custA.tenant, requestId: reqId, fileId: fid, commandId: cmdId() })).status).toBe(200);
+    const replay = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: reqId, kind: 'photo', commandId, name: '현장.pdf', data: pdf(6).toString('base64') });
+    expect(replay.status).toBe(409);
+    expect((replay.body as { error?: { code: string } }).error?.code).toBe('FILE_REMOVED');
+    expect((await t.db.query('select count(*)::int as n from app.attachment_blobs where file_id = $1', [fid])).rows[0]).toEqual({ n: 0 });
+    // an invalid upload key is refused before anything is stored
+    expect((await up(custA, { name: 'x.pdf', data: pdf(7).toString('base64'), commandId: 'bad:key' })).status).toBe(400);
+    expect(await blobs()).toBe(3);
+  });
+
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {
     const ds = ((await owner.snapshot()).body as { ds: DataSet }).ds;
     const cust = ds.customers[ids.custB];
@@ -521,6 +582,13 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect(stockPositions(b, 'material')).toEqual(stockPositions(a, 'material'));
     expect(b.ledger.length).toBe(a.ledger.length);
     expect(Object.values(b.orders).every((o) => o.tenantId === restoredId)).toBe(true);
+    // B-02 review: the backup has no file contents — restored file records say so instead of offering a failing download
+    const withFiles = Object.values(a.requests).filter((r) => r.attachments.some((f) => f.sha256));
+    expect(withFiles.length).toBeGreaterThan(0);
+    for (const r of withFiles) {
+      expect(b.requests[r.id].attachments.length).toBe(r.attachments.length);
+      expect(b.requests[r.id].attachments.every((f) => f.contentMissing === true && !f.sha256)).toBe(true);
+    }
     // re-export of the restored tenant matches the original counts
     const again = await exportTenant(t.db, restoredId);
     expect(again.checksum).toEqual(backup.checksum);

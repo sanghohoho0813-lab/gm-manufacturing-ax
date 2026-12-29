@@ -148,6 +148,7 @@ export function SettingsScreen() {
               <input ref={backupRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && restoreBackup(e.target.files[0])} />
               {mode === 'DEMO' && <Button size="sm" variant="danger" onClick={() => setConfirmReset(true)}>시연 데이터 초기화</Button>}
             </div>
+            {mode === 'DEMO' && <p className="mt-2 text-[0.76rem] text-muted" data-testid="backup-files-note">요청 첨부 파일의 내용은 백업 파일에 들어가지 않습니다(이 브라우저에만 저장). 시연 데이터 초기화 때 함께 지워집니다.</p>}
           </Card>
           <Card className="p-5">
             <div className="mb-1 font-bold">CSV 가져오기 (데이터 이관)</div>

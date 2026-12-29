@@ -1,5 +1,5 @@
 'use client';
-import { checkAttachment, hasContent, type AttachmentKind } from '@/domain/attachments';
+import { ATTACHMENT_MAX_BYTES, checkAttachment, hasContent, type AttachmentKind } from '@/domain/attachments';
 import { DomainError } from '@/domain/money';
 import type { FileRef } from '@/domain/types';
 
@@ -10,12 +10,14 @@ import type { FileRef } from '@/domain/types';
  */
 export type FileResult<T = unknown> = ({ ok: true } & T) | { ok: false; message: string };
 export interface FilesPort {
-  upload(requestId: string, file: File, kind: AttachmentKind): Promise<FileResult<{ fileId: string }>>;
+  upload(requestId: string, file: File, kind: AttachmentKind, opts?: { shared?: boolean }): Promise<FileResult<{ fileId: string }>>;
   open(requestId: string, ref: FileRef): Promise<FileResult<{ blob: Blob }>>;
   remove(requestId: string, ref: FileRef): Promise<FileResult>;
 }
 
 export async function readChecked(file: File): Promise<{ bytes: Uint8Array; name: string; mime: string; size: number; sha256: string }> {
+  // B-02 review P2: refuse by size before reading (a phone video read into memory can crash the tab)
+  if (file.size > ATTACHMENT_MAX_BYTES) throw new DomainError('FILE_TOO_LARGE', `${file.name}: 3MB를 넘어 올릴 수 없습니다. 파일을 나누거나 담당자에게 메일로 보내 주세요.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const f = checkAttachment(file.name, bytes);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -24,7 +26,7 @@ export async function readChecked(file: File): Promise<{ bytes: Uint8Array; name
 }
 
 export const fileMessage = (e: unknown) => (e instanceof DomainError ? e.message : '파일을 읽지 못했습니다. 다시 선택해 주세요.');
-export const noContent = (ref: FileRef) => (hasContent(ref) ? null : '이 파일은 이전 시연 기록이라 이름만 있고 내용은 없습니다.');
+export const noContent = (ref: FileRef) => (hasContent(ref) ? null : ref.contentMissing ? '백업에서 복원한 기록이라 파일 내용이 없습니다. 원본을 다시 붙여 주세요.' : '이 파일은 이전 시연 기록이라 이름만 있고 내용은 없습니다.');
 
 // ---------- DEMO: IndexedDB ----------
 const DB = 'gmx-files';
@@ -52,6 +54,8 @@ export const demoFiles = {
   put: (key: string, value: { bytes: Uint8Array; mime: string; sha256: string }) => idbDo('readwrite', (s) => s.put(value, key)),
   get: (key: string) => idbDo<{ bytes: Uint8Array; mime: string; sha256: string } | undefined>('readonly', (s) => s.get(key)),
   del: (key: string) => idbDo('readwrite', (s) => s.delete(key)),
+  /** B-02 review P2: "시연 데이터 초기화" also removes files uploaded in this browser for that company */
+  clearTenant: (tenantId: string) => idbDo('readwrite', (s) => s.delete(IDBKeyRange.bound(`${tenantId}:`, `${tenantId}:\uffff`))),
 };
 
 /** A random file id in the same shape the server makes (f_ + 32 hex). */

@@ -114,7 +114,7 @@ export function DemoTenantProvider({ slug, surface, children }: { slug: string; 
     [repo, actor],
   );
   const files = useMemo<FilesPort>(() => ({
-    async upload(requestId, file, kind) {
+    async upload(requestId, file, kind, opts) {
       let f;
       try {
         f = await readChecked(file);
@@ -128,7 +128,7 @@ export function DemoTenantProvider({ slug, surface, children }: { slug: string; 
       } catch {
         return { ok: false, message: '이 브라우저에 파일을 저장하지 못했습니다(저장 공간·사생활 보호 모드 확인).' };
       }
-      const r = await dispatch<{ fileId: string }>('request.attach', { requestId, fileId, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, kind });
+      const r = await dispatch<{ fileId: string }>('request.attach', { requestId, fileId, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, kind, ...(opts?.shared === undefined ? {} : { shared: opts.shared }) });
       if (!r.ok) {
         await demoFiles.del(key).catch(() => undefined);
         return { ok: false, message: r.error.message };
@@ -164,7 +164,10 @@ export function DemoTenantProvider({ slug, surface, children }: { slug: string; 
     base: `/${slug}`,
     dispatch,
     setMember,
-    reset: () => store.reset(),
+    reset: () => {
+      void demoFiles.clearTenant(raw.meta.tenantId).catch(() => undefined);
+      store.reset();
+    },
     can: (cap) => can(actor.role, cap),
     canRun: (type) => canRun(actor.role, type),
     storageWarning: store.lastError,

@@ -4,8 +4,8 @@ import { projectDataSet } from '@/domain/permissions';
 import { Harness, actorFor } from './helpers';
 
 const NOW = '2026-11-30T01:00:00.000Z';
-const SHA = 'a'.repeat(64);
-const file = (n: number, over: Record<string, unknown> = {}) => ({ fileId: `f_${String(n).padStart(32, '0')}`, name: `도면-${n}.pdf`, mime: 'application/pdf', size: 1000 + n, sha256: SHA, kind: 'drawing', ...over });
+// each test file has its own content hash (the same content twice on one request is refused)
+const file = (n: number, over: Record<string, unknown> = {}) => ({ fileId: `f_${String(n).padStart(32, '0')}`, name: `도면-${n}.pdf`, mime: 'application/pdf', size: 1000 + n, sha256: String(n).padStart(64, 'a'), kind: 'drawing', ...over });
 
 describe('B-02 request attachments (records; bytes are stored beside them)', () => {
   let h: Harness;
@@ -27,6 +27,25 @@ describe('B-02 request attachments (records; bytes are stored beside them)', () 
     // other customers never see the request or its files; staff without the request command still see them
     expect(projectDataSet(ds, actorFor(ds, 'sme_cu_c01'), NOW).requests[requestId]).toBeUndefined();
     expect(projectDataSet(ds, actorFor(ds, 'sme_u_prod'), NOW).requests[requestId].attachments).toHaveLength(2);
+  });
+
+  it('B-02 review: staff files are internal unless shared; the same content is not attached twice; a finished request keeps its files', async () => {
+    await h.ok('sme_cu_c03', 'request.attach', { requestId, ...file(1) });
+    await h.ok('sme_u_sales', 'request.attach', { requestId, ...file(2, { name: '내부_원가검토.pdf' }) });
+    await h.ok('sme_u_sales', 'request.attach', { requestId, ...file(3, { name: '회신_사양서.pdf', shared: true }) });
+    const ds = await h.ds();
+    expect(ds.requests[requestId].attachments.map((a) => [a.name, a.shared])).toEqual([['도면-1.pdf', true], ['내부_원가검토.pdf', false], ['회신_사양서.pdf', true]]);
+    // the customer's view (DEMO projection = LIVE server projection) has no internal file
+    expect(projectDataSet(ds, actorFor(ds, 'sme_cu_c03'), NOW).requests[requestId].attachments.map((a) => a.name)).toEqual(['도면-1.pdf', '회신_사양서.pdf']);
+    // a customer cannot mark its own file internal (its files are what it sent)
+    await h.ok('sme_cu_c03', 'request.attach', { requestId, ...file(4, { shared: false }) });
+    expect((await h.ds()).requests[requestId].attachments.at(-1)?.shared).toBe(true);
+    // same content under another id/name → refused
+    expect((await h.fail('sme_cu_c03', 'request.attach', { requestId, ...file(5, { sha256: file(1).sha256 }) })).code).toBe('DUPLICATE');
+    // a finished request keeps its files (staff cannot remove them either)
+    await h.ok('sme_u_sales', 'request.reject', { requestId, reason: '현재 설비로 가공할 수 없습니다.' });
+    expect((await h.fail('sme_u_sales', 'request.detach', { requestId, fileId: file(2).fileId })).code).toBe('INVALID_STATE');
+    expect((await h.ds()).requests[requestId].attachments).toHaveLength(4);
   });
 
   it('limits: 5 per request, valid id/type/size/hash, no duplicates, not on a closed request', async () => {

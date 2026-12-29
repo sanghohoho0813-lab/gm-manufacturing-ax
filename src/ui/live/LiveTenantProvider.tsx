@@ -69,14 +69,14 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   );
 
   const files = useMemo<FilesPort>(() => ({
-    async upload(requestId, file, kind) {
+    async upload(requestId, file, kind, opts) {
       let f;
       try {
         f = await readChecked(file); // same checks before sending; the server checks again
       } catch (e) {
         return { ok: false, message: fileMessage(e) };
       }
-      const r = await api<{ result?: { fileId: string } }>('POST', 'attachments', { tenant, requestId, name: f.name, kind, data: toBase64(f.bytes), commandId: newId('cmd') });
+      const r = await api<{ result?: { fileId: string } }>('POST', 'attachments', { tenant, requestId, name: f.name, kind, data: toBase64(f.bytes), commandId: newId('cmd'), ...(opts?.shared === undefined ? {} : { shared: opts.shared }) });
       await load();
       if (r.status === 200 && r.body.ok && r.body.result) return { ok: true, fileId: r.body.result.fileId };
       return { ok: false, message: r.body.error?.message ?? '파일을 올리지 못했습니다.' };

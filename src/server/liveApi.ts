@@ -67,6 +67,8 @@ const readLimiter = new RateLimiter(600, 60_000);
 const aiLimiter = new RateLimiter(60, 60_000);
 /** B-02: uploads are large — a separate, smaller budget per client and per member. */
 const uploadLimiter = new RateLimiter(30, 10 * 60_000);
+// B-02 review P2: the tight budget is per member (after sign-in); per address only a loose ceiling (offices share one)
+const uploadIpLimiter = new RateLimiter(300, 10 * 60_000);
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -153,6 +155,12 @@ async function audited<T>(db: SqlClient, actor: Actor, kind: AiCallKind, raw: un
   return result;
 }
 
+/** B-02: does the request record (as stored now) list this file? */
+async function requestHasFile(db: SqlClient, tenantId: string, requestId: string, fileId: string): Promise<boolean> {
+  const r = await db.query("select 1 from app.records where tenant_id = $1 and collection = 'requests' and id = $2 and data->'attachments' @> $3::jsonb", [tenantId, requestId, JSON.stringify([{ fileId }])]);
+  return r.rows.length > 0;
+}
+
 export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiResponse> {
   try {
     const route = `${req.method} ${req.path.join('/')}`;
@@ -224,7 +232,7 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
       case 'POST attachments': {
         // B-02: check the member's right to the request (command layer) and the file itself, then keep the bytes
         const b = (req.body ?? {}) as Record<string, unknown>;
-        uploadLimiter.check(`up:${req.clientKey}`);
+        uploadIpLimiter.check(`up:${req.clientKey}`);
         const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
         uploadLimiter.check(`up:${actor.tenantId}:${actor.userId}`);
         const data = typeof b.data === 'string' ? b.data : '';
@@ -234,21 +242,36 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         const f = checkAttachment(String(b.name ?? ''), bytes);
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         const commandId = String(b.commandId ?? '');
+        if (!/^[A-Za-z0-9_-]{8,80}$/.test(commandId)) throw new DomainError('INVALID_COMMAND_ID', '요청 식별자가 올바르지 않습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
         // the same upload retried (same key) → the same file id → replayed, never stored twice
         const fileId = `f_${createHash('sha256').update(`${actor.tenantId}|${actor.userId}|${commandId}`).digest('hex').slice(0, 32)}`;
         const requestId = String(b.requestId ?? '');
         const repo = new PgRepository(db);
-        const res = await executeCommand(repo, actor, { commandId, type: 'request.attach', payload: { requestId, fileId, name: f.name, mime: f.mime, size: f.size, sha256, kind: b.kind } }, { source: 'live' });
-        if (!res.ok) return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+        // B-02 review P1: bytes FIRST (idempotent on the file id), then the record. A record never points at
+        // missing bytes; bytes no record points at are removed right away (failed or refused command, replay of
+        // an upload whose file was already removed).
+        await db.query(
+          'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do nothing',
+          [actor.tenantId, fileId, 'request', requestId, f.mime, f.size, sha256, Buffer.from(bytes), actor.userId],
+        );
+        const dropIfUnreferenced = async () => {
+          if (!(await requestHasFile(db, actor.tenantId, requestId, fileId))) await db.query('delete from app.attachment_blobs where tenant_id = $1 and file_id = $2', [actor.tenantId, fileId]);
+        };
+        let res;
         try {
-          await db.query(
-            'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do nothing',
-            [actor.tenantId, fileId, 'request', requestId, f.mime, f.size, sha256, Buffer.from(bytes), actor.userId],
-          );
+          res = await executeCommand(repo, actor, { commandId, type: 'request.attach', payload: { requestId, fileId, name: f.name, mime: f.mime, size: f.size, sha256, kind: b.kind, ...(b.shared === undefined ? {} : { shared: b.shared }) } }, { source: 'live' });
         } catch (e) {
-          // no bytes → no record: take the reference back off the request
-          await executeCommand(repo, actor, { commandId: `${commandId}:undo`, type: 'request.detach', payload: { requestId, fileId } }, { source: 'live' });
+          await dropIfUnreferenced().catch(() => undefined);
           throw e;
+        }
+        if (!res.ok) {
+          await dropIfUnreferenced();
+          return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+        }
+        if (res.replayed && !(await requestHasFile(db, actor.tenantId, requestId, fileId))) {
+          // B-02 review P2: this upload was already made and the file removed since — do not bring the bytes back
+          await dropIfUnreferenced();
+          return { status: 409, body: { ok: false, error: { code: 'FILE_REMOVED', message: '이 파일은 이미 올린 뒤 지워졌습니다. 다시 붙이려면 파일을 새로 선택해 주세요.' } } };
         }
         return { status: 200, body: { ok: true, result: { fileId, name: f.name, size: f.size }, replayed: res.replayed } };
       }

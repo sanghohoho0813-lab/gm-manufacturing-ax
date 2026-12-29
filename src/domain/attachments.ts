@@ -32,18 +32,28 @@ export function sniffAttachment(b: Uint8Array): AttachmentMime | null {
   if (startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
   if (startsWith(b, [0xff, 0xd8, 0xff])) return 'image/jpeg';
   if (startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WEBP'), 8)) return 'image/webp';
-  if (startsWith(b, ascii('AC10')) && b.length > 6) return 'image/vnd.dwg';
+  // DWG: "AC10" + a known release code (AC1012 R13 … AC1032 R2018+), not any "AC10…" text
+  if (startsWith(b, ascii('AC10')) && b.length > 6 && /^AC10(1[2-9]|2[0-9]|3[0-2])$/.test(String.fromCharCode(...b.subarray(0, 6)))) return 'image/vnd.dwg';
   return null;
 }
 
-/** File name safe to store and to offer for download: no path, no control or reserved characters, ≤ 100 chars. */
+/**
+ * File name safe to store and to offer for download: no path, no control/format characters (incl. bidi overrides
+ * and zero-width), no reserved characters, ≤ 100 characters counted as whole characters (an emoji is never cut in
+ * half — a lone surrogate broke storage), Unicode NFC.
+ */
 export function cleanFileName(raw: string): string {
-  const base = String(raw ?? '').split(/[\\/]/).pop() ?? '';
-  const s = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/\s+/g, ' ').trim();
-  if (s.length <= 100) return s;
+  const base = (String(raw ?? '').split(/[\\/]/).pop() ?? '').normalize('NFC');
+  const s = [...base]
+    .filter((ch) => !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}<>:"|?*]/u.test(ch))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const chars = [...s];
+  if (chars.length <= 100) return s;
   const dot = s.lastIndexOf('.');
   const ext = dot > 0 && s.length - dot <= 6 ? s.slice(dot) : '';
-  return s.slice(0, 100 - ext.length) + ext;
+  return chars.slice(0, 100 - [...ext].length).join('') + ext;
 }
 
 /** Checks a file before it is stored. Returns its real type; throws a DomainError a person can act on. */

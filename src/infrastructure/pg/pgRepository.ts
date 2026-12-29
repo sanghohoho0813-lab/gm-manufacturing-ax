@@ -235,7 +235,10 @@ export async function restoreTenant(db: SqlClient, backup: BackupFile, newSlug: 
     const retag = (data: unknown) => ({ ...(data as Record<string, unknown>), tenantId: id });
     for (const m of backup.members) await tx.query('insert into app.members (tenant_id, member_id, user_id, role, customer_id, name, title, can_approve, status) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, m.member_id, m.user_id, m.role, m.customer_id, m.name, m.title, m.can_approve, m.status]);
     for (const r of backup.records) {
-      const d = retag(r.data) as unknown as { id: string; version: number; createdAt: string; updatedAt: string };
+      const d = retag(r.data) as unknown as { id: string; version: number; createdAt: string; updatedAt: string; attachments?: { sha256?: string; contentMissing?: boolean }[] };
+      // B-02 review P2: backups carry no file contents — a restored file reference says "name only" instead of
+      // offering a download that can only fail
+      if (r.collection === 'requests' && Array.isArray(d.attachments)) d.attachments = d.attachments.map(({ sha256: _drop, ...f }) => ({ ...f, contentMissing: true }));
       await tx.query('insert into app.records (tenant_id, collection, id, version, data, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7)', [id, r.collection, d.id, d.version, JSON.stringify(d), r.created_at ?? d.createdAt, r.updated_at ?? d.updatedAt]);
     }
     for (const l of backup.ledger) await tx.query('insert into app.ledger (tenant_id, id, item_type, item_id, lot_no, kind, on_hand_delta, reserved_delta, unit_price, ref_type, ref_id, occurred_at, created_by, command_id, reversal_of, note, source) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)', [id, l.id, l.item_type, l.item_id, l.lot_no, l.kind, l.on_hand_delta, l.reserved_delta, l.unit_price, l.ref_type, l.ref_id, l.occurred_at, l.created_by, l.command_id, l.reversal_of, l.note, l.source]);

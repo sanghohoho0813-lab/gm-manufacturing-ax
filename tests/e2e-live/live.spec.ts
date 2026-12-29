@@ -61,14 +61,22 @@ test('LIVE: customer submits a quote request in the portal; sales sees it; custo
   await as(cust, 'customer');
   await cust.goto('/live/portal/request/quote');
   await expect(cust.getByTestId('req-submit')).toBeVisible();
+  // B-02 review P0: a drawing near the 3MB limit goes through the real server route (it was refused above ~375KB)
+  const big = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(3 * 1024 * 1024 - 64, 7)]);
+  await cust.getByTestId('req-file-input').setInputFiles({ name: 'drawing-A.pdf', mimeType: 'application/pdf', buffer: big });
+  await expect(cust.getByTestId('req-file-list')).toContainText('drawing-A.pdf');
   await cust.getByTestId('req-submit').click();
   await expect(cust.getByTestId('request-done')).toBeVisible();
+  await expect(cust.getByTestId('request-done-files')).toContainText('첨부 파일 1개');
   // the row is in the database, sourced 'live'
   const c = new pg.Client({ connectionString: LIVE_DB });
   await c.connect();
   const r = await c.query("select data->>'source' as source, data->>'status' as status from app.records where collection = 'requests'");
-  await c.end();
+  const c2query = async (sql: string) => (await c.query(sql)).rows;
   expect(r.rows).toEqual([{ source: 'live', status: 'submitted' }]);
+  const blob = await c2query('select size, octet_length(content) as bytes from app.attachment_blobs');
+  await c.end();
+  expect(blob).toEqual([{ size: big.length, bytes: big.length }]);
   // a customer account can never open the internal AX (server refuses the snapshot)
   await cust.goto('/live/ax');
   await expect(cust.locator('main')).toContainText('접근 권한이 없습니다');

@@ -27,8 +27,8 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'request.submit': ['customer', 'owner', 'manager', 'sales'],
   'request.cancel': ['customer', 'owner', 'manager', 'sales'],
   // B-02 files on a request (bytes stored beside the record; LIVE only through the upload endpoint)
-  'request.attach': ['customer', 'owner', 'manager', 'sales'],
-  'request.detach': ['customer', 'owner', 'manager', 'sales'],
+  'request.attach': ['customer', 'owner', 'manager', 'sales', 'researcher'],
+  'request.detach': ['customer', 'owner', 'manager', 'sales', 'researcher'],
   'quote.accept': ['customer'],
   'quote.decline': ['customer'],
   'shipment.confirmReceipt': ['customer'],
@@ -281,7 +281,11 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   out.counters = {};
   out.members = Object.fromEntries(Object.entries(out.members).filter(([id]) => id === actor.userId));
   out.requests = keep(out.requests);
-  for (const r of Object.values(out.requests)) r.assigneeId = null;
+  for (const r of Object.values(out.requests)) {
+    r.assigneeId = null;
+    // B-02 review P1: internal staff files (cost reviews, formulation notes) never reach the customer
+    r.attachments = r.attachments.filter((f) => f.uploadedBy !== 'staff' || f.shared === true);
+  }
   out.quotes = Object.fromEntries(Object.entries(keep(out.quotes)).filter(([, q]) => ['sent', 'accepted', 'declined', 'expired', 'superseded'].includes(q.status)));
   for (const q of Object.values(out.quotes)) {
     q.internalNote = '';

@@ -49,7 +49,10 @@ export function RequestForm({ type }: { type: ReqType }) {
   const [dup, setDup] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   // B-02: files picked here are uploaded right after the request is created (they are not kept in the draft)
-  const [picked, setPicked] = useState<File[]>([]);
+  // each picked file keeps the kind chosen when it was added (B-02 review: all files took the last kind)
+  const [picked, setPicked] = useState<{ file: File; kind: AttachmentKind }[]>([]);
+  // the form stays locked until every file is uploaded (no second request while files are still going up)
+  const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [pickKind, setPickKind] = useState<AttachmentKind>('drawing');
   const [uploadNote, setUploadNote] = useState<{ ok: number; errors: string[] } | null>(null);
   useEffect(() => {
@@ -81,19 +84,24 @@ export function RequestForm({ type }: { type: ReqType }) {
     ...(type === 'development' ? { requirement: { application: v.application, targets: v.targets, targetPricePerKg: v.targetPrice ? Number(v.targetPrice) : null, annualVolumeKg: v.volume ? Number(v.volume) : null, excludedTags: v.excludeTin ? ['tin'] : [] } } : {}),
   });
   async function submit(confirmDuplicate = false) {
+    if (uploading) return;
     const r = await run<{ requestId: string; code: string }>('request.submit', payload(confirmDuplicate));
     if (r.ok) {
-      draft.clear();
       setDup(false);
       let okN = 0;
       const errors: string[] = [];
-      for (const f of picked) {
-        const u = await files.upload(r.result.requestId, f, pickKind);
+      const list = picked;
+      if (list.length) setUploading({ done: 0, total: list.length });
+      for (const [i, p] of list.entries()) {
+        const u = await files.upload(r.result.requestId, p.file, p.kind);
         if (u.ok) okN++;
         else errors.push(u.message);
+        setUploading({ done: i + 1, total: list.length });
       }
+      draft.clear();
       setPicked([]);
-      setUploadNote(picked.length ? { ok: okN, errors } : null);
+      setUploading(null);
+      setUploadNote(list.length ? { ok: okN, errors } : null);
       setDone({ id: r.result.requestId, code: r.result.code });
     } else if (r.error.code === 'DUPLICATE_SUSPECTED') setDup(true);
   }
@@ -217,7 +225,7 @@ export function RequestForm({ type }: { type: ReqType }) {
                     }
                     const room = ATTACHMENTS_PER_REQUEST - picked.length;
                     if (ok.length > room) errs.push(`요청 하나에 ${ATTACHMENTS_PER_REQUEST}개까지 붙일 수 있습니다.`);
-                    setPicked((p) => [...p, ...ok.slice(0, Math.max(0, room))]);
+                    setPicked((p) => [...p, ...ok.slice(0, Math.max(0, room)).map((file) => ({ file, kind: pickKind }))]);
                     setFileError(errs.length ? errs.join(' ') : null);
                   }}
                 />
@@ -227,10 +235,11 @@ export function RequestForm({ type }: { type: ReqType }) {
             {fileError && <p className="mt-1 text-[0.78rem] text-danger" role="alert" data-testid="req-file-error">{fileError}</p>}
             {picked.length > 0 && (
               <ul className="mt-2 space-y-1 text-[0.8rem] text-ink-2" data-testid="req-file-list">
-                {picked.map((f, i) => (
-                  <li key={`${f.name}-${i}`} className="flex items-center gap-2">
+                {picked.map(({ file: f, kind: k }, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-2" data-testid="req-file-item">
                     <span className="min-w-0 flex-1 break-all">{f.name} ({Math.max(1, Math.round(f.size / 1024))}KB)</span>
-                    <button type="button" className="press inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-canvas" aria-label={`${f.name} 빼기`} onClick={() => setPicked((p) => p.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></button>
+                    <span className="rounded-full bg-canvas px-2 py-0.5 text-[0.72rem] text-ink-2" data-testid="req-file-kind">{ATTACHMENT_KIND_LABEL[k]}</span>
+                    <button type="button" disabled={!!uploading} className="press inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-canvas disabled:opacity-40" aria-label={`${f.name} 빼기`} onClick={() => setPicked((p) => p.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></button>
                   </li>
                 ))}
               </ul>
@@ -239,8 +248,9 @@ export function RequestForm({ type }: { type: ReqType }) {
         </div>
         {error && error.code !== 'DUPLICATE_SUSPECTED' && <p className="text-[0.82rem] text-danger" role="alert">{error.message}</p>}
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Button variant="ghost" onClick={() => draft.clear()}>작성 내용 지우기</Button>
-          <Button size="lg" loading={pending} disabled={invalidLines || invalidDev || invalidInquiry || tooEarly} onClick={() => submit(false)} data-testid="req-submit">요청 보내기</Button>
+          <Button variant="ghost" disabled={!!uploading} onClick={() => draft.clear()}>작성 내용 지우기</Button>
+          {uploading && <span className="self-center text-[0.8rem] text-ink-2" role="status" data-testid="req-uploading">파일 올리는 중 {uploading.done}/{uploading.total}</span>}
+          <Button size="lg" loading={pending || !!uploading} disabled={!!uploading || invalidLines || invalidDev || invalidInquiry || tooEarly} onClick={() => submit(false)} data-testid="req-submit">요청 보내기</Button>
         </div>
         {(invalidDev || invalidInquiry) && <p className={cx('text-right text-[0.78rem] text-muted')}>{invalidDev ? '목표 물성을 하나 이상 입력해 주세요.' : '문의 내용을 입력해 주세요.'}</p>}
       </Card>

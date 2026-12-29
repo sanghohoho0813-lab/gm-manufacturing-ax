@@ -1,3 +1,4 @@
+import { bodyLimit, rfc8187, tooLargeMessage } from '@/server/bodyLimit';
 import { NextResponse, type NextRequest } from 'next/server';
 import { handleLive, type LiveDeps } from '@/server/liveApi';
 import { authConfigFromEnv } from '@/infrastructure/auth';
@@ -26,16 +27,17 @@ async function deps(): Promise<LiveDeps> {
   return { db: client, auth: authConfigFromEnv(env), setupCode: env.SETUP_CODE, missing };
 }
 
-const MAX_BODY: Record<string, number> = { restore: 25_000_000, default: 512_000 };
-
 async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   if (process.env.NEXT_PUBLIC_APP_MODE !== 'LIVE') return NextResponse.json({ ok: false, error: { code: 'NOT_FOUND', message: 'DEMO 모드에서는 운영 API가 비활성화됩니다.' } }, { status: 404 });
   const { path } = await ctx.params;
   let body: unknown = null;
   if (req.method === 'POST') {
-    const limit = MAX_BODY[path[0]] ?? MAX_BODY.default;
+    const limit = bodyLimit(path);
+    // refuse by the declared length before reading the body (the body is still measured below)
+    const declared = Number(req.headers.get('content-length') ?? '0');
+    if (declared > limit) return NextResponse.json({ ok: false, error: { code: 'TOO_LARGE', message: tooLargeMessage(path) } }, { status: 413 });
     const text = await req.text();
-    if (text.length > limit) return NextResponse.json({ ok: false, error: { code: 'TOO_LARGE', message: '요청이 너무 큽니다.' } }, { status: 413 });
+    if (text.length > limit) return NextResponse.json({ ok: false, error: { code: 'TOO_LARGE', message: tooLargeMessage(path) } }, { status: 413 });
     try {
       body = text ? JSON.parse(text) : {};
     } catch {
@@ -55,7 +57,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
       status: 200,
       headers: {
         'Content-Type': res.file.mime,
-        'Content-Disposition': `attachment; filename="file"; filename*=UTF-8''${encodeURIComponent(res.file.name)}`,
+        'Content-Disposition': `attachment; filename="file"; filename*=UTF-8''${rfc8187(res.file.name)}`,
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "sandbox; default-src 'none'",
         'Cache-Control': 'no-store',

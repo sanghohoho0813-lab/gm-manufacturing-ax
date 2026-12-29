@@ -73,7 +73,7 @@ export function LiveAdmin() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Card className="p-5">
           <div className="mb-2 font-bold">서버 백업</div>
-          <p className="text-[0.82rem] text-ink-2">회사 데이터 전체(기록·원장·실증 이벤트·감사로그)를 내려받습니다. 복원은 관리자 설정 코드로 <b>새 회사 공간</b>에만 가능하며(덮어쓰기 없음), 건수·재고 합계 검증을 통과해야 완료됩니다(docs/GO_LIVE.md).</p>
+          <p className="text-[0.82rem] text-ink-2">회사 데이터 전체(기록·원장·실증 이벤트·감사로그)를 내려받습니다. 복원은 관리자 설정 코드로 <b>새 회사 공간</b>에만 가능하며(덮어쓰기 없음), 건수·재고 합계 검증을 통과해야 완료됩니다(docs/GO_LIVE.md). 요청에 붙인 <b>파일 내용은 백업에 포함되지 않습니다</b>(이름·기록만 — 복원하면 ‘내용 없음’으로 표시).</p>
           <Button className="mt-3" size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} disabled={!owner} onClick={backup} data-testid="live-backup">백업 내려받기</Button>
           {!owner && <p className="mt-2 text-[0.78rem] text-muted">백업은 대표(소유자)만 가능합니다.</p>}
         </Card>
