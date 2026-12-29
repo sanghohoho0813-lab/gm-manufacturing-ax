@@ -19,14 +19,17 @@ export type AiCallLog = { status: 'ready' | 'loading' | 'error' | 'forbidden'; c
 
 /** Newest first, with the burst warnings (same rule in DEMO and LIVE). */
 export function useAiCallLog(enabled: boolean): AiCallLog {
-  const { mode, ds } = useTenant();
+  const { mode, ds, now } = useTenant();
   const tenantId = ds.meta.tenantId;
   const demo = useSyncExternalStore(subscribe, () => (mode === 'DEMO' ? readDemoAiCalls(tenantId) : EMPTY_AI_CALLS), () => EMPTY_AI_CALLS);
   const [live, setLive] = useState<AiCallLog | null>(null);
+  // (RT-K) AI calls do not change the company's change number, so an open screen also re-reads on the regular check
+  // (every 30 s, on focus) — a burst shows up without waiting for some unrelated save. The list stays on screen while
+  // it re-reads; only another company starts from "loading".
+  useEffect(() => setLive(null), [ds.meta.slug]);
   useEffect(() => {
     if (mode !== 'LIVE' || !enabled) return;
     let alive = true;
-    setLive(null);
     api<{ calls: AiCallRecord[]; bursts: AiBurst[] }>('GET', 'audit/ai', undefined, { tenant: ds.meta.slug })
       .then((r) => {
         if (!alive) return;
@@ -37,7 +40,7 @@ export function useAiCallLog(enabled: boolean): AiCallLog {
     return () => {
       alive = false;
     };
-  }, [mode, enabled, ds.meta.slug, ds.meta.revision]);
+  }, [mode, enabled, ds.meta.slug, ds.meta.revision, now]);
   if (mode === 'LIVE') return live ?? { status: 'loading', calls: [], bursts: [], rule: AI_BURST_RULE };
   const since = Date.now() - 7 * 86_400_000;
   const calls = [...demo].filter((c) => Date.parse(c.at) >= since).reverse();

@@ -156,6 +156,33 @@ async function audited<T>(db: SqlClient, actor: Actor, kind: AiCallKind, raw: un
 }
 
 /** B-02: does any request of the company (as stored now) list this file? */
+/**
+ * (RT-K) File bytes that no request lists — left by an upload that died between storing and recording, or by a
+ * removal whose delete failed — are never served (a download needs the record) but would stay forever. They go after
+ * an hour, checked at most once an hour per company, in one pass over the company's requests (best effort). A retried
+ * upload refreshes its bytes' age first (see the upsert), so bytes about to be recorded are never taken.
+ */
+const lastSweep = new Map<string, number>();
+export const ORPHAN_BLOB_AGE = '1 hour';
+export async function sweepOrphanBlobs(db: SqlClient, tenantId: string, force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && now - (lastSweep.get(tenantId) ?? 0) < 3_600_000) return 0;
+  lastSweep.set(tenantId, now);
+  if (lastSweep.size > 5000) for (const [k, t] of lastSweep) if (now - t > 3_600_000) lastSweep.delete(k);
+  const r = await db.query<{ file_id: string }>(
+    `with refs as (
+       select distinct a->>'fileId' as file_id
+         from app.records r, jsonb_array_elements(case when jsonb_typeof(r.data->'attachments') = 'array' then r.data->'attachments' else '[]'::jsonb end) a
+        where r.tenant_id = $1 and r.collection = 'requests')
+     delete from app.attachment_blobs b
+      where b.tenant_id = $1 and b.created_at < now() - interval '${ORPHAN_BLOB_AGE}'
+        and not exists (select 1 from refs where refs.file_id = b.file_id)
+     returning b.file_id`,
+    [tenantId],
+  );
+  return r.rows.length;
+}
+
 async function fileReferenced(db: SqlClient, tenantId: string, fileId: string): Promise<boolean> {
   const r = await db.query("select 1 from app.records where tenant_id = $1 and collection = 'requests' and data->'attachments' @> $2::jsonb limit 1", [tenantId, JSON.stringify([{ fileId }])]);
   return r.rows.length > 0;
@@ -267,11 +294,13 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         // B-02 review P1: bytes FIRST (idempotent on the file id), then the record. A record never points at
         // missing bytes; bytes no record points at are removed right away (failed or refused command, replay of
         // an upload whose file was already removed).
-        const ins = await db.query<{ file_id: string }>(
-          'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do nothing returning file_id',
+        const ins = await db.query<{ file_id: string; inserted: boolean }>(
+          'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do update set created_at = now() returning file_id, (xmax = 0) as inserted',
           [actor.tenantId, fileId, 'request', requestId, f.mime, f.size, sha256, Buffer.from(bytes), actor.userId],
         );
-        const insertedHere = ins.rows.length > 0;
+        // a retry of the same upload refreshes the stored bytes' age (the orphan sweep never takes bytes about to be
+        // recorded) but did not store them — only a fresh insert counts as "stored here"
+        const insertedHere = ins.rows[0]?.inserted === true;
         // (re-review P1) only bytes THIS call stored are ever removed here, and only when no request lists the file —
         // an old upload key sent again (other request, conflict) can never delete a file that is on record
         const dropIfUnreferenced = async () => {
@@ -295,6 +324,7 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
           await dropIfUnreferenced();
           return { status: 409, body: { ok: false, error: { code: 'FILE_REMOVED', message: '이 파일은 이미 올린 뒤 지워졌습니다. 다시 붙이려면 파일을 새로 선택해 주세요.' } } };
         }
+        await sweepOrphanBlobs(db, actor.tenantId).catch(() => 0);
         return { status: 200, body: { ok: true, result: { fileId, name: f.name, size: f.size }, replayed: res.replayed } };
       }
       case 'GET attachments/file': {
@@ -321,6 +351,7 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         if (!res.ok) return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
         // removed from the request → the bytes go too (no copy kept)
         await db.query('delete from app.attachment_blobs where tenant_id = $1 and file_id = $2 and owner_id = $3', [actor.tenantId, fileId, requestId]);
+        await sweepOrphanBlobs(db, actor.tenantId).catch(() => 0);
         return { status: 200, body: { ok: true } };
       }
       case 'POST ai': {

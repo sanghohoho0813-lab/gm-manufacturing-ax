@@ -30,9 +30,10 @@ test('B-03 split delivery: consent is required and recorded, the order stays ope
   await page.goto('/sme/ax');
   const id = await makeShortOrder(page);
   await page.goto(`/sme/ax/orders/${id}`);
-  // the whole order cannot leave: stock is short → a full ‘출하 준비’ is refused with the real reason
+  // the whole order cannot leave: stock is short → a full ‘출하 준비’ is refused with the real reason — physically short,
+  // or short after what earlier-due orders keep (which one depends on the demo date)
   await page.getByTestId('ship-create').click();
-  await expect(page.getByText(/완제품 재고가 .*개 부족합니다/)).toBeVisible();
+  await expect(page.getByText(/완제품 재고가 .*개 부족합니다|지금 출하할 수 있는 수량은 .*개입니다/).first()).toBeVisible();
   // ship what is there: the refusal itself offers it; the dialog will not prepare it without the customer's consent on record
   await page.getByTestId('split-open-error').click();
   await expect(page.getByText('고객 동의 없이 분할 출하하지 않습니다')).toBeVisible();

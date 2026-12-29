@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { ApiUser, SETUP_CODE, cmdId, createTestDb, depsFor, pgAvailable, tokenFor, type TestDb } from './helpers';
-import { handleLive, type LiveDeps } from '@/server/liveApi';
+import { handleLive, sweepOrphanBlobs, type LiveDeps } from '@/server/liveApi';
 import { PgRepository, exportTenant, listAiCalls, recordAiCall, restoreTenant, type BackupFile } from '@/infrastructure/pg/pgRepository';
 import { migrate } from '@/infrastructure/pg/sql';
 import { stockPositions } from '@/domain/engines/inventory';
@@ -547,6 +547,28 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect(reuse.status).not.toBe(200);
     expect((await t.db.query('select count(*)::int as n from app.attachment_blobs where file_id = $1', [keptId])).rows[0]).toEqual({ n: 1 });
     expect((await get(sales, keptId)).status).toBe(200);
+    // (RT-K) bytes no request lists (an upload that died between storing and recording) go after an hour;
+    // bytes on record, and fresh bytes (an upload still in progress), stay
+    const tenantId = (await t.db.query<{ id: string }>('select id from app.tenants where slug = $1', [custA.tenant])).rows[0].id;
+    const blob = (fileId: string, age: string) =>
+      t.db.query(`insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_at, created_by) values ($1, $2, 'request', $3, 'application/pdf', 4, repeat('0', 64), decode('00000000', 'hex'), now() - interval '${age}', 'test')`, [tenantId, fileId, reqId]);
+    const oldOrphan = `f_${'a'.repeat(32)}`;
+    const freshOrphan = `f_${'b'.repeat(32)}`;
+    await blob(oldOrphan, '2 hours');
+    await blob(freshOrphan, '1 minute');
+    await t.db.query("update app.attachment_blobs set created_at = now() - interval '3 hours' where file_id = $1", [keptId]);
+    expect(await sweepOrphanBlobs(t.db, tenantId, true)).toBe(1);
+    const left = (await t.db.query<{ file_id: string }>('select file_id from app.attachment_blobs where tenant_id = $1', [tenantId])).rows.map((r) => r.file_id);
+    expect(left).not.toContain(oldOrphan);
+    expect(left).toContain(freshOrphan);
+    expect(left).toContain(keptId);
+    expect((await get(sales, keptId)).status).toBe(200);
+    // a retried upload refreshes its bytes' age, so the sweep never takes bytes that are about to be recorded
+    await t.db.query("update app.attachment_blobs set created_at = now() - interval '3 hours' where file_id = $1", [keptId]);
+    const again = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: reqId, kind: 'drawing', commandId: keptKey, name: '보관.pdf', data: pdf(8).toString('base64') });
+    expect(again.status).toBe(200);
+    const age = (await t.db.query<{ fresh: boolean }>("select created_at > now() - interval '1 minute' as fresh from app.attachment_blobs where file_id = $1", [keptId])).rows[0];
+    expect(age.fresh).toBe(true);
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {
