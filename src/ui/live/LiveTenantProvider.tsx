@@ -54,7 +54,9 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
             seen.current = cheap.current ? r.body.ds.meta.revision : null;
             company.current = r.body.ds.meta.tenantId;
             setError(null);
-          } else if (r.status === 401 || r.status === 403) {
+          } else if (r.status === 401 || (r.status === 403 && (r.body.error?.code === 'NO_MEMBERSHIP' || (r.body.error?.code === 'FORBIDDEN' && !!tenant)))) {
+            // (re-review) only the server's own "no access to this company" drops the data — not a proxy's 403 page
+            // or "choose a company" (no company chosen in this tab yet)
             // (6회차 독립 검토) signed out, suspended or removed from this company: the company data leaves the
             // screen AND memory — it is not kept under a "couldn't load the latest" banner
             setSnap(null);
@@ -75,7 +77,10 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   }, [surface, tenant]);
 
   /** B-19: ask the server whether anything changed (a few bytes) and fetch the snapshot only then. */
-  const check = useCallback(async (): Promise<void> => {
+  const check = useCallback(async (announced = false): Promise<void> => {
+    // (re-review) a change announced by another tab/preview may have been saved after the running load started:
+    // customers (no cheap check) ask the running load to go round once more instead of waiting up to 30 s
+    if (announced && !cheap.current && seen.current === null && inflight.current) return load();
     if (inflight.current) {
       await inflight.current; // a load is already bringing the latest data
       // (6회차 독립 검토) customers have no cheap check: that load WAS the refresh — no second full download.
@@ -104,7 +109,7 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
     const ch = new BroadcastChannel('gmx-live-changes');
     channel.current = ch;
     ch.onmessage = (e: MessageEvent<{ company?: string }>) => {
-      if (company.current && e.data?.company === company.current) void check();
+      if (company.current && e.data?.company === company.current) void check(true);
     };
     return () => {
       ch.close();
@@ -204,7 +209,7 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   }, [snap, surface, now, dispatch, files, refresh]);
 
   // a 401 means the sign-in ended (logged out elsewhere, expired): the last snapshot is NOT kept on screen (red team)
-  if (error && (!snap || error.status === 401 || error.status === 403)) return <LiveError error={error} onRetry={load} />;
+  if (error && (!snap || error.status === 401 || (error.status === 403 && (error.code === 'NO_MEMBERSHIP' || error.code === 'FORBIDDEN')))) return <LiveError error={error} onRetry={load} />;
   if (!value) {
     return (
       <div className="mx-auto max-w-5xl p-8">

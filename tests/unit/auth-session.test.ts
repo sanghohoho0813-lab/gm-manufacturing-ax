@@ -138,6 +138,20 @@ describe('B-04: sign-in through the server, refresh token only in an HttpOnly co
     expect(spray.calls.length).toBe(30);
   });
 
+  it('(재검토) many RIGHT passwords at once from one plant address are never told "10분 막음"; a slow rush gets "잠시 후"', async () => {
+    const slowOk = (async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response(JSON.stringify(tokens('rt-rush').json), { status: 200 });
+    }) as unknown as typeof fetch;
+    const res = await Promise.all(Array.from({ length: 35 }, (_, i) => handleAuth(ENV, req('login', { clientKey: 'rush', body: { email: `p${i}@b.co`, password: 'ok' } }), slowOk)));
+    const busy = res.filter((r) => r.status === 429);
+    expect(res.filter((r) => r.status === 200).length).toBe(30);
+    expect(busy.length).toBe(5);
+    expect(busy.every((r) => JSON.stringify(r.body).includes('잠시 후') && !JSON.stringify(r.body).includes('10분'))).toBe(true);
+    // all settled: nothing was a failure, so the address is free again at once
+    expect((await handleAuth(ENV, req('login', { clientKey: 'rush', body: { email: 'late@b.co', password: 'ok' } }), slowOk)).status).toBe(200);
+  });
+
   it('(6회차 독립 검토 P1) a right password, an auth-server 429 or an outage gives the reserved count back', async () => {
     const ok = fakeAuth(() => tokens('rt-ok'));
     for (let i = 0; i < 40; i++) expect((await handleAuth(ENV, req('login', { clientKey: 'refund-1', body: { email: `r${i}@b.co`, password: 'ok' } }), ok.f)).status).toBe(200);

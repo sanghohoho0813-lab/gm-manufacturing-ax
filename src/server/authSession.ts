@@ -117,6 +117,10 @@ function signedIn(j: TokenJson, https: boolean, fallbackEmail: string): AuthResp
   };
 }
 
+/** sign-ins waiting for the auth server, per account|address and per address (their reservations are not failures yet) */
+const inflight = new Map<string, number>();
+const BUSY = '로그인 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.';
+
 export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImpl: Fetch = fetch): Promise<AuthResponse> {
   if (req.method !== 'POST') return err(405, 'METHOD', 'POST만 허용됩니다.');
   if (!['login', 'refresh', 'logout'].includes(req.action)) return err(404, 'NOT_FOUND', '없는 주소입니다.');
@@ -152,8 +156,10 @@ export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImp
       if (!email || email.length > 254 || !email.includes('@') || !password || password.length > 200) return err(400, 'INVALID_INPUT', '이메일과 비밀번호를 확인해 주세요.');
       loginByClient.check(req.clientKey);
       const failKey = `${email}|${req.clientKey}`;
-      if (failedLogins.blocked(failKey)) return err(429, 'RATE_LIMITED', '로그인 실패가 많아 10분 동안 이 계정 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
-      if (failedByClient.blocked(req.clientKey)) return err(429, 'RATE_LIMITED', '이 네트워크에서 로그인 실패가 많아 10분 동안 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
+      // (re-review) attempts still waiting for the auth server are reserved as possible failures; when only those fill
+      // the limit, say "wait a moment" — the 10-minute message is for real failures
+      if (failedLogins.blocked(failKey)) return err(429, 'RATE_LIMITED', (inflight.get(failKey) ?? 0) > 0 ? BUSY : '로그인 실패가 많아 10분 동안 이 계정 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
+      if (failedByClient.blocked(req.clientKey)) return err(429, 'RATE_LIMITED', (inflight.get(req.clientKey) ?? 0) > 0 ? BUSY : '이 네트워크에서 로그인 실패가 많아 10분 동안 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
       // (6회차 독립 검토 P1) the failure is counted BEFORE asking the auth server and given back if it was not a wrong
       // password: parallel attempts used to all pass the check above first and only be counted afterwards (60 parallel
       // guesses all reached the auth server). Both counters are taken without throwing, so one limit can never skip
@@ -164,12 +170,22 @@ export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImp
         failedLogins.refund(failKey);
         failedByClient.refund(req.clientKey);
       };
+      const bump = (k: string, d: number) => {
+        const n = (inflight.get(k) ?? 0) + d;
+        if (n > 0) inflight.set(k, n);
+        else inflight.delete(k);
+      };
+      bump(failKey, 1);
+      bump(req.clientKey, 1);
       let r: Awaited<ReturnType<typeof tokenGrant>>;
       try {
         r = await tokenGrant(env, 'password', { email, password }, fetchImpl);
       } catch (e) {
         refund();
         throw e;
+      } finally {
+        bump(failKey, -1);
+        bump(req.clientKey, -1);
       }
       if (r.status === 200 && r.json.access_token && r.json.refresh_token) {
         refund();

@@ -181,7 +181,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
             <ul className="divide-y divide-line px-5 pb-4 pt-2">
               {records.length === 0 && <li className="py-2 text-[0.84rem] text-muted">아직 기록이 없습니다.</li>}
               {records.map((r) => (
-                <li key={r.id} className={cx('flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between', r.correctedById && 'opacity-50 line-through')}>
+                <li key={r.id} className={cx('flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between', r.correctedById && 'text-muted line-through')}>
                   <div className="text-[0.86rem]">
                     <b>{r.stepName}</b> {r.isRework && <Badge tone="warning">재작업</Badge>} {r.isCorrection && <Badge tone="info">정정 기록</Badge>}
                     <div className="text-[0.76rem] text-muted">{formatDateTime(r.finishedAt)} · {names.member(r.operatorId)} {Object.entries(r.conditions).map(([k, x]) => ` · ${COND_LABEL[k]?.split('(')[0] ?? k} ${x}`).join('')}</div>

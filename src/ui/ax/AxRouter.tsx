@@ -79,7 +79,7 @@ function resolve(segments: string[]): Resolved {
 }
 
 export function AxRouter({ segments }: { segments: string[] }) {
-  const { profile, base } = useTenant();
+  const { profile, base, mode, can } = useTenant();
   const r = resolve(segments);
   if (!r.module || !r.node) {
     return <EmptyState title="요청한 화면을 찾을 수 없습니다" desc="주소를 확인하거나 메뉴에서 다시 선택해 주세요." action={<Link className="text-primary underline" href={`${base}/ax`}>대시보드로 이동</Link>} />;
@@ -94,7 +94,7 @@ export function AxRouter({ segments }: { segments: string[] }) {
     );
   }
   return (
-    <ScreenBoundary resetKey={segments.join('/')}>
+    <ScreenBoundary resetKey={segments.join('/')} recipeHidden={mode === 'LIVE' && !can('formulaLines.read')}>
       <div className="animate-fade-up">{r.node}</div>
     </ScreenBoundary>
   );

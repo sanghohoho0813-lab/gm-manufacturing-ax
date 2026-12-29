@@ -72,7 +72,8 @@ describe.each([['지엠코리아(A)', seedTypeA(NOW)], ['누리실링(B)', seedT
       const got = recipeBased(p).map(([n, f]) => [n, failure(f)] as const);
       if (can(role, 'formulaLines.read')) expect(got.filter(([, e]) => e)).toEqual([]);
       else {
-        // coach candidates that need the recipe are part of the same refusal; anything else would be a different bug
+        // coach candidates swallow per-rule errors (coach.ts safe()): for these roles the reorder/late-risk items are
+        // simply missing in LIVE — recorded in B-23, not hidden behind a number
         expect(got.filter(([, e]) => e !== null && e !== 'FORMULATION_EMPTY')).toEqual([]);
         expect(got.filter(([n]) => !String(n).startsWith('오늘의')).every(([, e]) => e === 'FORMULATION_EMPTY')).toBe(true);
       }

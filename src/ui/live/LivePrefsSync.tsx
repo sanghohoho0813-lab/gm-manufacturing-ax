@@ -26,14 +26,14 @@ export function LivePrefsSync({ slug, who }: { slug: string; who: string }) {
   const [stored, setStored] = useState<string | null>(null);
   // settings another tab applied for ANOTHER person or company: adopted on screen (the browser shares them), never
   // saved as this person's choice
-  const foreign = useRef<SyncedPrefs | null>(null);
+  const foreign = useRef<{ prefs: SyncedPrefs; at: number } | null>(null);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== APPLIED || !e.newValue) return;
       try {
         const m = JSON.parse(e.newValue) as { who?: string; prefs?: unknown };
-        if (m.who !== who) foreign.current = cleanSyncedPrefs(m.prefs);
+        if (m.who !== who) foreign.current = { prefs: cleanSyncedPrefs(m.prefs), at: Date.now() };
       } catch {
         /* ignore */
       }
@@ -67,9 +67,10 @@ export function LivePrefsSync({ slug, who }: { slug: string; who: string }) {
   useEffect(() => {
     if (stored === null || current === stored) return;
     const cur = JSON.parse(current) as SyncedPrefs;
+    // (re-review) a marker is used once and only right after it arrived — an old one never swallows a later real change
     const f = foreign.current;
-    if (f && (Object.keys(f) as (keyof SyncedPrefs)[]).every((k) => cur[k] === f[k])) {
-      foreign.current = null;
+    foreign.current = null;
+    if (f && Date.now() - f.at < 2000 && (Object.keys(f.prefs) as (keyof SyncedPrefs)[]).every((k) => cur[k] === f.prefs[k])) {
       setStored(current); // another tab applied someone else's settings: shown here, not saved as this person's
       return;
     }

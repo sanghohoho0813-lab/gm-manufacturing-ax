@@ -78,6 +78,12 @@ describe('(B-08) text contrast in all 7 themes', () => {
         // planning load cells (Planning.tsx): the number is printed on the fill
         ['부하 70~95% 칸', v.ink, tint(v.warning, v.surface, 0.6), 4.5],
         ['부하 0~70% 칸', v.ink, tint(v.primary, v.surface, 0.4), 4.5],
+        // (재검토) the AX green is used for small labels and under white step numbers (Dashboard, Coach)
+        ['AX 초록 글자/카드', v['g-ax'], v.surface, 4.5],
+        ['AX 초록 글자/바탕', v['g-ax'], v.canvas, 4.5],
+        ['AX 초록 글자/바탕 60%', v['g-ax'], tint(v.canvas, v.surface, 0.6), 4.5],
+        ['흰 글자/AX 초록', WHITE, v['g-ax'], 4.5],
+        ['본문/AX 초록 10%', v.ink, tint(v['g-ax'], v.surface, 0.1), 4.5],
       );
       const failing = pairs.filter(([, a, b, min]) => contrast(a, b) < min).map(([n, a, b, min]) => `${n} ${contrast(a, b).toFixed(2)} < ${min}`);
       expect(failing).toEqual([]);
@@ -89,8 +95,10 @@ describe('(B-08) text contrast in all 7 themes', () => {
     // white text on accent/secondary/highlight (not contrast-checked fills) or on a status colour at < 100%
     const whiteOnFill = /(\bbg-(accent|secondary|highlight)\b[^'"`]*\btext-white\b)|(\btext-white\b[^'"`]*\bbg-(accent|secondary|highlight)\b)|(\bbg-(success|warning|danger|info|primary|ai)\/\d+[^'"`]*\btext-white\b)|(\btext-white\b[^'"`]*\bbg-(success|warning|danger|info|primary|ai)\/\d+)/;
     expect(files.filter((f) => whiteOnFill.test(readFileSync(f, 'utf8')))).toEqual([]);
-    // opacity dims text below the checked ratios (B-21 ① "다시 계산 중" used opacity-60: 2.5:1) — label it instead
-    expect(files.filter((f) => /recalculating && 'opacity-/.test(readFileSync(f, 'utf8')))).toEqual([]);
+    // opacity dims text below the checked ratios (B-21 ① "다시 계산 중" used opacity-60: 2.5:1; corrected work records
+    // opacity-50: 2.1:1) — label it instead. Only disabled controls may fade (WCAG exempts them).
+    const dim = /(?<![\w:-])opacity-(10|20|30|40|50|60|70)\b/;
+    expect(files.filter((f) => dim.test(readFileSync(f, 'utf8')))).toEqual([]);
   });
 
   it('fill-only colours (accent, secondary, highlight) are never used for text', () => {
