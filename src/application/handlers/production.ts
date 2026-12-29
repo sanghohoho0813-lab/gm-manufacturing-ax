@@ -6,27 +6,20 @@ import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domai
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
 import { CONDITION_META } from '@/domain/conditions';
-import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, ownStock, remainderTitle, shipProgress } from '@/domain/shipping';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, ownStock, pickLots, remainderTitle, shipProgress } from '@/domain/shipping';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
 import { cancelLossEvent, closeOpenWork } from './woCleanup';
 
 /** Quantity of a product still to be produced for an order: ordered − (planned in open WOs) − (good output of completed WOs). */
+/**
+ * What an order still needs made of a product: not shipped / picked / closed − its own finished stock still on
+ * hand − work orders already open for it. Same rule before and after a split (red team: a re-planned work order
+ * repeated quantity already picked from stock, and lost output still counted as covering the order).
+ */
 function remainingForOrder(tx: Tx, orderId: string, productId: string): number {
-  const o = tx.get('orders', orderId, '주문');
-  const ordered = o.lines.filter((l) => l.productId === productId).reduce((s, l) => s + l.qty, 0);
-  let covered = 0;
-  for (const w of tx.all('workOrders')) {
-    if (w.status === 'cancelled' || w.productId !== productId) continue;
-    const alloc = w.allocations.filter((a) => a.orderId === orderId).reduce((s, a) => s + a.qty, 0);
-    if (!alloc) continue;
-    if (w.status === 'completed') {
-      const totalAlloc = w.allocations.reduce((s, a) => s + a.qty, 0) || 1;
-      covered += Math.min(alloc, Math.floor((w.goodQty * alloc) / totalAlloc));
-    } else covered += alloc;
-  }
-  return ordered - covered;
+  return remainderToMake(tx, tx.get('orders', orderId, '주문'), productId);
 }
 
 /** After a split delivery: how much of a product the order still needs made. */
@@ -96,7 +89,7 @@ export const productionHandlers: Record<string, Handler> = {
       // after a split delivery only the part not yet shipped can still need production
       // (what it still needs − its own finished stock still on hand − work orders already open for it;
       // a completed work order whose output was lost or taken no longer counts as covering it)
-      const remaining = o.status === 'partially_shipped' ? remainderToMake(tx, o, productId) : remainingForOrder(tx, orderId, productId);
+      const remaining = remainderToMake(tx, o, productId);
       if (remaining <= 0) throw new DomainError('ALREADY_PLANNED', `${o.code}은(는) 이미 작업지시가 모두 생성되었습니다.`);
       return { orderId, qty: remaining };
     });
@@ -428,18 +421,9 @@ export const productionHandlers: Record<string, Handler> = {
         const free = freeStock(ds, productId, o.id);
         if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(다른 출하 대기 주문 몫 제외).`, { productId, available: Math.max(0, free) });
       }
-      const own = tx.all('workOrders').filter((w) => w.status === 'completed' && w.allocations.some((a) => a.orderId === o.id) && w.productId === productId).map((w) => w.lotNo);
-      const preferred = [...lots.filter((x) => own.includes(x.lotNo)), ...lots.filter((x) => !own.includes(x.lotNo))];
-      let remaining = qty;
-      const out: { productId: string; qty: number; lotNo: string }[] = [];
-      for (const lot of preferred) {
-        if (remaining <= 0) break;
-        const take = Math.min(lot.qty, remaining);
-        out.push({ productId, qty: take, lotNo: lot.lotNo });
-        used.set(`${productId}|${lot.lotNo}`, (used.get(`${productId}|${lot.lotNo}`) ?? 0) + take);
-        lot.qty -= take;
-        remaining -= take;
-      }
+      const out = pickLots(ds, o.id, productId, qty, lots).map((l) => ({ productId, qty: l.qty, lotNo: l.lotNo }));
+      for (const l of out) used.set(`${productId}|${l.lotNo}`, (used.get(`${productId}|${l.lotNo}`) ?? 0) + l.qty);
+      const remaining = qty - out.reduce((s, l) => s + l.qty, 0);
       if (remaining > 0) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name} 완제품 재고가 ${remaining.toLocaleString('ko-KR')}개 부족합니다.`, { productId, short: remaining });
       return out;
     }).flat();

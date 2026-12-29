@@ -77,49 +77,117 @@ export type ConsentMethod = (typeof CONSENT_METHODS)[number];
 export const CONSENT_METHOD_LABEL: Record<ConsentMethod, string> = { phone: '전화', email: '이메일', visit: '방문', messenger: '메신저' };
 
 
+/** Orders whose own finished production is held for them until it ships. */
+const CLAIMING: Order['status'][] = ['confirmed', 'in_production', 'ready_to_ship', 'partially_shipped'];
+
 /**
- * Finished goods that this order's OWN completed work orders made and the order has not shipped
- * (or picked) yet, still on hand. After a split delivery this is the stock the remainder counts on.
+ * (red team round 6) Per LOT of a product: how much each waiting order's OWN completed production still holds
+ * there — its share of the work order's good output, minus what it already shipped or picked from that LOT,
+ * never more than it still needs. Claims on one LOT never add up to more than the LOT physically has left
+ * (on hand − picked shipments); when a LOT lost stock, the earlier promised date is served first.
+ * Single source for ownStock, freeStock and which LOT a shipment picks.
  */
-export function ownStock(ds: DataSet, o: Order, productId: string): number {
-  const bal = new Map(lotBalances(ds, productId).map((l) => [l.lotNo, l.qty]));
-  const taken = new Map<string, number>();
-  for (const sid of o.shipmentIds) {
-    const sh = ds.shipments[sid];
-    if (!sh || sh.status === 'cancelled') continue;
-    for (const l of sh.lines) if (l.productId === productId) taken.set(l.lotNo, (taken.get(l.lotNo) ?? 0) + l.qty);
+export function lotClaims(ds: DataSet, productId: string): Map<string, Map<string, number>> {
+  const left = new Map(lotBalances(ds, productId).map((l) => [l.lotNo, l.qty]));
+  for (const sh of Object.values(ds.shipments)) {
+    if (sh.status !== 'prepared') continue;
+    for (const l of sh.lines) if (l.productId === productId && left.has(l.lotNo)) left.set(l.lotNo, left.get(l.lotNo)! - l.qty);
   }
-  let own = 0;
+  const raw: { lotNo: string; order: Order; qty: number }[] = [];
   for (const w of Object.values(ds.workOrders)) {
     if (w.status !== 'completed' || w.productId !== productId || !w.lotNo) continue;
-    const alloc = w.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
-    if (!alloc) continue;
     const totalAlloc = w.allocations.reduce((s, a) => s + a.qty, 0) || 1;
-    const made = Math.min(alloc, Math.floor((w.goodQty * alloc) / totalAlloc));
-    own += Math.min(Math.max(0, made - (taken.get(w.lotNo) ?? 0)), bal.get(w.lotNo) ?? 0);
+    const per = new Map<string, number>();
+    for (const a of w.allocations) per.set(a.orderId, (per.get(a.orderId) ?? 0) + a.qty);
+    for (const [orderId, alloc] of per) {
+      const o = ds.orders[orderId];
+      if (!o || !CLAIMING.includes(o.status)) continue;
+      const made = Math.min(alloc, Math.floor((w.goodQty * alloc) / totalAlloc));
+      let taken = 0;
+      for (const sid of o.shipmentIds) {
+        const sh = ds.shipments[sid];
+        if (!sh || sh.status === 'cancelled') continue;
+        for (const l of sh.lines) if (l.productId === productId && l.lotNo === w.lotNo) taken += l.qty;
+      }
+      if (made - taken > 0) raw.push({ lotNo: w.lotNo, order: o, qty: made - taken });
+    }
   }
-  return own;
+  raw.sort((a, b) => a.order.promisedDate.localeCompare(b.order.promisedDate) || a.order.code.localeCompare(b.order.code) || a.lotNo.localeCompare(b.lotNo));
+  const need = new Map<string, number>();
+  const claims = new Map<string, Map<string, number>>();
+  for (const r of raw) {
+    if (!need.has(r.order.id)) need.set(r.order.id, shipProgress(ds, r.order).lines.find((l) => l.productId === productId)?.remaining ?? 0);
+    const give = Math.min(r.qty, Math.max(0, left.get(r.lotNo) ?? 0), need.get(r.order.id)!);
+    if (give <= 0) continue;
+    left.set(r.lotNo, (left.get(r.lotNo) ?? 0) - give);
+    need.set(r.order.id, need.get(r.order.id)! - give);
+    const m = claims.get(r.lotNo) ?? new Map<string, number>();
+    m.set(r.order.id, (m.get(r.order.id) ?? 0) + give);
+    claims.set(r.lotNo, m);
+  }
+  return claims;
+}
+
+function claimedBy(claims: Map<string, Map<string, number>>, orderId: string): number {
+  let n = 0;
+  for (const m of claims.values()) n += m.get(orderId) ?? 0;
+  return n;
+}
+
+/**
+ * Finished goods that this order's OWN completed work orders made and the order has not shipped
+ * (or picked) yet, still on hand (see lotClaims). After a split delivery this is the stock the remainder counts on.
+ */
+export function ownStock(ds: DataSet, o: Order, productId: string): number {
+  return claimedBy(lotClaims(ds, productId), o.id);
 }
 
 /**
  * Finished goods of a product that no OTHER order is counting on (single source for
  * ‘재고로 출하 준비’, split delivery, the remainder of a split order and the order screen):
- * on hand − other orders' prepared shipments − what other ready-to-ship orders still need
- * − what other partially shipped orders' own production made for their remainder.
+ * on hand − other orders' picked shipments − what other ready-to-ship orders still need
+ * − what other waiting orders' own completed production holds for them (in production, confirmed,
+ * partially shipped — red team: an in-production order's finished output was free for anyone).
  */
 export function freeStock(ds: DataSet, productId: string, orderId: string): number {
   const onHand = lotBalances(ds, productId).reduce((s, l) => s + l.qty, 0);
   const prepared = Object.values(ds.shipments)
     .filter((sh) => sh.status === 'prepared' && sh.orderId !== orderId)
     .reduce((s, sh) => s + sh.lines.filter((l) => l.productId === productId).reduce((a, l) => a + l.qty, 0), 0);
+  const claims = lotClaims(ds, productId);
   let promised = 0;
   for (const o of Object.values(ds.orders)) {
     if (o.id === orderId) continue;
-    const rest = () => shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
-    if (o.status === 'ready_to_ship') promised += rest();
-    else if (o.status === 'partially_shipped') promised += Math.min(rest(), ownStock(ds, o, productId));
+    if (o.status === 'ready_to_ship') promised += shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
+    else if (CLAIMING.includes(o.status)) promised += claimedBy(claims, o.id);
   }
   return onHand - prepared - promised;
+}
+
+/**
+ * Which LOTs a shipment of this order takes: its own claimed stock first, then stock nobody claims (oldest
+ * first), and another order's claimed stock only as a last resort (red team: a full shipment took a split
+ * order's own LOT because it was older). `available` is each LOT's balance minus other picked shipments.
+ */
+export function pickLots(ds: DataSet, orderId: string, productId: string, qty: number, available: { lotNo: string; qty: number }[]): { lotNo: string; qty: number }[] {
+  const claims = lotClaims(ds, productId);
+  const left = new Map(available.map((l) => [l.lotNo, l.qty]));
+  const take = new Map<string, number>();
+  let want = qty;
+  const grab = (lotNo: string, n: number) => {
+    const t = Math.min(n, left.get(lotNo) ?? 0, want);
+    if (t <= 0) return;
+    left.set(lotNo, left.get(lotNo)! - t);
+    take.set(lotNo, (take.get(lotNo) ?? 0) + t);
+    want -= t;
+  };
+  for (const l of available) grab(l.lotNo, claims.get(l.lotNo)?.get(orderId) ?? 0);
+  for (const l of available) {
+    const others = [...(claims.get(l.lotNo)?.entries() ?? [])].filter(([id]) => id !== orderId).reduce((s, [, n]) => s + n, 0);
+    grab(l.lotNo, (left.get(l.lotNo) ?? 0) - others);
+  }
+  for (const l of available) grab(l.lotNo, left.get(l.lotNo) ?? 0);
+  return available.filter((l) => take.has(l.lotNo)).map((l) => ({ lotNo: l.lotNo, qty: take.get(l.lotNo)! }));
 }
 
 /**
