@@ -77,6 +77,8 @@
 | (6회차 B-02) AX: 고객 첨부 확인·받기·추가 | 요청 상세 `ax-request-files`(공유 체크 `ax-request-files-share`, 표시 `ax-request-files-visibility`: 고객과 공유/내부 전용) | 같은 화면(같은 공용 컴포넌트) | 요청 담당 역할(대표·관리자·영업·연구원)만 추가·삭제(마감·반려·취소된 요청은 삭제 불가), 다른 역할은 보기·받기 | `tests/e2e/attachments.spec.ts` |
 | 창 닫기 버튼(전체) | 창 오른쪽 위 `data-close` 44×44 | 같음 | 5-1 터치 목표 |
 | 원가·손익 탭 | 탭(`?tab=` 주소에 남음) | 같은 탭(가로 스크롤) | 매출·마진 권한 없는 역할(연구원)은 두 화면 모두 안내문, 마진 열 없음 |
+| (6회차 D-87·88) LIVE 영업·구매: 배합이 필요한 화면의 안내 | 화면 자리에 `recipe-hidden-notice`(이유·쓸 수 있는 화면) | 같은 화면 경계(`ScreenBoundary`)라 같은 안내 | LIVE E2E "LIVE sales: screens that need the recipe…" — **기능 자체는 B-23(PC·모바일 모두 없음)** |
+| (6회차 재검토) AI 호출 기록 재조회 실패 | 설정 › 호출 기록에 직전 목록 + `ai-log-stale` 한 줄 | 같은 화면(같은 컴포넌트) | 단위·코드 검토(전용 E2E 없음) |
 | 시연 코스 카드 ↔ 아래 고정 버튼 막대 | 왼쪽 아래 카드 | 카드·알림이 막대 **위**에 뜸(`--mobile-actions-h` 실측), 막대 버튼 44px | mobile "red team v5.3: the demo-course card…" |
 
 ## 4. 고객 포털
