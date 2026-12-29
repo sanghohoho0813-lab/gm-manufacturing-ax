@@ -29,13 +29,13 @@
 | Experiment 실험 (A) | records/experiments | formulationId, measured{물성:값}, conditions, enteredBy≠reviewedBy, outcome | 高 | 검증 물성(검토 완료분만) |
 | CustomerRequest 고객 요청 | records/requests | type(quote/sample/inquiry/development/reorder), lines, requestedDueDate, requirement, dueBy(SLA) | 중 | 응답시간 KPI |
 | Quote 견적 | records/quotes | lines[{qty, unitPrice, unitCostSnapshot, costDetailSnapshot}], promisedDate, validUntil, revision, previousQuoteId, submittedBy, approvedBy | **高(원가)** | 전환율(체인 단위) |
-| Order 주문 | records/orders | lines(가격·원가 스냅샷), promisedDate, status(6회차 `partially_shipped` 추가), workOrderIds, shipmentIds, customerNotice(고객 투영 전용) | 高 | 납기 준수율 |
+| Order 주문 | records/orders | lines(가격·원가 스냅샷), promisedDate, status(6회차 `partially_shipped` 추가), remainderClosed{lines[{productId, qty}], qty, reason, consent}(6회차 잔량 닫기 — 고객 투영에서 reason·consent.note·recordedBy 비움), workOrderIds, shipmentIds, customerNotice(고객 투영 전용) | 高 | 납기 준수율 |
 | WorkOrder 작업지시 | records/workOrders | productId, formulationId, qty, allocations[{orderId, qty}], lotNo, currentStepIndex, consumedLots, goodQty, scrapQty | 中 | 부하·손실 |
 | StepRecord 공정 실적 | records/stepRecords | stepId, inputQty, goodQty, defectQty, defectCause, conditions{온도·시간…}, correctedById(정정 체인) | 中 | 조건 편차 |
 | Inspection 검사 | records/inspections | items[{key,min,max,measured,pass}], status, disposition(rework/scrap/concession), coaIssued | 中 | FPY·COPQ |
-| Shipment 출하 | records/shipments | lines[{productId, qty, lotNo}], carrier, trackingNo, receivedConfirmedByCustomer, partial(분할 여부), consent{method 전화·이메일·방문·메신저, contact, note, recordedBy, recordedAt}(분할 시 필수 · 고객 투영에서 note·recordedBy 제거) | 中 | 추적성 |
-| AiCallRecord AI 호출 기록 | `app.ai_calls`(LIVE, 추가만) / 브라우저 `gmx:aiaudit:v1:<tenant>`(DEMO) | at, memberId, memberName, role, kind(AI 버튼 8종·quote_analysis·unknown), productIds(≤20), qtyBuckets(수량 범위), outcome(ok·denied·limited·invalid·error) | 中 | 영업비밀 보호(K-6) |
-| Sample 샘플 | records/samples | requestId, productId/formulationId(고객 투영에서 null), feedback, feedbackNote, (6회차) aspects(고정 문장 키 ≤8, 반대 항목 동시 불가), feedbackAt | 中 | — |
+| Shipment 출하 | records/shipments | lines[{productId, qty, lotNo}], carrier, trackingNo, receivedConfirmedByCustomer, partial(분할 여부), consent{restDate(남은 수량 예정일, 선택), method 전화·이메일·방문·메신저, contact, note, recordedBy, recordedAt}(분할 시 필수 · 고객 투영에서 note·recordedBy 제거) | 中 | 추적성 |
+| AiCallRecord AI 호출 기록 | `app.ai_calls`(LIVE, 추가만, 키 (tenant_id, id) — 007, 백업 `aiCalls` 포함; 경고 AiBurst.reason `quantity_sweep`·`many_calls`) / 브라우저 `gmx:aiaudit:v1:<tenant>`(DEMO) | at, memberId, memberName, role, kind(AI 버튼 8종·quote_analysis·unknown), productIds(≤20), qtyBuckets(수량 범위), outcome(ok·denied·limited·invalid·error) | 中 | 영업비밀 보호(K-6) |
+| Sample 샘플 | records/samples | requestId, productId/formulationId(고객 투영에서 null), feedback, feedbackNote, (6회차) aspects(고정 문장 키 ≤8, 반대 항목 동시 불가), feedbackSource{method, contact, recordedBy, recordedAt}(담당자 대리 기록 — 고객 투영에서 recordedBy 비움), feedbackAt | 中 | — |
 | PurchaseOrder 발주 | records/purchaseOrders | materialId, qty, unitPrice, expectedDate, recommendationId | 高 | 재발주 결과 |
 | LedgerEntry 재고 원장 | `app.ledger`(append-only) | itemType, itemId, lotNo, kind(receipt/issue/reserve/unreserve/adjust/scrap/fg_receipt/ship/reversal), onHandDelta, reservedDelta, unitPrice, refType/refId, commandId | 高(단가) | **재고의 유일한 원천** |
 | Task 업무 | records/tasks | kind, assigneeRole/Id, refType/refId, dueAt, status | 低 | 코치 |

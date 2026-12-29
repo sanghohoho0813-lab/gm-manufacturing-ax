@@ -54,6 +54,12 @@
 | (6회차) AI·견적 분석 호출 기록·경고(대표·관리자) | 설정 › AI 상태 `ai-calls`(표), 경고 `ai-burst` | 왼쪽 메뉴 › 설정 › AI 상태 — 같은 내용이 카드 목록으로 | mobile 테스트 `B-16 on a phone`(왼쪽 메뉴 경유) |
 | (6회차) 고객 샘플 평가 회신(문장 칩) — 포털 | 내 거래 › 샘플 › 부적합/적합 회신 `sample-feedback-sheet` | 같은 화면(왼쪽 메뉴 › 내 거래), 칩 높이 ≥ 44px | mobile 테스트 `B-11 on a phone` |
 | (6회차) 과제 '고객 샘플 평가' 카드·2차 샘플 보내기 | 연구개발 과제 상세 `project-feedback`, `project-sample-new` | 같은 화면 한 열 배치(왼쪽 메뉴 › 연구개발 과제) | mobile 테스트 `B-11 on a phone`(카드 표시·넘침 없음) |
+| (6회차 악마판사) 남은 수량 닫기(고객 동의) | 주문 상세 `rest-manage` › `rest-close-open` → 창 `rest-sheet`(`rest-method`·`rest-contact`·`rest-reason`·`rest-note`·`rest-confirm`) | 같은 본문 상자·같은 창 | mobile 테스트 `B-03 on a phone`(잔량 닫기까지) |
+| (6회차 악마판사) 준비된 출하 되돌리기 / 남은 수량 예정일 | 출하 목록 `ship-unprepare` → `unprepare-sheet`(`unprepare-reason`·`unprepare-confirm`), 분할 창 `split-rest-date` | 같음 | mobile 테스트 `B-03 follow-up on a phone` |
+| (6회차 악마판사) 재고 부족 거절 → 일부 먼저 출하 | 오류 아래 `split-open-error` | 같음(본문) | E2E `B-03 split delivery` |
+| (6회차 악마판사) 고객 평가 대신 기록(전화·메일) | 과제 카드·요청 상세 `sample-record-<코드>` → `sample-record-sheet`(`aspect-*`·`sample-record-contact`·`sample-record-save`) | 같은 버튼·같은 창(칩 ≥ 44px) | mobile 테스트 `B-11 follow-up on a phone` |
+| (6회차 악마판사) AI 호출 경고 대시보드 알림 / 기록 50건씩 | 대시보드 `dashboard-ai-burst`(→ `dashboard-ai-burst-open`), 표 아래 `ai-calls-table-more` | 같은 알림(두 보기 공통), 카드 아래 같은 '더 보기'(≥ 44px) | mobile 테스트 `B-16 follow-up on a phone` |
+| 창 닫기 버튼(전체) | 창 오른쪽 위 `data-close` 44×44 | 같음 | 5-1 터치 목표 |
 | 원가·손익 탭 | 탭(`?tab=` 주소에 남음) | 같은 탭(가로 스크롤) | 매출·마진 권한 없는 역할(연구원)은 두 화면 모두 안내문, 마진 열 없음 |
 | 시연 코스 카드 ↔ 아래 고정 버튼 막대 | 왼쪽 아래 카드 | 카드·알림이 막대 **위**에 뜸(`--mobile-actions-h` 실측), 막대 버튼 44px | mobile "red team v5.3: the demo-course card…" |
 
