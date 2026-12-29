@@ -299,6 +299,12 @@ export function PortalOrderDetail({ id }: { id: string }) {
         <ul className="mt-2 space-y-1 text-[0.88rem]">{o.lines.map((l) => <li key={l.productId} className="flex justify-between"><span>{ds.products[l.productId]?.name}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개 × {l.unitPrice.toLocaleString('ko-KR')}원</span></li>)}</ul>
         <div className="mt-2 text-[0.8rem] text-muted">약속 납기 {formatLocalDate(o.promisedDate)}</div>
       </Card>
+      {o.remainderClosed && (
+        <Card className="mt-4 p-5" data-testid="portal-rest-closed">
+          <div className="font-bold">남은 {nf(o.remainderClosed.qty)}개 취소</div>
+          <div className="mt-1 text-[0.84rem] text-ink-2">협의에 따라 받으신 수량으로 주문을 마쳤습니다 — {o.remainderClosed.consent.contact}님 동의({CONSENT_METHOD_LABEL[o.remainderClosed.consent.method]}, {formatDateTime(o.remainderClosed.consent.recordedAt)}). 다르게 알고 계시면 담당자에게 알려 주세요.</div>
+        </Card>
+      )}
       {shipments.map((sh) => (
         <Card key={sh.id} className="mt-4 p-5" data-testid="portal-shipment">
           <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 font-bold"><Truck className="h-5 w-5 text-primary" /> 출하 {sh.code}</div><Badge tone={sh.status === 'delivered' ? 'success' : 'primary'}>{{ prepared: '출하 준비', shipped: '배송 중', delivered: '배송 완료', cancelled: '취소' }[sh.status]}</Badge></div>

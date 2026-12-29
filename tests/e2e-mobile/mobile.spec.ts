@@ -572,6 +572,13 @@ test('B-03 on a phone: split delivery with recorded consent is reachable and usa
   await expect(page.getByTestId('ship-progress')).toContainText('남은');
   await expect(page.getByTestId('order-next')).toContainText('부분 출하');
   await noHorizontalOverflow(page);
+  // the customer agreed not to take the rest: close it on the phone too
+  await page.getByTestId('rest-close-open').tap();
+  await page.getByTestId('rest-contact').fill('박구매 과장');
+  await page.getByTestId('rest-reason').fill('고객 라인 변경');
+  await page.getByTestId('rest-confirm').tap();
+  await expect(page.getByTestId('rest-closed-note')).toContainText('박구매 과장(전화)');
+  await noHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });
 

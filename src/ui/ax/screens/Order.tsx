@@ -11,7 +11,7 @@ import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { orderVariance } from '@/domain/engines/variance';
 import { orderCustomerStatus } from '@/domain/customerStatus';
 import { bpToPct, formatKRW } from '@/domain/money';
-import { formatDateTime, formatLocalDate } from '@/domain/calendar';
+import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { lotBalances } from '@/domain/engines/inventory';
 import { ProgressSteps, NextStep } from '../../components/progress';
 import { STATUS_LABELS } from '@/domain/stateMachines';
@@ -29,6 +29,7 @@ export function OrderDetail({ id }: { id: string }) {
   const [ship, setShip] = useState<{ id: string; carrier: string; tracking: string } | null>(null);
   const [cancel, setCancel] = useState(false);
   const [reason, setReason] = useState('');
+  const [rest, setRest] = useState<{ method: ConsentMethod; contact: string; note: string; reason: string } | null>(null);
   const [split, setSplit] = useState<{ qty: Record<string, string>; method: ConsentMethod; contact: string; note: string } | null>(null);
   const o = ds.orders[id];
   if (!o) return <Notice tone="warning" title="주문을 찾을 수 없습니다." />;
@@ -143,9 +144,15 @@ export function OrderDetail({ id }: { id: string }) {
             </div>
             <div className="mt-5">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[0.86rem] font-bold">출하{(prog.split || o.status === 'partially_shipped') && <span className="ml-2 font-normal text-ink-2" data-testid="ship-progress">출하 {n(prog.shipped)} / {n(prog.ordered)}개{prog.unshipped > 0 && ` · 남은 ${n(prog.unshipped)}개`}</span>}</div>
+                <div className="text-[0.86rem] font-bold">출하{(prog.split || o.status === 'partially_shipped') && <span className="ml-2 font-normal text-ink-2" data-testid="ship-progress">출하 {n(prog.shipped)} / {n(prog.ordered)}개{prog.unshipped > 0 && ` · 남은 ${n(prog.unshipped)}개`}{prog.closed > 0 && ` · 취소 ${n(prog.closed)}개(고객 동의)`}</span>}</div>
                 {canSplit && <Button size="sm" variant="ghost" onClick={openSplit} data-testid="split-open">일부 수량 먼저 출하</Button>}
               </div>
+              {o.remainderClosed && (
+                <div className="mb-2 rounded-xl border border-line bg-canvas p-3 text-[0.8rem] text-ink-2" data-testid="rest-closed-note">
+                  <b className="text-ink">남은 {n(o.remainderClosed.qty)}개 취소</b> — 고객 {o.remainderClosed.consent.contact}({CONSENT_METHOD_LABEL[o.remainderClosed.consent.method]}) 동의 · 기록 {o.remainderClosed.consent.recordedBy} {formatDateTime(o.remainderClosed.consent.recordedAt)}
+                  <div className="mt-0.5">사유: {o.remainderClosed.reason}{o.remainderClosed.consent.note && ` · ${o.remainderClosed.consent.note}`}</div>
+                </div>
+              )}
               {shipments.length === 0 ? <p className="text-[0.84rem] text-muted">출하 기록이 없습니다.</p> : (
                 <ul className="space-y-2">
                   {shipments.map((s) => (
@@ -228,6 +235,33 @@ export function OrderDetail({ id }: { id: string }) {
           </div>
         )}
       </Modal>
+      {o.status === 'partially_shipped' && canRun('order.closeRemainder') && (
+        <div className="mt-6 flex flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="rest-manage">
+          <p className="text-[0.82rem] text-ink-2">고객이 남은 {n(prog.unshipped)}개를 받지 않기로 했나요? 고객 동의(담당자·방법)를 기록하고 받은 수량으로 주문을 마칩니다.{prepared ? ' 준비 중인 출하를 먼저 처리해 주세요.' : ''}</p>
+          <Button size="sm" variant="ghost" disabled={!!prepared} onClick={() => setRest({ method: 'phone', contact: '', note: '', reason: '' })} data-testid="rest-close-open">남은 수량 닫기</Button>
+        </div>
+      )}
+      <Modal
+        open={!!rest}
+        onClose={() => setRest(null)}
+        title="남은 수량 닫기"
+        size="sm"
+        testId="rest-sheet"
+        footer={<><Button variant="secondary" onClick={() => setRest(null)}>취소</Button><Button loading={pending} disabled={!rest || !rest.contact.trim() || rest.reason.trim().length < 2} onClick={async () => { if (!rest) return; const r = await exec('order.closeRemainder', { orderId: o.id, reason: rest.reason, consent: { method: rest.method, contact: rest.contact, note: rest.note } }, `남은 ${n(prog.unshipped)}개를 닫고 받은 수량으로 주문을 마쳤습니다.`); if (r.ok) setRest(null); }} data-testid="rest-confirm">남은 {n(prog.unshipped)}개 닫기</Button></>}
+      >
+        {rest && (
+          <div className="space-y-3">
+            <p className="text-[0.84rem] text-ink-2">출하한 {n(prog.shipped)}개로 주문을 마칩니다. <b className="text-ink">고객 동의 없이 닫지 않습니다.</b> 이 주문을 위해 계획만 된 작업지시는 함께 취소되고, 이미 진행 중인 작업지시가 있으면 생산 관리자가 먼저 정리해야 합니다.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="동의 방법" htmlFor="rest-method" required><Select id="rest-method" value={rest.method} onChange={(e) => setRest({ ...rest, method: e.target.value as ConsentMethod })} data-testid="rest-method">{CONSENT_METHODS.map((m) => <option key={m} value={m}>{CONSENT_METHOD_LABEL[m]}</option>)}</Select></Field>
+              <Field label="동의한 고객 담당자" htmlFor="rest-contact" required><Input id="rest-contact" value={rest.contact} maxLength={40} onChange={(e) => setRest({ ...rest, contact: e.target.value })} placeholder="예: 박구매 과장" data-testid="rest-contact" /></Field>
+            </div>
+            <Field label="사유(내부 기록)" htmlFor="rest-reason" required><Textarea id="rest-reason" value={rest.reason} maxLength={300} onChange={(e) => setRest({ ...rest, reason: e.target.value })} placeholder="예: 고객 라인 변경으로 남은 수량 불필요" data-testid="rest-reason" /></Field>
+            <Field label="메모" htmlFor="rest-note"><Input id="rest-note" value={rest.note} maxLength={200} onChange={(e) => setRest({ ...rest, note: e.target.value })} /></Field>
+            <p className="text-[0.76rem] text-muted">{toLocalDate(new Date()) > o.promisedDate ? '납기가 지난 주문이라 닫아도 납기 지연으로 집계됩니다.' : '납기 전에 닫으면 이 주문은 납기 준수 판정에서 빠집니다.'} 고객 화면에는 ‘협의에 따라 남은 수량 취소’와 동의 기록만 보이고 사유·메모는 보이지 않습니다.</p>
+          </div>
+        )}
+      </Modal>
       {['placed', 'confirmed', 'in_production'].includes(o.status) && canRun('order.cancel') && (
         <div className="mt-6 flex flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="order-manage">
           <p className="text-[0.82rem] text-ink-2">고객 요청으로 주문을 취소해야 하나요? 생산이 시작된 경우 투입 원재료는 손실로 기록됩니다(사유 필수).</p>
@@ -280,7 +314,7 @@ function OrderNextStep({ orderId }: { orderId: string }) {
       const prepared = p.shipments.some((s) => s.status === 'prepared');
       if (prepared)
         return <NextStep testId="order-next" title={canRun('shipment.ship') ? '남은 분량의 출하 처리를 하세요' : '출하 담당의 출하 처리 대기'}>송장을 입력하면 고객 포털에 다음 분량이 배송 중으로 표시됩니다.</NextStep>;
-      return <NextStep testId="order-next" title={`부분 출하 ${p.shipped.toLocaleString('ko-KR')}/${p.ordered.toLocaleString('ko-KR')}개 — 남은 ${p.unshipped.toLocaleString('ko-KR')}개 준비`}>남은 수량은 ‘부족분 재생산’으로 만들거나, 재고가 생기면 ‘잔량 출하 준비’로 보냅니다. 납기 준수는 마지막 분량이 나갈 때 판정됩니다.</NextStep>;
+      return <NextStep testId="order-next" title={`부분 출하 ${p.shipped.toLocaleString('ko-KR')}/${p.ordered.toLocaleString('ko-KR')}개 — 남은 ${p.unshipped.toLocaleString('ko-KR')}개 준비`}>남은 수량은 ‘부족분 재생산’으로 만들거나, 재고가 생기면 ‘잔량 출하 준비’로 보냅니다. 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’(대표·관리자). 납기 준수는 마지막 분량이 나갈 때 판정됩니다.</NextStep>;
     }
     case 'shipped':
       return <NextStep testId="order-next" title="고객 도착 후 납품 완료 처리">아래 출하 목록에서 ‘납품 완료’를 누르거나, 고객이 포털에서 수령 확인을 할 수 있습니다.</NextStep>;

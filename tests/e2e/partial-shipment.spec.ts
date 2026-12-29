@@ -74,3 +74,44 @@ test('B-03 split delivery: consent is required and recorded, the order stays ope
   await expect(page.getByText('부분 출하').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('B-03 remainder closed: after a split the owner closes the rest with the customer consent; the portal shows the agreement, not the reason', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  const id = await makeShortOrder(page);
+  await page.goto(`/sme/ax/orders/${id}`);
+  await expect(page.getByTestId('order-next')).toBeVisible();
+  await page.getByTestId('split-open').click();
+  await expect(page.getByTestId('split-confirm')).toBeDisabled();
+  await page.getByTestId('split-contact').fill('박구매 과장');
+  await expect(page.getByTestId('split-confirm')).toBeEnabled();
+  await page.getByTestId('split-confirm').click();
+  await expectToast(page, '분할 출하를 준비했습니다');
+  // nothing has left yet → there is no remainder to close (the pending-shipment refusal is covered by the integration test)
+  await expect(page.getByTestId('rest-close-open')).toHaveCount(0);
+  await page.getByTestId('order-ship').click();
+  await page.getByTestId('tracking-input').fill('SPLIT-R01');
+  await page.getByTestId('ship-confirm').click();
+  await expect(page.getByTestId('ship-progress')).toContainText('남은');
+  await page.getByTestId('rest-close-open').click();
+  const sheet = page.getByTestId('rest-sheet');
+  await expect(sheet).toContainText('고객 동의 없이 닫지 않습니다');
+  await expect(page.getByTestId('rest-confirm')).toBeDisabled();
+  await page.getByTestId('rest-method').selectOption('email');
+  await page.getByTestId('rest-contact').fill('박구매 과장');
+  await expect(page.getByTestId('rest-confirm')).toBeDisabled(); // a reason is required too
+  await page.getByTestId('rest-reason').fill('내부사유-공개금지: 고객 라인 변경');
+  await page.getByTestId('rest-confirm').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('rest-closed-note')).toContainText('박구매 과장(이메일)');
+  await expect(page.getByTestId('ship-progress')).toContainText('취소');
+  await expect(page.getByTestId('rest-manage')).toHaveCount(0);
+  await expect(page.getByTestId('ship-rest')).toHaveCount(0);
+  // the customer
+  await page.goto(`/sme/portal/orders/${id}`);
+  await setCustomer(page, 'sme_cu_c04');
+  await expect(page.getByTestId('portal-rest-closed')).toContainText('박구매 과장님 동의(이메일');
+  await expect(page.locator('main')).not.toContainText('내부사유-공개금지');
+  expect(errors).toEqual([]);
+});
