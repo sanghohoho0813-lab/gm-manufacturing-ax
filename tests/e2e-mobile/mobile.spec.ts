@@ -248,6 +248,7 @@ test('Q18: business on a real phone — customer requests a quote, staff (switch
   await page.getByTestId('mobile-more').click();
   await page.locator('[data-testid="mobile-drawer"] [data-testid="role-switch"]').selectOption('sme_u_prod');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const wo = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!); return Object.values(d.workOrders as Record<string, { id: string; status: string }>).find((w) => w.status === 'in_progress')!.id; });
   await page.goto(`/sme/ax/work-orders/${wo}`);
   await expect(page.getByTestId('step-form')).toBeVisible();
@@ -346,6 +347,7 @@ test('red team: settings opened from the full menu close with ONE Back; touch ta
 test('v5.3 UX: detail screens keep their actions in a bar just above the bottom menu while scrolling (one set of buttons)', async ({ page }) => {
   await freshStart(page);
   await page.goto('/sme/ax/requests');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const ids = await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!);
     const q = Object.values(d.quotes as Record<string, { id: string; status: string }>).find((x) => x.status === 'draft')!.id;
@@ -412,6 +414,7 @@ test('v5.3 regression: every AX menu screen (standard view) and the portal fit a
 test('v5.3 UX on a phone: compact progress, the quote decision in the action bar, "내 작업" rows ≥ 44px, portal demo tools in the menu', async ({ page }) => {
   await freshStart(page);
   await page.goto('/sme/ax/requests');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const ids = await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!);
     return {
@@ -457,6 +460,7 @@ test('v5.3 UX on a phone: compact progress, the quote decision in the action bar
 test('red team v5.3: the demo-course card sits above the phone action bar (never covers the page buttons); the bar keeps 44px targets', async ({ page }) => {
   await freshStart(page);
   await page.goto('/sme/ax/requests');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const q = await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!);
     return Object.values(d.quotes as Record<string, { id: string; status: string }>).find((x) => x.status === 'draft')!.id;

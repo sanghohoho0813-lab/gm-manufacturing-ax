@@ -52,12 +52,14 @@ test('Q19: switching device view keeps unsaved input and the open screen (no dat
   await freshStart(page);
   await page.goto('/sme/ax/requests');
   await page.getByLabel('목록 검색').first().fill('가온');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!).meta.revision);
   await page.getByTestId('device-switch-dual').click();
   await expect(page.getByTestId('dual-view')).toBeVisible();
   await expect(page.getByLabel('목록 검색').first()).toHaveValue('가온');
   await page.getByTestId('device-exit').click();
   await expect(page.getByLabel('목록 검색').first()).toHaveValue('가온');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!).meta.revision);
   expect(after).toBe(before);
 });

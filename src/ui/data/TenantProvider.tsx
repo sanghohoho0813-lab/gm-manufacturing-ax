@@ -75,16 +75,23 @@ export function DemoTenantProvider({ slug, surface, children }: { slug: string; 
   const now = useMinuteClock();
   const staff = useMemo(() => Object.values(raw.members).filter((m) => m.role !== 'customer' && m.status === 'active'), [raw.members]);
   const customers = useMemo(() => Object.values(raw.members).filter((m) => m.role === 'customer' && m.status === 'active'), [raw.members]);
-  const [memberId, setMemberId] = useState<string>(() => (surface === 'ax' ? staff.find((m) => m.role === 'owner')?.id : DEFAULT_PORTAL_MEMBER[slug]) ?? staff[0]?.id);
+  const fits = (id: string | null): id is string => !!id && !!raw.members[id] && raw.members[id].status === 'active' && (surface === 'ax' ? raw.members[id].role !== 'customer' : raw.members[id].role === 'customer');
+  // the provider renders only after mount (AxRoot/PortalRoot), so the saved session is read in the FIRST render:
+  // never one frame as the owner (or as another customer) before switching to the chosen member
+  const [memberId, setMemberId] = useState<string>(() => {
+    const saved = readSession(slug, surface);
+    if (fits(saved)) return saved;
+    return (surface === 'ax' ? staff.find((m) => m.role === 'owner')?.id : DEFAULT_PORTAL_MEMBER[slug]) ?? staff[0]?.id;
+  });
   useEffect(() => {
     const saved = readSession(slug, surface);
-    if (saved && raw.members[saved] && (surface === 'ax' ? raw.members[saved].role !== 'customer' : raw.members[saved].role === 'customer')) setMemberId(saved);
+    if (fits(saved)) setMemberId(saved);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === sessionKey(slug, surface) && e.newValue && raw.members[e.newValue]) setMemberId(e.newValue);
+      if (e.key === sessionKey(slug, surface) && fits(e.newValue)) setMemberId(e.newValue);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [slug, surface, raw.members]);
+  }, [slug, surface, raw.members]); // eslint-disable-line react-hooks/exhaustive-deps
   const member = raw.members[memberId] ?? (surface === 'ax' ? staff[0] : customers[0]);
   const actor: Actor = useMemo(() => ({ userId: member.id, role: member.role, tenantId: raw.meta.tenantId, customerId: member.customerId, name: member.name }), [member, raw.meta.tenantId]);
   const ds = useMemo(() => projectDataSet(raw, actor), [raw, actor]);

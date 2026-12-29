@@ -223,3 +223,19 @@ test('tabs follow the URL after the screen is open: re-clicking the sidebar entr
   await page.goto('/gm/ax/costs');
   await expect(page.getByRole('tab', { name: /원재료 가격 영향/ })).toHaveAttribute('aria-selected', 'true');
 });
+
+test('role flash (round 6): a page opened as a researcher never renders the owner view first — not even for one frame', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/gm/ax/costs');
+  await setRole(page, 'gm_u_res');
+  // watch every DOM change from the first byte: an owner-only column must never appear
+  await page.addInitScript(() => {
+    (window as unknown as { __saw: number }).__saw = 0;
+    const check = () => { if (document.body && /정가 마진/.test(document.body.innerText)) (window as unknown as { __saw: number }).__saw++; };
+    new MutationObserver(check).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await page.goto('/gm/ax/costs?tab=sim');
+  await expect(page.getByRole('tab', { name: /원재료 가격 영향/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('role-switch')).toHaveValue('gm_u_res');
+  expect(await page.evaluate(() => (window as unknown as { __saw: number }).__saw)).toBe(0);
+});

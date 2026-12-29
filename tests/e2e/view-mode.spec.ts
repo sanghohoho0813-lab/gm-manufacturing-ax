@@ -53,6 +53,7 @@ test('simple view keeps every function: customer accepts a quote and a worker ca
     await expect(page.locator('[data-testid^="accept-"]').first()).toBeVisible();
   }
   await page.goto('/sme/ax');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
   const wo = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('gmx:demo:v1:demo-sme')!); return Object.values(d.workOrders as Record<string, { id: string; status: string }>).find((w) => w.status === 'in_progress')!.id; });
   await page.goto(`/sme/ax/work-orders/${wo}`);
   await expect(page.getByTestId('simple-progress')).toBeVisible();
@@ -181,4 +182,31 @@ test('CSP: pages run without violations; fetch/beacon/image requests to foreign 
     }
   });
   expect(blocked).toBe(true);
+});
+
+test('CSP nonce (B-04): every page response carries its own script nonce and no inline-script allowance; an injected inline handler does not run', async ({ page }) => {
+  const scriptSrc = (h: { name: string; value: string }[]) => {
+    const policy = h.filter((x) => x.name.toLowerCase() === 'content-security-policy').map((x) => x.value).find((v) => v.includes('script-src')) ?? '';
+    return policy.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
+  };
+  const a = scriptSrc(await (await page.goto('/sme/ax'))!.headersArray());
+  const b = scriptSrc(await (await page.goto('/gm/portal'))!.headersArray());
+  expect(a).toMatch(/^script-src 'self' 'nonce-[A-Za-z0-9+/=]{16,}' 'strict-dynamic'$/);
+  expect(a).not.toContain('unsafe-inline');
+  expect(a).not.toContain('unsafe-eval');
+  expect(a, 'a fresh nonce per response').not.toEqual(b);
+  // the app itself still runs (its scripts carry the nonce): the portal home is interactive
+  await expect(page.getByTestId('portal-header')).toBeVisible();
+  // an HTML-injection payload (inline event handler) is refused, so it cannot read the session or navigate away
+  await page.evaluate(() => {
+    (window as unknown as { __pwned?: number }).__pwned = undefined;
+    document.addEventListener('securitypolicyviolation', () => ((window as unknown as { __blocked?: number }).__blocked = 1));
+    const d = document.createElement('div');
+    d.innerHTML = '<img src="/no-such-image.png" onerror="window.__pwned=1">';
+    document.body.appendChild(d);
+  });
+  await page.waitForTimeout(800);
+  const r = await page.evaluate(() => ({ pwned: (window as unknown as { __pwned?: number }).__pwned, blocked: (window as unknown as { __blocked?: number }).__blocked }));
+  expect(r.pwned, 'injected handler must not run').toBeUndefined();
+  expect(r.blocked, 'the browser reports the blocked handler').toBe(1);
 });
