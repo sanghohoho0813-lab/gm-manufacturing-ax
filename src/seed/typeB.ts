@@ -1,13 +1,13 @@
 import type { DataSet, Material, Member, Product } from '@/domain/types';
 import { SeedBuilder } from './builder';
-import { buildHistory, declinedQuotes, fixInspectionLabels, openOrder, type Staff } from './scenario';
+import { buildHistory, declinedQuotes, fixInspectionLabels, fixMaterialLotTimeline, openOrder, type Staff } from './scenario';
 import { TENANT_PROFILES, defaultSettings } from '@/config/tenants';
 import { addDays } from '@/domain/calendar';
 
 /** TYPE B — fictional SME sealant/adhesive manufacturer (연매출 10~30억 가정). All data is DEMO. */
 
 // v2 (2026.12): finished demo orders are produced with a loss allowance, so a ready order really has its full quantity (B-03)
-export const SME_SEED_VERSION = 'sme-2026.12-v5';
+export const SME_SEED_VERSION = 'sme-2026.12-v6';
 
 export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
   const profile = TENANT_PROFILES.sme;
@@ -190,6 +190,7 @@ export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
     }
   }
   fixInspectionLabels(b);
+  fixMaterialLotTimeline(b);
   ds.meta.lastUpdatedAt = nowIso;
   return ds;
 }

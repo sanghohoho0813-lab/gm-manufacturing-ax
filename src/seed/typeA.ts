@@ -1,6 +1,6 @@
 import type { DataSet, Experiment, Material, Member, Product, PropertyKey } from '@/domain/types';
 import { SeedBuilder } from './builder';
-import { buildHistory, declinedQuotes, fixInspectionLabels, openOrder, type Staff } from './scenario';
+import { buildHistory, declinedQuotes, fixInspectionLabels, fixMaterialLotTimeline, openOrder, type Staff } from './scenario';
 import { TENANT_PROFILES, defaultSettings } from '@/config/tenants';
 import { addDays } from '@/domain/calendar';
 
@@ -12,7 +12,7 @@ import { addDays } from '@/domain/calendar';
 
 // v3 (2026.12): same loss-allowance fix as the TYPE B seed (B-03)
 // v4 (2026.12): a returned customer sample evaluation on the GE-430 project (B-11)
-export const GM_SEED_VERSION = 'gm-2026.12-v7';
+export const GM_SEED_VERSION = 'gm-2026.12-v8';
 
 export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   const profile = TENANT_PROFILES.gm;
@@ -224,6 +224,7 @@ export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
       b.add('recommendations', { key: `${r.type}:past:${r.ago}`, type: r.type, title: r.title, reason: '시연용 가상 기록 — 과거에 채택한 추천', expectedEffect: '채택 전후 지표 비교 시연', method: 'RULE', inputs: {}, role: r.role as never, route: r.route, subjectType: r.subjectType, subjectId: r.subjectId, priority: 50, status: 'result_recorded', exposedAt: b.daysAgo(r.ago, 8), adoptedAt: b.daysAgo(r.ago, 9), executedAt: b.daysAgo(r.ago, 15), resultAt: b.daysAgo(r.ago - 14, 10), actionRef: null, dismissReason: null, resultNote: '시연용 가상 결과 메모' }, b.daysAgo(r.ago, 8));
     }
   }
+  fixMaterialLotTimeline(b);
   ds.meta.lastUpdatedAt = nowIso;
   return ds;
 }

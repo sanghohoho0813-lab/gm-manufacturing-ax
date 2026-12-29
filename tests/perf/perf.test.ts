@@ -82,9 +82,9 @@ describe.skipIf(!(await pgAvailable()))('B-07 LIVE on isolated Postgres (every s
         [tenantId, JSON.stringify(recs.slice(i, i + 1000))],
       );
     }
-    // the demo seed books its stock-count correction on a pseudo LOT ('ADJ-RECOUNT'); the database keeps such
-    // item-level corrections on lot '-' (its per-LOT rule would refuse a negative pseudo LOT)
-    const led = ds.ledger.map((l) => ({ ...l, lotNo: l.kind === 'adjust' && l.onHandDelta < 0 ? '-' : l.lotNo, source: 'test' }));
+    // the demo history goes in as it is: since round 6 every LOT is received before use and never below zero, so
+    // the database's per-LOT check at commit accepts it unchanged (it refused the old pseudo-LOT write-offs)
+    const led = ds.ledger.map((l) => ({ ...l, source: 'test' }));
     for (let i = 0; i < led.length; i += 2000) {
       await t.db.query(
         `insert into app.ledger (tenant_id, id, item_type, item_id, lot_no, kind, on_hand_delta, reserved_delta, unit_price, ref_type, ref_id, occurred_at, created_by, command_id, reversal_of, note, source)

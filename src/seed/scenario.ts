@@ -302,3 +302,82 @@ export function declinedQuotes(b: SeedBuilder, staff: Staff, items: { customerId
 export function todayLocal(b: SeedBuilder): LocalDate {
   return toLocalDate(b.now, b.ds.settings.timezone);
 }
+
+/**
+ * Round 6 (B-07 finding): the seed builds history out of time order, so some batches used a material LOT whose
+ * receipt is dated after them (47 of 377 outflows for 누리실링, 72 of 436 for 지엠코리아), and two write-offs sat on
+ * pseudo LOTs that were never received (a negative LOT balance real commands can never produce). Fixed AFTER the
+ * history is built, so no id, quantity or price changes: such a receipt moves to 3 days before the LOT's first use
+ * (the LOT number carries the date and follows), and a pseudo-LOT write-off is taken out of real LOTs that had
+ * arrived by then (FIFO, only what is left — every LOT stays ≥ 0 at every point in time).
+ */
+export function fixMaterialLotTimeline(b: SeedBuilder) {
+  const ds = b.ds;
+  const tz = ds.settings.timezone;
+  const key = (itemId: string, lot: string) => `${itemId}|${lot}`;
+  const dayCode = (iso: string) => toLocalDate(iso, tz).slice(2).replace(/-/g, '');
+  const mats = ds.ledger.filter((e) => e.itemType === 'material');
+  const received = new Set(mats.filter((e) => e.kind === 'receipt').map((e) => key(e.itemId, e.lotNo)));
+  const firstUse = new Map<string, string>();
+  for (const e of mats) {
+    if (e.onHandDelta >= 0) continue;
+    const k = key(e.itemId, e.lotNo);
+    const t = firstUse.get(k);
+    if (!t || e.occurredAt < t) firstUse.set(k, e.occurredAt);
+  }
+  // 1) receipts after first use move before it
+  const names = new Set(mats.map((e) => key(e.itemId, e.lotNo)));
+  const rename = new Map<string, string>();
+  for (const e of mats) {
+    if (e.kind !== 'receipt') continue;
+    const k = key(e.itemId, e.lotNo);
+    const use = firstUse.get(k);
+    if (!use || use >= e.occurredAt) continue;
+    const iso = new Date(Date.parse(use) - 3 * 86_400_000).toISOString();
+    e.occurredAt = iso;
+    if (rename.has(k)) continue;
+    const base = `${ds.materials[e.itemId].code}-${dayCode(iso)}`;
+    let lot = base;
+    for (let n = 2; lot !== e.lotNo && names.has(key(e.itemId, lot)); n++) lot = `${base}-${n}`;
+    names.add(key(e.itemId, lot));
+    rename.set(k, lot);
+  }
+  for (const e of mats) {
+    const n = rename.get(key(e.itemId, e.lotNo));
+    if (n) e.lotNo = n;
+  }
+  for (const wo of Object.values(ds.workOrders)) {
+    for (const c of wo.consumedLots) {
+      const n = rename.get(key(c.materialId, c.lotNo));
+      if (n) c.lotNo = n;
+    }
+  }
+  // 2) write-offs on LOTs that were never received → real LOTs on hand at that time
+  for (let i = 0; i < ds.ledger.length; i++) {
+    const r = ds.ledger[i];
+    if (r.itemType !== 'material' || r.onHandDelta >= 0 || received.has(key(r.itemId, r.lotNo)) || rename.has(key(r.itemId, r.lotNo))) continue;
+    if (r.lotNo === '-') continue;
+    const bal = new Map<string, { qty: number; at: string; price: number }>();
+    for (const e of ds.ledger) {
+      if (e === r || e.itemId !== r.itemId || e.itemType !== 'material' || e.onHandDelta === 0) continue;
+      const x = bal.get(e.lotNo) ?? { qty: 0, at: '9999', price: 0 };
+      x.qty += e.onHandDelta;
+      if (e.kind === 'receipt' && e.occurredAt < x.at) {
+        x.at = e.occurredAt;
+        x.price = e.unitPrice;
+      }
+      bal.set(e.lotNo, x);
+    }
+    let need = -r.onHandDelta;
+    const rows = [];
+    for (const [lotNo, x] of [...bal.entries()].filter(([, x]) => x.qty > 0 && x.at <= r.occurredAt).sort((a, b) => a[1].at.localeCompare(b[1].at))) {
+      if (need <= 0) break;
+      const take = Math.min(x.qty, need);
+      rows.push({ ...r, id: `${r.id}-${rows.length + 1}`, lotNo, onHandDelta: -take, unitPrice: x.price });
+      need -= take;
+    }
+    if (need > 0) throw new Error(`seed: ${r.itemId} write-off ${r.lotNo} exceeds stock on hand at ${r.occurredAt}`);
+    ds.ledger.splice(i, 1, ...rows);
+    i += rows.length - 1;
+  }
+}

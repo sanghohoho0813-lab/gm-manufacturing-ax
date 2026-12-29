@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seedTypeB } from '@/seed/typeB';
+import { seedTypeA } from '@/seed/typeA';
 import { stockPositions, reorderSuggestions, agedStock, producibleQty } from '@/domain/engines/inventory';
 import { buildSchedule, lateRisks } from '@/domain/engines/scheduling';
 import { mergeSuggestions } from '@/domain/engines/batching';
@@ -41,4 +42,34 @@ describe('TYPE B seed integrity', () => {
     expect(merges.some((m) => m.recommended)).toBe(true);
     expect(coach.length).toBeGreaterThan(3);
   });
+});
+
+describe('round 6 (B-07 finding): every LOT in the demo data is received before it is used — both companies, any date', () => {
+  for (const [name, make] of [['누리실링', seedTypeB], ['지엠코리아', seedTypeA]] as const) {
+    for (const now of [NOW, '2026-12-29T06:00:00.000Z']) {
+      it(`${name} @ ${now.slice(0, 10)}: no outflow before its LOT's receipt, no LOT below zero at any time`, () => {
+        const ds = make(now);
+        const firstIn = new Map<string, string>();
+        for (const e of ds.ledger) {
+          if (e.onHandDelta <= 0) continue;
+          const k = `${e.itemType}|${e.itemId}|${e.lotNo}`;
+          if (!firstIn.has(k) || e.occurredAt < firstIn.get(k)!) firstIn.set(k, e.occurredAt);
+        }
+        const early = ds.ledger.filter((e) => e.onHandDelta < 0 && !(firstIn.get(`${e.itemType}|${e.itemId}|${e.lotNo}`)! <= e.occurredAt));
+        expect(early.map((e) => `${e.kind} ${e.itemId} ${e.lotNo} ${e.occurredAt}`)).toEqual([]);
+        // running balance per LOT in time order never dips below zero (what LIVE's per-LOT check enforces at commit)
+        const run = new Map<string, number>();
+        for (const e of [...ds.ledger].filter((x) => x.onHandDelta !== 0).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || b.onHandDelta - a.onHandDelta)) {
+          const k = `${e.itemType}|${e.itemId}|${e.lotNo}`;
+          const v = (run.get(k) ?? 0) + e.onHandDelta;
+          run.set(k, v);
+          expect(v, k).toBeGreaterThanOrEqual(0);
+        }
+        // a work order's consumed LOTs are the LOTs its issue rows took
+        for (const wo of Object.values(ds.workOrders)) {
+          for (const c of wo.consumedLots) expect(ds.ledger.some((e) => e.refId === wo.id && e.kind === 'issue' && e.lotNo === c.lotNo && e.itemId === c.materialId), `${wo.code} ${c.lotNo}`).toBe(true);
+        }
+      });
+    }
+  }
 });
