@@ -100,7 +100,8 @@ export const salesHandlers: Record<string, Handler> = {
       linkedOrderId: null,
       linkedSampleId: null,
       rejectReason: null,
-      attachments: Array.isArray(p.attachments) ? (p.attachments as CustomerRequest['attachments']).filter((a) => !!a && typeof a === 'object').slice(0, 5).map((a) => ({ fileId: String(a.fileId).slice(0, 80), name: String(a.name).slice(0, 120), size: Math.max(0, Math.min(Number(a.size) || 0, 20_000_000)), mime: String(a.mime).slice(0, 80) })) : [],
+      // B-02: files are attached after the request exists (request.attach), never as references sent with it
+      attachments: [],
       receivedAt: null,
       answeredAt: null,
     }, '고객 요청 접수');

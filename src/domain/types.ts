@@ -276,6 +276,12 @@ export interface FileRef {
   name: string;
   size: number;
   mime: string;
+  /** B-02: content hash — set when the file's bytes are stored (older demo records kept only the name). */
+  sha256?: string;
+  kind?: 'drawing' | 'spec' | 'photo' | 'other';
+  uploadedAt?: ISODateTime;
+  /** 'customer' or 'staff' — who attached it (no staff name to the customer). */
+  uploadedBy?: 'customer' | 'staff';
 }
 
 export type QuoteStatus =

@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestFiles } from '../../components/RequestFiles';
 import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -360,6 +361,7 @@ export function PortalRequestDetail({ id }: { id: string }) {
         {r.lines.length > 0 && <ul className="mt-2 space-y-1 text-[0.88rem]">{r.lines.map((l) => <li key={l.productId} className="flex justify-between"><span>{ds.products[l.productId]?.name ?? '제품'}</span><span className="num">{l.qty.toLocaleString('ko-KR')}개</span></li>)}</ul>}
         {r.message && <p className="mt-2 whitespace-pre-wrap text-[0.86rem] text-ink-2">{r.message}</p>}
         {r.answer && <Notice tone="success" title="담당자 회신">{r.answer}</Notice>}
+        <RequestFiles request={r} testId="portal-request-files" />
       </Card>
     </div>
   );

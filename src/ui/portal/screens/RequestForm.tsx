@@ -12,6 +12,8 @@ import { usePortalHref } from '../PortalShell';
 import { PROPERTY_KEYS, PROPERTY_META } from '@/domain/engines/formulation';
 import { addWorkDays, toLocalDate } from '@/domain/calendar';
 import type { PropertyKey, PropertyRange, FileRef } from '@/domain/types';
+import { ATTACHMENT_ACCEPT, ATTACHMENT_KIND_LABEL, ATTACHMENT_RULE_TEXT, ATTACHMENTS_PER_REQUEST, type AttachmentKind } from '@/domain/attachments';
+import { fileMessage, readChecked } from '../../data/files';
 
 type ReqType = 'quote' | 'sample' | 'inquiry' | 'development';
 const TITLE: Record<ReqType, [string, string]> = {
@@ -34,7 +36,7 @@ interface DraftState {
 }
 
 export function RequestForm({ type }: { type: ReqType }) {
-  const { ds, now, profile, member } = useTenant();
+  const { ds, now, profile, member, files } = useTenant();
   const href = usePortalHref();
   const sp = useSearchParams();
   const { run, pending, error, clearError } = useCommand();
@@ -46,6 +48,10 @@ export function RequestForm({ type }: { type: ReqType }) {
   const [done, setDone] = useState<{ id: string; code: string } | null>(null);
   const [dup, setDup] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  // B-02: files picked here are uploaded right after the request is created (they are not kept in the draft)
+  const [picked, setPicked] = useState<File[]>([]);
+  const [pickKind, setPickKind] = useState<AttachmentKind>('drawing');
+  const [uploadNote, setUploadNote] = useState<{ ok: number; errors: string[] } | null>(null);
   useEffect(() => {
     if (type !== 'development') return;
     try {
@@ -71,7 +77,6 @@ export function RequestForm({ type }: { type: ReqType }) {
     lines: v.lines.filter((l) => l.productId && l.qty > 0),
     requestedDueDate: type === 'inquiry' ? null : v.due || null,
     message: v.message,
-    attachments: v.attachments,
     confirmDuplicate,
     ...(type === 'development' ? { requirement: { application: v.application, targets: v.targets, targetPricePerKg: v.targetPrice ? Number(v.targetPrice) : null, annualVolumeKg: v.volume ? Number(v.volume) : null, excludedTags: v.excludeTin ? ['tin'] : [] } } : {}),
   });
@@ -80,6 +85,15 @@ export function RequestForm({ type }: { type: ReqType }) {
     if (r.ok) {
       draft.clear();
       setDup(false);
+      let okN = 0;
+      const errors: string[] = [];
+      for (const f of picked) {
+        const u = await files.upload(r.result.requestId, f, pickKind);
+        if (u.ok) okN++;
+        else errors.push(u.message);
+      }
+      setPicked([]);
+      setUploadNote(picked.length ? { ok: okN, errors } : null);
       setDone({ id: r.result.requestId, code: r.result.code });
     } else if (r.error.code === 'DUPLICATE_SUSPECTED') setDup(true);
   }
@@ -89,6 +103,11 @@ export function RequestForm({ type }: { type: ReqType }) {
         <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
         <h1 className="mt-3 text-[1.4rem] font-bold">{TITLE[type][0]}이 접수되었습니다</h1>
         <p className="mt-1 text-[0.9rem] text-ink-2">접수번호 <b className="num">{done.code}</b> · 담당자 업무함에 바로 등록되었습니다. 응답 기준 {ds.settings.requestSlaHours}시간 이내.</p>
+        {uploadNote && (
+          <p className={cx('mt-2 text-[0.84rem]', uploadNote.errors.length ? 'text-danger' : 'text-success')} data-testid="request-done-files" role={uploadNote.errors.length ? 'alert' : 'status'}>
+            첨부 파일 {uploadNote.ok}개를 함께 보냈습니다.{uploadNote.errors.length ? ` 올리지 못한 파일: ${uploadNote.errors.join(' ')} — 진행 상태 화면에서 다시 붙일 수 있습니다.` : ''}
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href={href(`requests/${done.id}`)} className="press inline-flex h-11 items-center rounded-xl bg-primary px-4 font-bold text-on-primary" data-testid="request-done-status">진행 상태 보기</Link>
           <Link href={href('')} className="press inline-flex h-11 items-center rounded-xl border border-line px-4">홈으로</Link>
@@ -170,12 +189,53 @@ export function RequestForm({ type }: { type: ReqType }) {
         <div>
           <div className="mb-2 text-[0.9rem] font-bold">{type === 'inquiry' ? '1' : '3'}. 요청 내용</div>
           <Textarea value={v.message} onChange={(e) => draft.set((s) => ({ ...s, message: e.target.value }))} placeholder={type === 'inquiry' ? '문의 내용을 적어주세요' : '현장 조건, 포장, 배송지 등 (선택)'} aria-label="요청 내용" data-testid="req-message" />
-          <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-[0.82rem] text-primary">
-            <Paperclip className="h-4 w-4" /> 파일 첨부(도면·사양서)
-            <input type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20_000_000) { e.target.value = ''; setFileError(`${f.name}은(는) 20MB를 넘어 첨부할 수 없습니다. 파일을 나누거나 담당자에게 메일로 보내 주세요.`); return; } setFileError(null); draft.set((s) => ({ ...s, attachments: [...s.attachments, { fileId: `demo-${Date.now()}`, name: f.name, size: f.size, mime: f.type || 'application/octet-stream' }].slice(0, 5) })); e.target.value = ''; }} />
-          </label>
-          {fileError && <span className="mt-1 block text-[0.78rem] text-danger" role="alert">{fileError}</span>}
-          {v.attachments.length > 0 && <ul className="mt-1 text-[0.78rem] text-ink-2">{v.attachments.map((a) => <li key={a.fileId}>{a.name} ({Math.round(a.size / 1024)}KB) — 시연에서는 파일 이름·크기만 기록합니다</li>)}</ul>}
+          <div className="mt-3 rounded-xl border border-line p-3" data-testid="req-files">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select aria-label="파일 종류" className="h-11 w-36" value={pickKind} onChange={(e) => setPickKind(e.target.value as AttachmentKind)}>
+                {(Object.keys(ATTACHMENT_KIND_LABEL) as AttachmentKind[]).map((k) => <option key={k} value={k}>{ATTACHMENT_KIND_LABEL[k]}</option>)}
+              </Select>
+              <label className="press inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-line px-3 text-[0.84rem] font-medium text-primary hover:bg-canvas">
+                <Paperclip className="h-4 w-4" aria-hidden /> 파일 첨부(도면·사양서·사진)
+                <input
+                  type="file"
+                  multiple
+                  accept={ATTACHMENT_ACCEPT}
+                  className="sr-only"
+                  data-testid="req-file-input"
+                  onChange={async (e) => {
+                    const list = [...(e.target.files ?? [])];
+                    e.target.value = '';
+                    const errs: string[] = [];
+                    const ok: File[] = [];
+                    for (const f of list) {
+                      try {
+                        await readChecked(f); // the same checks the server makes, before anything is sent
+                        ok.push(f);
+                      } catch (err) {
+                        errs.push(fileMessage(err));
+                      }
+                    }
+                    const room = ATTACHMENTS_PER_REQUEST - picked.length;
+                    if (ok.length > room) errs.push(`요청 하나에 ${ATTACHMENTS_PER_REQUEST}개까지 붙일 수 있습니다.`);
+                    setPicked((p) => [...p, ...ok.slice(0, Math.max(0, room))]);
+                    setFileError(errs.length ? errs.join(' ') : null);
+                  }}
+                />
+              </label>
+            </div>
+            <p className="mt-1 text-[0.74rem] text-muted">{ATTACHMENT_RULE_TEXT} · 요청을 보낼 때 함께 올라갑니다.{profile.isFictional ? ' 시연에서는 이 브라우저에만 저장됩니다.' : ''}</p>
+            {fileError && <p className="mt-1 text-[0.78rem] text-danger" role="alert" data-testid="req-file-error">{fileError}</p>}
+            {picked.length > 0 && (
+              <ul className="mt-2 space-y-1 text-[0.8rem] text-ink-2" data-testid="req-file-list">
+                {picked.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 break-all">{f.name} ({Math.max(1, Math.round(f.size / 1024))}KB)</span>
+                    <button type="button" className="press inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-canvas" aria-label={`${f.name} 빼기`} onClick={() => setPicked((p) => p.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
         {error && error.code !== 'DUPLICATE_SUSPECTED' && <p className="text-[0.82rem] text-danger" role="alert">{error.message}</p>}
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">

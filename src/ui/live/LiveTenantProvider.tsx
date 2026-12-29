@@ -1,5 +1,6 @@
 'use client';
 
+import { fileMessage, noContent, readChecked, toBase64, type FilesPort } from '../data/files';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { Actor, DataSet, TenantType } from '@/domain/types';
@@ -8,7 +9,7 @@ import { can, canRun } from '@/domain/permissions';
 import type { CommandFailure, CommandResult } from '@/application/execute';
 import { newId } from '@/application/tx';
 import { TenantContext, type Surface, type TenantCtx } from '../data/TenantProvider';
-import { api } from './session';
+import { api, apiDownload } from './session';
 import { Button, Notice, Skeleton } from '../components/ui';
 
 interface Snapshot {
@@ -67,6 +68,32 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
     [load, tenant],
   );
 
+  const files = useMemo<FilesPort>(() => ({
+    async upload(requestId, file, kind) {
+      let f;
+      try {
+        f = await readChecked(file); // same checks before sending; the server checks again
+      } catch (e) {
+        return { ok: false, message: fileMessage(e) };
+      }
+      const r = await api<{ result?: { fileId: string } }>('POST', 'attachments', { tenant, requestId, name: f.name, kind, data: toBase64(f.bytes), commandId: newId('cmd') });
+      await load();
+      if (r.status === 200 && r.body.ok && r.body.result) return { ok: true, fileId: r.body.result.fileId };
+      return { ok: false, message: r.body.error?.message ?? '파일을 올리지 못했습니다.' };
+    },
+    async open(requestId, ref) {
+      const missing = noContent(ref);
+      if (missing) return { ok: false, message: missing };
+      const r = await apiDownload('attachments/file', { ...(tenant ? { tenant } : {}), requestId, fileId: ref.fileId });
+      return r.ok ? { ok: true, blob: r.blob } : { ok: false, message: r.message };
+    },
+    async remove(requestId, ref) {
+      const r = await api('POST', 'attachments/remove', { tenant, requestId, fileId: ref.fileId, commandId: newId('cmd') });
+      await load();
+      return r.status === 200 && r.body.ok ? { ok: true } : { ok: false, message: r.body.error?.message ?? '파일을 지우지 못했습니다.' };
+    },
+  }), [load, tenant]);
+
   const value = useMemo<TenantCtx | null>(() => {
     if (!snap) return null;
     const base = getProfile(snap.type === 'materials_rnd' ? 'gm' : 'sme')!;
@@ -94,8 +121,9 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
       storageWarning: null,
       replaceAll: () => undefined,
       rawForExport: () => snap.ds,
+      files,
     };
-  }, [snap, surface, now, dispatch]);
+  }, [snap, surface, now, dispatch, files]);
 
   // a 401 means the sign-in ended (logged out elsewhere, expired): the last snapshot is NOT kept on screen (red team)
   if (error && (!snap || error.status === 401)) return <LiveError error={error} onRetry={load} />;

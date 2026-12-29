@@ -1,4 +1,5 @@
 'use client';
+import { RequestFiles } from '../../components/RequestFiles';
 import { RecordSampleFeedbackButton } from '../SampleFeedbackRecord';
 
 import { ViewSplit } from '../../shell/ViewMode';
@@ -6,7 +7,7 @@ import { AiButton, appendDraft } from '../AiAssist';
 
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Check, FileText, FlaskConical, Inbox, MessageSquare, Paperclip, TestTube } from 'lucide-react';
+import { Check, FileText, FlaskConical, Inbox, MessageSquare, TestTube } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, cx, ErrorBox, Field, KeyValue, Notice, PageHeader, Tabs, Textarea } from '../../components/ui';
 import { DataTable } from '../../components/table';
@@ -257,11 +258,7 @@ export function RequestDetail({ id }: { id: string }) {
                 />
               </div>
             )}
-            {r.attachments.length > 0 && (
-              <ul className="space-y-1 text-[0.84rem]">
-                {r.attachments.map((a) => <li key={a.fileId} className="flex items-center gap-2"><Paperclip className="h-4 w-4 text-muted" /> {a.name} <span className="text-muted">({Math.round(a.size / 1024)}KB · 시연: 파일 내용은 저장하지 않음)</span></li>)}
-              </ul>
-            )}
+            <RequestFiles request={r} testId="ax-request-files" />
             {r.answer && <Notice tone="success" title="고객에게 보낸 회신">{r.answer}</Notice>}
             {r.rejectReason && <Notice tone="danger" title="반려 사유">{r.rejectReason}</Notice>}
           </div>

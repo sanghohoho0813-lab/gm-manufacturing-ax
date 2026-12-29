@@ -7,6 +7,9 @@ import { newId } from '@/application/tx';
 import { PgRepository, addMember, createFirstTenant, exportTenant, listAiCalls, recordAiCall, restoreTenant, setMemberStatus, type BackupFile } from '@/infrastructure/pg/pgRepository';
 import { AI_BURST_RULE, aiBursts, aiCallKindOf, describeAiCall, type AiCallKind, type AiCallOutcome } from '@/domain/aiAudit';
 import { can } from '@/domain/permissions';
+import { ATTACHMENT_MAX_BYTES, checkAttachment, hasContent } from '@/domain/attachments';
+import { FILE_COMMANDS } from '@/application/handlers/attachments';
+import { createHash } from 'node:crypto';
 import type { SqlClient } from '@/infrastructure/pg/sql';
 import { RateLimiter, safeEqual, verifyAccessToken, type AuthConfig } from '@/infrastructure/auth';
 
@@ -35,6 +38,8 @@ export interface ApiRequest {
 export interface ApiResponse {
   status: number;
   body: unknown;
+  /** B-02: a file download (the route sends these bytes instead of JSON). */
+  file?: { bytes: Uint8Array; mime: string; name: string };
 }
 
 const STATUS_BY_CODE: Record<string, number> = {
@@ -60,6 +65,8 @@ const commandLimiter = new RateLimiter(240, 60_000);
 const readLimiter = new RateLimiter(600, 60_000);
 /** AI and quote analysis load and compute over the whole company data — a tighter per-member budget. */
 const aiLimiter = new RateLimiter(60, 60_000);
+/** B-02: uploads are large — a separate, smaller budget per client and per member. */
+const uploadLimiter = new RateLimiter(30, 10 * 60_000);
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -203,6 +210,8 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
         const repo = new PgRepository(db);
         const cmd = { commandId: String(b.commandId ?? ''), type: String(b.type ?? ''), payload: b.payload as Record<string, unknown>, expectedVersions: (b.expectedVersions ?? undefined) as Record<string, number> | undefined };
+        // B-02: a file record only comes with its file, through the upload endpoint
+        if (FILE_COMMANDS.has(cmd.type)) throw new DomainError('FORBIDDEN', '파일은 파일 올리기 기능으로만 붙이거나 지울 수 있습니다.');
         // executeCommand re-runs a command computed on stale data (CONFLICT_RETRY) on fresh data
         const res = await executeCommand(repo, actor, cmd, { source: 'live' });
         if (res.ok) return { status: 200, body: { ok: true, result: res.result, replayed: res.replayed, revision: res.revision } };
@@ -211,6 +220,63 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
           return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: res.error.message } } };
         }
         return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+      }
+      case 'POST attachments': {
+        // B-02: check the member's right to the request (command layer) and the file itself, then keep the bytes
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        uploadLimiter.check(`up:${req.clientKey}`);
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        uploadLimiter.check(`up:${actor.tenantId}:${actor.userId}`);
+        const data = typeof b.data === 'string' ? b.data : '';
+        if (!data || data.length > Math.ceil(ATTACHMENT_MAX_BYTES / 3) * 4 + 4) throw new DomainError('FILE_TOO_LARGE', '파일이 비었거나 3MB를 넘습니다.');
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new DomainError('INVALID_FILE', '파일 내용을 읽을 수 없습니다.');
+        const bytes = new Uint8Array(Buffer.from(data, 'base64'));
+        const f = checkAttachment(String(b.name ?? ''), bytes);
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const commandId = String(b.commandId ?? '');
+        // the same upload retried (same key) → the same file id → replayed, never stored twice
+        const fileId = `f_${createHash('sha256').update(`${actor.tenantId}|${actor.userId}|${commandId}`).digest('hex').slice(0, 32)}`;
+        const requestId = String(b.requestId ?? '');
+        const repo = new PgRepository(db);
+        const res = await executeCommand(repo, actor, { commandId, type: 'request.attach', payload: { requestId, fileId, name: f.name, mime: f.mime, size: f.size, sha256, kind: b.kind } }, { source: 'live' });
+        if (!res.ok) return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+        try {
+          await db.query(
+            'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do nothing',
+            [actor.tenantId, fileId, 'request', requestId, f.mime, f.size, sha256, Buffer.from(bytes), actor.userId],
+          );
+        } catch (e) {
+          // no bytes → no record: take the reference back off the request
+          await executeCommand(repo, actor, { commandId: `${commandId}:undo`, type: 'request.detach', payload: { requestId, fileId } }, { source: 'live' });
+          throw e;
+        }
+        return { status: 200, body: { ok: true, result: { fileId, name: f.name, size: f.size }, replayed: res.replayed } };
+      }
+      case 'GET attachments/file': {
+        // B-02: the member must see the request AND the file on it in their own projection
+        readLimiter.check(req.clientKey);
+        const { db, actor } = await resolve(deps, req, req.query.tenant);
+        const ds = projectDataSet(await new PgRepository(db).load(actor.tenantId), actor);
+        const r = ds.requests[String(req.query.requestId ?? '')];
+        const ref = r?.attachments.find((a) => a.fileId === req.query.fileId);
+        if (!r || !ref) throw new DomainError('NOT_FOUND', '파일을 찾을 수 없거나 볼 권한이 없습니다.');
+        if (!hasContent(ref)) throw new DomainError('NOT_FOUND', '이 파일은 이름만 기록되어 있습니다(내용 없음).');
+        const row = await db.query<{ mime: string; sha256: string; content: Buffer }>('select mime, sha256, content from app.attachment_blobs where tenant_id = $1 and file_id = $2 and owner_type = $3 and owner_id = $4', [actor.tenantId, ref.fileId, 'request', r.id]);
+        const blob = row.rows[0];
+        if (!blob || blob.sha256 !== ref.sha256 || createHash('sha256').update(blob.content).digest('hex') !== ref.sha256) throw new DomainError('NOT_FOUND', '파일 내용이 없거나 기록과 다릅니다. 담당자에게 다시 보내 달라고 요청해 주세요.');
+        return { status: 200, body: null, file: { bytes: new Uint8Array(blob.content), mime: ref.mime, name: ref.name } };
+      }
+      case 'POST attachments/remove': {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        commandLimiter.check(req.clientKey);
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const requestId = String(b.requestId ?? '');
+        const fileId = String(b.fileId ?? '');
+        const res = await executeCommand(new PgRepository(db), actor, { commandId: String(b.commandId ?? ''), type: 'request.detach', payload: { requestId, fileId } }, { source: 'live' });
+        if (!res.ok) return { status: STATUS_BY_CODE[res.error.code] ?? 400, body: res };
+        // removed from the request → the bytes go too (no copy kept)
+        await db.query('delete from app.attachment_blobs where tenant_id = $1 and file_id = $2 and owner_id = $3', [actor.tenantId, fileId, requestId]);
+        return { status: 200, body: { ok: true } };
       }
       case 'POST ai': {
         // AI actions run on the FULL server data; only the role-filtered briefing leaves the server

@@ -111,6 +111,8 @@ export const PROOF_EVENT_LABEL: Record<string, string> = {
   'claim.returned': '클레임 반품 입고',
   'claim.closed': '클레임 처리 완료',
   'claim.cancelled': '클레임 취소',
+  'request.fileAttached': '요청 파일 첨부',
+  'request.fileRemoved': '요청 파일 삭제',
   'recommendation.adopted': 'AX 추천 채택',
   'recommendation.executed': 'AX 추천 실행 확인',
   'recommendation.result': 'AX 추천 결과 확인',

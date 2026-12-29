@@ -78,7 +78,9 @@
 | `recommendation.dismiss` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | × |
 | `recommendation.refresh` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | × |
 | `request.answer` | ✓ | ✓ | ✓ | ✓ | × | × | × | × |
+| `request.attach` | ✓ | ✓ | ✓ | × | × | × | × | ✓ |
 | `request.cancel` | ✓ | ✓ | ✓ | × | × | × | × | ✓ |
+| `request.detach` | ✓ | ✓ | ✓ | × | × | × | × | ✓ |
 | `request.receive` | ✓ | ✓ | ✓ | ✓ | × | × | × | × |
 | `request.reject` | ✓ | ✓ | ✓ | ✓ | × | × | × | × |
 | `request.submit` | ✓ | ✓ | ✓ | × | × | × | × | ✓ |

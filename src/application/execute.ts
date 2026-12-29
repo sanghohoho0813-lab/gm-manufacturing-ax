@@ -1,4 +1,5 @@
 import { claimHandlers } from './handlers/claims';
+import { attachmentHandlers } from './handlers/attachments';
 import type { Actor, DataSet, RecordSource } from '@/domain/types';
 import { DomainError } from '@/domain/money';
 import { assertCanRun } from '@/domain/permissions';
@@ -19,6 +20,7 @@ export const HANDLERS: Record<string, Handler> = {
   ...systemHandlers,
   ...masterHandlers,
   ...claimHandlers,
+  ...attachmentHandlers,
 };
 
 export interface CommandResult<R = unknown> {

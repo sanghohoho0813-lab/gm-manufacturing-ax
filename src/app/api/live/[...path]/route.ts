@@ -49,6 +49,19 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
   // same order as the sign-in route (2nd red team: the two keyed the same client differently)
   const clientKey = req.headers.get('x-vercel-forwarded-for') || xff[xff.length - 1] || req.headers.get('x-real-ip') || 'local';
   const res = await handleLive(await deps(), { method: req.method, path, query, authorization: req.headers.get('authorization'), clientKey, body });
+  if (res.file) {
+    // B-02: always a download (never rendered in our origin), exact type, no sniffing, no caching
+    return new NextResponse(Buffer.from(res.file.bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': res.file.mime,
+        'Content-Disposition': `attachment; filename="file"; filename*=UTF-8''${encodeURIComponent(res.file.name)}`,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "sandbox; default-src 'none'",
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
   return NextResponse.json(res.body, { status: res.status, headers: { 'Cache-Control': 'no-store' } });
 }
 

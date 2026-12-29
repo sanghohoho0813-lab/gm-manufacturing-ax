@@ -12,6 +12,7 @@
 | `/live/setup` | 최초 설정 1회 | 회사 생성 | △(DB 테스트로 API 검증) | — | — | — | 서버 | LIVE | — |
 | `/live/ax/*` | 운영 AX(아래 AX 경로와 동일 화면) | 역할별 | ✓ | — | — | ✓ | 서버 투영 | LIVE | 없음(계정별) |
 | `/live/portal/*` | 운영 고객 포털 | 요청·발주 | ✓ | — | — | ✓ | 서버 투영 | LIVE | 없음 |
+| `POST /api/live/attachments` · `GET /api/live/attachments/file` · `POST /api/live/attachments/remove` | (6회차 B-02) 요청 첨부 올리기·받기·지우기 | 형식 서명·3MB 검사 → 기록 명령 → 내용 저장 / 투영 ds로 열람 권한 확인 → sha256 재확인 → 다운로드 전용 응답 | ✓(DB 테스트) | — | — | — | 서버 전용 표 | LIVE | 고객 자기 요청만 |
 
 ## 내부 AX (`/{t}/ax/...`)
 

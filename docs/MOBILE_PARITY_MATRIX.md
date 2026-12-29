@@ -68,6 +68,8 @@
 | (6회차 악마판사) 재고 부족 거절 → 일부 먼저 출하 | 오류 아래 `split-open-error` | 같음(본문) | E2E `B-03 split delivery` |
 | (6회차 악마판사) 고객 평가 대신 기록(전화·메일) | 과제 카드·요청 상세 `sample-record-<코드>` → `sample-record-sheet`(`aspect-*`·`sample-record-contact`·`sample-record-save`) | 같은 버튼·같은 창(칩 ≥ 44px) | mobile 테스트 `B-11 follow-up on a phone` |
 | (6회차 악마판사) AI 호출 경고 대시보드 알림 / 기록 50건씩 | 대시보드 `dashboard-ai-burst`(→ `dashboard-ai-burst-open`), 표 아래 `ai-calls-table-more` | 같은 알림(두 보기 공통), 카드 아래 같은 '더 보기'(≥ 44px) | mobile 테스트 `B-16 follow-up on a phone` |
+| (6회차 B-02) 포털: 요청에 파일 첨부·받기·지우기 | 요청 작성 `req-files`(`req-file-input`), 요청 상세 `portal-request-files` | 같은 화면(파일 선택은 휴대폰 사진·파일 앱), 버튼 44px | 다른 고객 파일 접근 불가, 고객은 접수 전후(취소 가능 기간)에만 자기 파일 삭제 | `tests/e2e-mobile/attachments-mobile.spec.ts` |
+| (6회차 B-02) AX: 고객 첨부 확인·받기·추가 | 요청 상세 `ax-request-files` | 같은 화면 | 요청 담당 역할(대표·관리자·영업)만 추가·삭제, 다른 역할은 보기·받기 | `tests/e2e/attachments.spec.ts` |
 | 창 닫기 버튼(전체) | 창 오른쪽 위 `data-close` 44×44 | 같음 | 5-1 터치 목표 |
 | 원가·손익 탭 | 탭(`?tab=` 주소에 남음) | 같은 탭(가로 스크롤) | 매출·마진 권한 없는 역할(연구원)은 두 화면 모두 안내문, 마진 열 없음 |
 | 시연 코스 카드 ↔ 아래 고정 버튼 막대 | 왼쪽 아래 카드 | 카드·알림이 막대 **위**에 뜸(`--mobile-actions-h` 실측), 막대 버튼 44px | mobile "red team v5.3: the demo-course card…" |

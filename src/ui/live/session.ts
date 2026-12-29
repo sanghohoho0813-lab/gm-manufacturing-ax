@@ -227,3 +227,22 @@ async function apiOnce<T>(token: string | null, method: 'GET' | 'POST', path: st
     return { status: 0, body: { ok: false, error: { code: 'NETWORK', message: '네트워크 연결을 확인해 주세요. 입력한 내용은 그대로 남아 있으며, 다시 시도해도 중복 저장되지 않습니다.' } } as T & { ok?: boolean; error?: ApiError } };
   }
 }
+
+/** B-02: downloads a file from the LIVE API with the user's token (renewed once on a 401, like api()). */
+export async function apiDownload(path: string, query: Record<string, string>): Promise<{ ok: true; blob: Blob } | { ok: false; message: string }> {
+  const once = async (token: string | null) => {
+    try {
+      return await fetch(`/api/live/${path}?${new URLSearchParams(query).toString()}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' });
+    } catch {
+      return null;
+    }
+  };
+  let res = await once(await accessToken());
+  if (res?.status === 401 && mem) res = await once(await accessToken(true));
+  if (!res) return { ok: false, message: '네트워크 연결을 확인해 주세요.' };
+  if (res.status !== 200) {
+    const j = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    return { ok: false, message: j?.error?.message ?? '파일을 받지 못했습니다.' };
+  }
+  return { ok: true, blob: await res.blob() };
+}

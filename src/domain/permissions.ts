@@ -26,6 +26,9 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   // customer portal
   'request.submit': ['customer', 'owner', 'manager', 'sales'],
   'request.cancel': ['customer', 'owner', 'manager', 'sales'],
+  // B-02 files on a request (bytes stored beside the record; LIVE only through the upload endpoint)
+  'request.attach': ['customer', 'owner', 'manager', 'sales'],
+  'request.detach': ['customer', 'owner', 'manager', 'sales'],
   'quote.accept': ['customer'],
   'quote.decline': ['customer'],
   'shipment.confirmReceipt': ['customer'],

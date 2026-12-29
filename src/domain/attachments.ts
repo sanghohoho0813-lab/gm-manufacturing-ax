@@ -1,0 +1,65 @@
+import { DomainError } from './money';
+import type { FileRef } from './types';
+
+/**
+ * B-02 (round 6): files a customer (or staff for them) attaches to a request — drawings, specifications, photos.
+ * One rule set for DEMO (browser storage) and LIVE (server-only table): what types, how big, how many, how named,
+ * and that the bytes really are the declared type (a renamed .exe is refused by its signature, not its name).
+ */
+export const ATTACHMENT_MAX_BYTES = 3 * 1024 * 1024;
+export const ATTACHMENTS_PER_REQUEST = 5;
+
+export const ATTACHMENT_TYPES = {
+  'application/pdf': { label: 'PDF', ext: ['pdf'] },
+  'image/png': { label: 'PNG', ext: ['png'] },
+  'image/jpeg': { label: 'JPG', ext: ['jpg', 'jpeg'] },
+  'image/webp': { label: 'WEBP', ext: ['webp'] },
+  'image/vnd.dwg': { label: 'DWG(캐드 도면)', ext: ['dwg'] },
+} as const;
+export type AttachmentMime = keyof typeof ATTACHMENT_TYPES;
+export const ATTACHMENT_ACCEPT = Object.values(ATTACHMENT_TYPES).flatMap((t) => t.ext.map((e) => `.${e}`)).join(',');
+export const ATTACHMENT_RULE_TEXT = `PDF·PNG·JPG·WEBP·DWG, 파일당 3MB, 요청당 ${ATTACHMENTS_PER_REQUEST}개까지`;
+
+export type AttachmentKind = 'drawing' | 'spec' | 'photo' | 'other';
+export const ATTACHMENT_KIND_LABEL: Record<AttachmentKind, string> = { drawing: '도면', spec: '사양서·규격', photo: '사진', other: '기타' };
+
+const startsWith = (b: Uint8Array, sig: number[], at = 0) => sig.every((v, i) => b[at + i] === v);
+const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+
+/** The type the bytes really are (by file signature), or null. */
+export function sniffAttachment(b: Uint8Array): AttachmentMime | null {
+  if (startsWith(b, ascii('%PDF-'))) return 'application/pdf';
+  if (startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (startsWith(b, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WEBP'), 8)) return 'image/webp';
+  if (startsWith(b, ascii('AC10')) && b.length > 6) return 'image/vnd.dwg';
+  return null;
+}
+
+/** File name safe to store and to offer for download: no path, no control or reserved characters, ≤ 100 chars. */
+export function cleanFileName(raw: string): string {
+  const base = String(raw ?? '').split(/[\\/]/).pop() ?? '';
+  const s = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/\s+/g, ' ').trim();
+  if (s.length <= 100) return s;
+  const dot = s.lastIndexOf('.');
+  const ext = dot > 0 && s.length - dot <= 6 ? s.slice(dot) : '';
+  return s.slice(0, 100 - ext.length) + ext;
+}
+
+/** Checks a file before it is stored. Returns its real type; throws a DomainError a person can act on. */
+export function checkAttachment(name: string, bytes: Uint8Array): { name: string; mime: AttachmentMime; size: number } {
+  const clean = cleanFileName(name);
+  if (!clean || clean.startsWith('.')) throw new DomainError('INVALID_FILE', '파일 이름이 올바르지 않습니다.');
+  if (bytes.length === 0) throw new DomainError('INVALID_FILE', `${clean}: 빈 파일입니다.`);
+  if (bytes.length > ATTACHMENT_MAX_BYTES) throw new DomainError('FILE_TOO_LARGE', `${clean}: 3MB를 넘어 올릴 수 없습니다. 파일을 나누거나 담당자에게 메일로 보내 주세요.`);
+  const mime = sniffAttachment(bytes);
+  if (!mime) throw new DomainError('INVALID_FILE', `${clean}: 올릴 수 있는 형식이 아닙니다(${ATTACHMENT_RULE_TEXT}).`);
+  const ext = clean.includes('.') ? clean.slice(clean.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (!(ATTACHMENT_TYPES[mime].ext as readonly string[]).includes(ext)) throw new DomainError('INVALID_FILE', `${clean}: 파일 내용(${ATTACHMENT_TYPES[mime].label})과 확장자가 다릅니다.`);
+  return { name: clean, mime, size: bytes.length };
+}
+
+/** A stored file (has content) vs. an older demo record that kept only the name. */
+export const hasContent = (f: FileRef) => typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256);
+
+export const FILE_ID = /^f_[a-f0-9]{32}$/;

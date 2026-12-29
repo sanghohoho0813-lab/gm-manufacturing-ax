@@ -39,7 +39,7 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
   it('migrations are re-runnable and the empty database has no data', async () => {
     await migrate(t.db); // second run must not fail or duplicate
     const v = await t.db.query<{ version: string }>('select version from app.schema_migrations order by version');
-    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key', '008_quality_claims']);
+    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key', '008_quality_claims', '009_attachments']);
     for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands']) {
       expect((await t.db.query(`select 1 from app.${table}`)).rowCount).toBe(0);
     }
@@ -400,6 +400,49 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     for (let i = 0; i < 20; i++) await recordAiCall(t.db, tenant, { id: `aic_cover_${i}`, at: new Date(Date.now() + 1000 + i).toISOString(), memberId: 'm_flood', memberName: '홍수', role: 'sales', kind: 'dashboard', productIds: [], qtyBuckets: [], outcome: 'ok' });
     const kept = await listAiCalls(t.db, tenant, since, 200_000, 10);
     expect(kept.filter((r) => r.memberId === 'm_flood').every((r) => r.kind === 'quote_analysis')).toBe(true);
+  });
+
+  it('B-02 request files over the API: checked bytes stored server-side, only people who see the request get them, removal deletes the bytes', async () => {
+    const reqId = (await custA.ok<{ requestId: string }>('request.submit', { type: 'inquiry', message: '도면 첨부 문의(LIVE)' })).requestId;
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(2000, 7)]);
+    const up = (u: ApiUser, body: Record<string, unknown>) => u.req('POST', 'attachments', { tenant: u.tenant, requestId: reqId, kind: 'drawing', commandId: cmdId(), ...body });
+    // the generic command endpoint cannot create a file record without the file
+    expect((await custA.cmd('request.attach', { requestId: reqId, fileId: `f_${'0'.repeat(32)}`, name: 'x.pdf', mime: 'application/pdf', size: 10, sha256: 'a'.repeat(64) })).status).toBe(403);
+    // a renamed program and a type/extension mismatch are refused before anything is stored
+    expect((await up(custA, { name: 'setup.pdf', data: Buffer.from('MZ\x90\x00rest').toString('base64') })).status).toBe(400);
+    expect((await up(custA, { name: '도면.png', data: pdf.toString('base64') })).status).toBe(400);
+    // another customer cannot attach to it
+    expect((await up(custB, { name: '도면.pdf', data: pdf.toString('base64') })).status).toBe(403);
+    const commandId = cmdId();
+    const ok = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: reqId, kind: 'drawing', commandId, name: '..\\도면 A.pdf', data: pdf.toString('base64') });
+    expect(ok.status).toBe(200);
+    const fileId = (ok.body as { result: { fileId: string } }).result.fileId;
+    // a retried upload (same key) is the same file, stored once
+    const again = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: reqId, kind: 'drawing', commandId, name: '..\\도면 A.pdf', data: pdf.toString('base64') });
+    expect((again.body as { replayed?: boolean }).replayed).toBe(true);
+    expect((await t.db.query('select count(*)::int as n from app.attachment_blobs where owner_id = $1', [reqId])).rows[0]).toEqual({ n: 1 });
+    // the customer and staff download the same bytes; another customer gets nothing
+    const get = (u: ApiUser) => u.req('GET', 'attachments/file', null, { tenant: u.tenant!, requestId: reqId, fileId });
+    const mine = await get(custA);
+    expect(mine.status).toBe(200);
+    expect(Buffer.from(mine.file!.bytes).equals(pdf)).toBe(true);
+    expect(mine.file).toMatchObject({ mime: 'application/pdf', name: '도면 A.pdf' });
+    expect((await get(sales)).status).toBe(200);
+    expect((await get(custB)).status).toBe(404);
+    // tampered bytes are not served as the recorded file
+    await t.db.query("update app.attachment_blobs set content = decode(repeat('00', size), 'hex') where file_id = $1", [fileId]);
+    expect((await get(custA)).status).toBe(404);
+    // removal (customer, request still waiting) deletes the record and the bytes
+    expect((await custA.req('POST', 'attachments/remove', { tenant: custA.tenant, requestId: reqId, fileId, commandId: cmdId() })).status).toBe(200);
+    expect((await t.db.query('select count(*)::int as n from app.attachment_blobs where file_id = $1', [fileId])).rows[0]).toEqual({ n: 0 });
+    const snap = (await custA.snapshot('portal')).body as { ds: DataSet };
+    expect(snap.ds.requests[reqId].attachments).toEqual([]);
+    // the blob table is closed to database client roles
+    const c = new pg.Client({ connectionString: t.url });
+    await c.connect();
+    await c.query('set role authenticated');
+    await expect(c.query('select * from app.attachment_blobs')).rejects.toThrow(/permission denied/);
+    await c.end();
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {

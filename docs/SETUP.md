@@ -42,8 +42,10 @@ Supabase SQL Editor에서 아래 파일을 **번호 순서대로** 실행합니�
 | 5 | `supabase/migrations/005_partial_shipment.sql` | (6회차) 주문 상태 `partially_shipped`(분할 출하) 허용 — 상태 검증 함수 교체 |
 | 6 | `supabase/migrations/006_ai_calls.sql` | (6회차) AI·견적 분석 호출 기록 표 `app.ai_calls`(추가만 가능, RLS·권한 회수) |
 | 7 | `supabase/migrations/007_ai_calls_tenant_key.sql` | (6회차 악마판사) `app.ai_calls` 기본키를 회사별 `(tenant_id, id)`로 — 백업을 새 회사로 복원할 때 원본 기록과 충돌하지 않음. 백업 파일에 AI 호출 기록 포함(건수 검증) |
+| 8 | `supabase/migrations/008_quality_claims.sql` | (6회차) 품질 클레임 기록 `claims` 컬렉션 허용·상태 검증 |
+| 9 | `supabase/migrations/009_attachments.sql` | (6회차 B-02) 고객 요청 첨부 파일 내용 표 `app.attachment_blobs`(서버만 접근, RLS·권한 회수, 3MB·형식 검사, 크기 일치 검사) |
 
-확인: SQL Editor에서 `select * from app.schema_migrations;` → 4행.
+확인: SQL Editor에서 `select * from app.schema_migrations;` → 9행(001~009).
 
 ## 3단계 — 환경변수 설정 후 LIVE 빌드·배포
 

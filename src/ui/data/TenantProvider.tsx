@@ -1,5 +1,6 @@
 'use client';
 
+import { demoBlobKey, demoFiles, fileMessage, newFileId, noContent, readChecked, type FilesPort } from './files';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Actor, DataSet, Member } from '@/domain/types';
 import { getProfile, type TenantProfile } from '@/config/tenants';
@@ -41,6 +42,8 @@ export interface TenantCtx {
   storageWarning: string | null;
   replaceAll: (ds: DataSet) => void;
   rawForExport: () => DataSet;
+  /** B-02: request files (DEMO: this browser · LIVE: server). */
+  files: FilesPort;
 }
 
 const Ctx = createContext<TenantCtx | null>(null);
@@ -110,7 +113,44 @@ export function DemoTenantProvider({ slug, surface, children }: { slug: string; 
     (type, payload, opts = {}) => executeCommand(repo, actor, { commandId: opts.commandId ?? newId('cmd'), type, payload, expectedVersions: opts.expectedVersions }),
     [repo, actor],
   );
+  const files = useMemo<FilesPort>(() => ({
+    async upload(requestId, file, kind) {
+      let f;
+      try {
+        f = await readChecked(file);
+      } catch (e) {
+        return { ok: false, message: fileMessage(e) };
+      }
+      const fileId = newFileId();
+      const key = demoBlobKey(raw.meta.tenantId, fileId);
+      try {
+        await demoFiles.put(key, { bytes: f.bytes, mime: f.mime, sha256: f.sha256 });
+      } catch {
+        return { ok: false, message: '이 브라우저에 파일을 저장하지 못했습니다(저장 공간·사생활 보호 모드 확인).' };
+      }
+      const r = await dispatch<{ fileId: string }>('request.attach', { requestId, fileId, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, kind });
+      if (!r.ok) {
+        await demoFiles.del(key).catch(() => undefined);
+        return { ok: false, message: r.error.message };
+      }
+      return { ok: true, fileId };
+    },
+    async open(_requestId, ref) {
+      const missing = noContent(ref);
+      if (missing) return { ok: false, message: missing };
+      const v = await demoFiles.get(demoBlobKey(raw.meta.tenantId, ref.fileId)).catch(() => undefined);
+      if (!v || v.sha256 !== ref.sha256) return { ok: false, message: '이 브라우저에 파일 내용이 없습니다(시연 데이터는 파일을 올린 브라우저에만 저장됩니다).' };
+      return { ok: true, blob: new Blob([v.bytes as BlobPart], { type: v.mime }) };
+    },
+    async remove(requestId, ref) {
+      const r = await dispatch('request.detach', { requestId, fileId: ref.fileId });
+      if (!r.ok) return { ok: false, message: r.error.message };
+      await demoFiles.del(demoBlobKey(raw.meta.tenantId, ref.fileId)).catch(() => undefined);
+      return { ok: true };
+    },
+  }), [dispatch, raw.meta.tenantId]);
   const value: TenantCtx = {
+    files,
     profile,
     mode: 'DEMO',
     surface,

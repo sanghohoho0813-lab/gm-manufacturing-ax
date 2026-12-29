@@ -1,0 +1,83 @@
+'use client';
+import { useRef, useState } from 'react';
+import { Download, FileText, Image as ImageIcon, Paperclip, Trash2 } from 'lucide-react';
+import { ATTACHMENT_ACCEPT, ATTACHMENT_KIND_LABEL, ATTACHMENT_RULE_TEXT, ATTACHMENTS_PER_REQUEST, hasContent, type AttachmentKind } from '@/domain/attachments';
+import type { CustomerRequest, FileRef } from '@/domain/types';
+import { useTenant } from '../data/TenantProvider';
+import { saveBlob } from '../data/files';
+import { Button, Select } from './ui';
+
+const OPEN = ['submitted', 'received', 'in_progress', 'answered'];
+const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+
+/**
+ * B-02: files on a request — same component in the customer portal and in Business AX, on PC and phone.
+ * Customers add while the request is open and remove their own until the plant starts on it; staff add and remove.
+ */
+export function RequestFiles({ request: r, testId = 'request-files' }: { request: CustomerRequest; testId?: string }) {
+  const { files, actor, canRun, mode } = useTenant();
+  const input = useRef<HTMLInputElement>(null);
+  const [kind, setKind] = useState<AttachmentKind>('drawing');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const isCustomer = actor.role === 'customer';
+  const mayAdd = canRun('request.attach') && OPEN.includes(r.status) && r.attachments.length < ATTACHMENTS_PER_REQUEST;
+  const mayRemove = (f: FileRef) => canRun('request.detach') && (!isCustomer || (f.uploadedBy !== 'staff' && ['submitted', 'received'].includes(r.status)));
+
+  async function add(list: FileList | null) {
+    if (!list?.length) return;
+    setMsg(null);
+    const room = ATTACHMENTS_PER_REQUEST - r.attachments.length;
+    const picked = [...list].slice(0, room);
+    const errors: string[] = [];
+    for (const f of picked) {
+      setBusy(`${f.name} 올리는 중…`);
+      const res = await files.upload(r.id, f, kind);
+      if (!res.ok) errors.push(res.message);
+    }
+    if (list.length > room) errors.push(`요청 하나에 ${ATTACHMENTS_PER_REQUEST}개까지라 ${list.length - room}개는 올리지 않았습니다.`);
+    setBusy(null);
+    if (input.current) input.current.value = '';
+    setMsg(errors.length ? { tone: 'err', text: errors.join(' ') } : { tone: 'ok', text: `${picked.length}개 파일을 붙였습니다.` });
+  }
+
+  return (
+    <div className="mt-4 rounded-xl border border-line p-3" data-testid={testId}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[0.86rem] font-semibold"><Paperclip className="h-4 w-4" aria-hidden /> 첨부 파일 {r.attachments.length}/{ATTACHMENTS_PER_REQUEST}</div>
+        {mode === 'DEMO' && <span className="text-[0.72rem] text-muted">시연: 파일은 이 브라우저에만 저장됩니다</span>}
+      </div>
+      {r.attachments.length === 0 ? (
+        <p className="mt-1 text-[0.8rem] text-muted">붙인 파일이 없습니다.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-line">
+          {r.attachments.map((f) => (
+            <li key={f.fileId} className="flex flex-wrap items-center gap-2 py-2 text-[0.84rem]" data-testid={`${testId}-item`}>
+              {f.mime.startsWith('image/') && f.mime !== 'image/vnd.dwg' ? <ImageIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden /> : <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />}
+              <span className="min-w-0 flex-1 break-all">{f.name}</span>
+              <span className="text-[0.74rem] text-muted">{f.kind ? ATTACHMENT_KIND_LABEL[f.kind] : '파일'} · {kb(f.size)}{f.uploadedBy ? ` · ${f.uploadedBy === 'customer' ? '고객' : '담당자'}` : ''}{hasContent(f) ? '' : ' · 이름만 기록'}</span>
+              <span className="flex gap-1">
+                <Button size="sm" variant="secondary" disabled={!hasContent(f)} onClick={async () => { const res = await files.open(r.id, f); if (res.ok) saveBlob(res.blob, f.name); else setMsg({ tone: 'err', text: res.message }); }} data-testid={`${testId}-open`}><Download className="h-4 w-4" aria-hidden /> 받기</Button>
+                {mayRemove(f) && <Button size="sm" variant="ghost" aria-label={`${f.name} 삭제`} onClick={async () => { const res = await files.remove(r.id, f); setMsg(res.ok ? { tone: 'ok', text: `${f.name}을(를) 지웠습니다.` } : { tone: 'err', text: res.message }); }} data-testid={`${testId}-remove`}><Trash2 className="h-4 w-4" aria-hidden /></Button>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {mayAdd && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Select aria-label="파일 종류" className="h-11 w-36" value={kind} onChange={(e) => setKind(e.target.value as AttachmentKind)} data-testid={`${testId}-kind`}>
+            {(Object.keys(ATTACHMENT_KIND_LABEL) as AttachmentKind[]).map((k) => <option key={k} value={k}>{ATTACHMENT_KIND_LABEL[k]}</option>)}
+          </Select>
+          <label className="press inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-line px-3 text-[0.84rem] font-medium hover:bg-canvas">
+            <Paperclip className="h-4 w-4" aria-hidden /> 파일 붙이기
+            <input ref={input} type="file" multiple accept={ATTACHMENT_ACCEPT} className="sr-only" onChange={(e) => void add(e.target.files)} data-testid={`${testId}-input`} />
+          </label>
+          <span className="text-[0.74rem] text-muted">{ATTACHMENT_RULE_TEXT}</span>
+        </div>
+      )}
+      {busy && <p className="mt-2 text-[0.8rem] text-muted" role="status">{busy}</p>}
+      {msg && <p className={`mt-2 text-[0.8rem] ${msg.tone === 'err' ? 'text-danger' : 'text-success'}`} role={msg.tone === 'err' ? 'alert' : 'status'} data-testid={`${testId}-msg`}>{msg.text}</p>}
+    </div>
+  );
+}
