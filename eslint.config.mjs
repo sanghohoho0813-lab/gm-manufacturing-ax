@@ -49,4 +49,20 @@ export default [
       ],
     },
   },
+  // B-13: dependencies point inward — calculation rules (domain) and the command layer (application) never import
+  // screens, routes, the server, DB adapters or demo seeds, and stay framework-free (shared by DEMO and LIVE)
+  {
+    files: ['src/domain/**/*.ts', 'src/application/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['@/ui/*', '@/app/*', '@/server/*', '@/infrastructure/*', '@/seed/*', '**/ui/**', '**/app/**', '**/server/**', '**/infrastructure/**', '**/seed/**'], message: 'B-13: domain/application must not depend on UI, routes, server, DB adapters or demo seeds.' },
+            { group: ['react', 'react-dom', 'react/*', 'next', 'next/*'], message: 'B-13: domain/application are framework-free.' },
+          ],
+        },
+      ],
+    },
+  },
 ];

@@ -38,6 +38,7 @@
 
 - 계산·규칙 SSOT: `src/domain/engines/*` (원가·재고·스케줄·통합생산·품질·배합·KPI), 상태기계 `src/domain/stateMachines.ts`, 권한·투영 `src/domain/permissions.ts`
 - 모든 쓰기: 명령 계층 `src/application/execute.ts` + `handlers/*` (권한 → 중복방지 → 상태기계 → 트랜잭션). 화면에서 직접 데이터 수정 금지.
+- 의존 방향(B-13, lint로 강제): `src/domain`·`src/application`은 UI·라우트·서버·DB 어댑터·시드·React/Next를 import하지 않는다(DEMO·LIVE 공용 규칙).
 - AI: `src/config/aiSpots.ts`(registry·역할) → `src/domain/ai/actions.ts`(단일 dispatcher, DEMO 어댑터·LIVE 서버 공용) → `briefings.ts`(규칙 엔진). 숫자는 엔진에서만.
 - LIVE: `supabase/migrations/*`, `src/infrastructure/pg/*`, `src/server/liveApi.ts`, `src/app/api/live/[...path]/route.ts`. DEMO 데이터는 브라우저 localStorage.
 - UI: `src/ui/*` (보기 모드 `src/ui/shell/ViewMode.tsx`, 환경설정 `src/ui/prefs.tsx`).
