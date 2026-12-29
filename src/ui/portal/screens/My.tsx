@@ -10,7 +10,7 @@ import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tab
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
 import { CONSENT_METHOD_LABEL, shipProgress } from '@/domain/shipping';
-import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects, type SampleAspect } from '@/domain/sampleFeedback';
+import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects, sampleGoesToResearch, type SampleAspect } from '@/domain/sampleFeedback';
 import { isQuoteExpired, orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
 import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
@@ -35,6 +35,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const [confirmQuote, setConfirmQuote] = useState<string | null>(null);
   const [reorderDraft, setReorderDraft] = useState<{ orderId: string; lines: { productId: string; qty: number }[]; due: string } | null>(null);
   const [feedback, setFeedback] = useState<{ id: string; ok: boolean; note: string; aspects: SampleAspect[] } | null>(null);
+  const feedbackSample = feedback ? ds.samples[feedback.id] : undefined;
   const me = member.customerId ? ds.customers[member.customerId] : null;
   const requests = Object.values(ds.requests).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const quotes = Object.values(ds.quotes).sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''));
@@ -184,7 +185,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                     <div className="font-bold text-ink">보내신 평가</div>
                     {(s.aspects?.length ?? 0) > 0 && <div>{s.aspects!.map((a) => SAMPLE_ASPECTS[a].label).join(' · ')}</div>}
                     {s.feedbackNote && <div className="mt-0.5 whitespace-pre-wrap">{s.feedbackNote}</div>}
-                    <div className="mt-1 text-muted">연구 담당자가 다음 시험에서 이 항목을 다시 확인합니다.</div>
+                    <div className="mt-1 text-muted">{sampleGoesToResearch(ds, s) ? '연구 담당자에게 전달되어 다음 시험에서 이 항목을 확인합니다(결과를 미리 약속하지는 않습니다).' : '영업 담당자가 확인한 뒤 연락드립니다.'}</div>
                   </div>
                 )}
                 {s.status === 'shipped' && <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => setFeedback({ id: s.id, ok: true, note: '', aspects: [] })} data-testid={`sample-ok-${s.id}`}>적합 회신</Button><Button size="sm" variant="secondary" onClick={() => setFeedback({ id: s.id, ok: false, note: '', aspects: [] })} data-testid={`sample-ng-${s.id}`}>부적합 회신</Button></div>}
@@ -227,7 +228,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
           </div>
         )}
       </Modal>
-      <Modal open={!!feedback} onClose={() => setFeedback(null)} title={feedback?.ok ? '샘플 평가 회신 — 적합' : '샘플 평가 회신 — 부적합'} size="sm" testId="sample-feedback-sheet" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} disabled={!!feedback && ((!feedback.ok && feedback.aspects.length === 0 && feedback.note.trim().length < 2) || (feedback.aspects.includes('other') && feedback.note.trim().length < 2))} onClick={async () => { if (!feedback) return; const r = await run('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note, aspects: feedback.aspects }); if (r.ok) { setFeedback(null); toast('평가 결과를 보냈습니다. 연구 담당자에게 전달됩니다.'); } }} data-testid="sample-feedback-send">보내기</Button></>}>
+      <Modal open={!!feedback} onClose={() => setFeedback(null)} title={feedback?.ok ? '샘플 평가 회신 — 적합' : '샘플 평가 회신 — 부적합'} size="sm" testId="sample-feedback-sheet" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} disabled={!!feedback && ((!feedback.ok && feedback.aspects.length === 0 && feedback.note.trim().length < 2) || (feedback.aspects.includes('other') && feedback.note.trim().length < 2))} onClick={async () => { if (!feedback) return; const r = await run<{ toResearch: boolean }>('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note, aspects: feedback.aspects }); if (r.ok) { setFeedback(null); toast(r.result?.toResearch ? '평가 결과를 보냈습니다. 연구 담당자에게 전달됩니다.' : '평가 결과를 보냈습니다. 영업 담당자가 확인한 뒤 연락드립니다.'); } }} data-testid="sample-feedback-send">보내기</Button></>}>
         {feedback && (
           <div className="space-y-3">
             <fieldset>
@@ -245,7 +246,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
               </div>
             </fieldset>
             <Field label={feedback.aspects.includes('other') || (!feedback.ok && feedback.aspects.length === 0) ? '평가 의견 (필수)' : '평가 의견(선택)'}><Textarea value={feedback.note} onChange={(e) => setFeedback({ ...feedback, note: e.target.value })} placeholder="예: 시험 부위, 사용 조건, 기존 제품과 비교한 느낌" data-testid="sample-feedback-note" /></Field>
-            <p className="text-[0.76rem] text-muted">고르신 항목은 연구 담당자에게 그대로 전달되어 다음 시험에서 확인할 항목이 됩니다. 결과를 미리 약속하지는 않습니다.</p>
+            <p className="text-[0.76rem] text-muted">{feedbackSample && sampleGoesToResearch(ds, feedbackSample) ? '고르신 항목은 연구 담당자에게 그대로 전달되어 다음 시험에서 확인할 항목이 됩니다.' : '고르신 항목은 영업 담당자에게 전달되고, 확인한 뒤 연락드립니다.'} 결과를 미리 약속하지는 않습니다.</p>
           </div>
         )}
       </Modal>

@@ -49,12 +49,33 @@ export function contradictoryAspects(aspects: SampleAspect[]): [SampleAspect, Sa
   return OPPOSITES.find(([a, b]) => aspects.includes(a) && aspects.includes(b)) ?? null;
 }
 
-/** Samples whose evaluation belongs to a project: sent from one of its formulations, or for its request. */
+/**
+ * The R&D project a sample's evaluation goes to: the project made for its request (or linked to it);
+ * otherwise an internal project (no request, no other customer) that made the formulation.
+ * Never a project made for ANOTHER customer, even if its formulation was the base.
+ */
+export function sampleProjectId(ds: DataSet, s: Sample): string | null {
+  const r = s.requestId ? ds.requests[s.requestId] : undefined;
+  if (r?.linkedProjectId && ds.projects[r.linkedProjectId]) return r.linkedProjectId;
+  const forRequest = s.requestId ? Object.values(ds.projects).find((p) => p.requestId === s.requestId) : undefined;
+  if (forRequest) return forRequest.id;
+  const fp = s.formulationId ? ds.formulations[s.formulationId]?.projectId : null;
+  const internal = fp ? ds.projects[fp] : undefined;
+  return internal && !internal.requestId && (!internal.customerId || internal.customerId === s.customerId) ? internal.id : null;
+}
+
+/** True when a researcher will actually receive this evaluation (the sample's project is still open). */
+export function sampleGoesToResearch(ds: DataSet, s: Sample): boolean {
+  const id = sampleProjectId(ds, s);
+  const p = id ? ds.projects[id] : undefined;
+  return !!p && !['transferred', 'dropped'].includes(p.status);
+}
+
+/** Samples whose evaluation belongs to a project (see sampleProjectId), newest first. */
 export function projectSamples(ds: DataSet, projectId: string): Sample[] {
-  const p = ds.projects[projectId];
-  if (!p) return [];
+  if (!ds.projects[projectId]) return [];
   return Object.values(ds.samples)
-    .filter((s) => (s.formulationId && ds.formulations[s.formulationId]?.projectId === projectId) || (p.requestId && s.requestId === p.requestId))
+    .filter((s) => sampleProjectId(ds, s) === projectId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -69,29 +90,25 @@ export interface FeedbackFocus {
 }
 
 /**
- * The properties customers asked to change in this project, from returned evaluations only.
- * When two evaluations disagree on direction, the newest one wins (the customer's latest word).
+ * The properties the customer asked to change, from the LATEST returned evaluation of this project only:
+ * a later round that passes (or no longer mentions an issue) clears it — older rounds stay in the history.
  */
 export function projectFeedbackFocus(ds: DataSet, projectId: string): FeedbackFocus[] {
+  const latest = projectSamples(ds, projectId)
+    .filter((s) => s.status === 'feedback_received')
+    .sort((a, b) => (b.feedbackAt ?? b.createdAt).localeCompare(a.feedbackAt ?? a.createdAt))[0];
+  if (!latest) return [];
   const out = new Map<PropertyKey, FeedbackFocus>();
-  for (const s of projectSamples(ds, projectId)) {
-    if (s.status !== 'feedback_received') continue;
-    for (const a of s.aspects ?? []) {
-      const m = SAMPLE_ASPECTS[a];
-      if (!m?.property || !m.need) continue;
-      const cur = out.get(m.property);
-      if (cur) {
-        if (cur.need === m.need && !cur.samples.includes(s.code)) cur.samples.push(s.code);
-        continue; // newest first → an older opposite request does not override
-      }
-      out.set(m.property, {
-        property: m.property,
-        need: m.need,
-        needLabel: m.needLabel,
-        samples: [s.code],
-        categories: (Object.entries(CATEGORY_IMPACT) as [MaterialCategory, PropertyKey[]][]).filter(([, ps]) => ps.includes(m.property!)).map(([c]) => c),
-      });
-    }
+  for (const a of latest.aspects ?? []) {
+    const m = SAMPLE_ASPECTS[a];
+    if (!m?.property || !m.need || out.has(m.property)) continue;
+    out.set(m.property, {
+      property: m.property,
+      need: m.need,
+      needLabel: m.needLabel,
+      samples: [latest.code],
+      categories: (Object.entries(CATEGORY_IMPACT) as [MaterialCategory, PropertyKey[]][]).filter(([, ps]) => ps.includes(m.property!)).map(([c]) => c),
+    });
   }
   return [...out.values()];
 }

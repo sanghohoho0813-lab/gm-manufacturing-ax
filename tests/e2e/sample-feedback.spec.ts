@@ -42,6 +42,8 @@ test('B-11: sample → customer plain-language evaluation → project focus, tes
   const sent = page.locator('[data-testid^="sample-sent-"]').first();
   await expect(sent).toContainText('굳는 데 너무 오래 걸려요');
   await expect(sent).toContainText('잘 붙지 않거나 떨어져요');
+  // this sample belongs to an open R&D project → the customer is told a researcher receives it (no promise of results)
+  await expect(sent).toContainText('연구 담당자에게 전달');
   await expect(page.locator('main')).not.toContainText(/F-GE430|gm_f430/);
 
   // back in the AX the project shows the new focus and pre-selects it for the next test
@@ -49,12 +51,14 @@ test('B-11: sample → customer plain-language evaluation → project focus, tes
   await setRole(page, 'gm_u_res');
   await expect(page.getByTestId('project-feedback-focus')).toContainText('표면 경화시간 단축');
   await expect(page.getByTestId('project-feedback-focus')).toContainText('접착강도 보강');
+  // the focus is the latest round only — the earlier round's remarks stay in the sample history
+  await expect(page.getByTestId('project-feedback-focus')).not.toContainText('열전도율 보강');
   await page.getByTestId('plan-F-GE430-D2').click();
   for (const k of ['tackFreeMin', 'adhesionMPa', 'thermalCondW', 'viscosityPas']) await expect(page.getByTestId(`plan-prop-${k}`)).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   // substitution candidates touching those properties are marked (relevance, not a promise)
   await page.goto('/gm/ax/formulation');
   await page.getByTestId('prj-select').selectOption('gm_prj_02');
-  await expect(page.getByTestId('variant-customer').first()).toContainText('효과는 시험으로 확인');
+  await expect(page.getByTestId('variant-customer').first()).toContainText('좋아질지 나빠질지는 시험 전 알 수 없음');
   expect(errors).toEqual([]);
 });

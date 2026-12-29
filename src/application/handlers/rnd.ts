@@ -6,7 +6,7 @@ import { PROPERTY_KEYS, approvalReadiness, effectiveExcludedTags, evaluateExperi
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import type { Handler } from './sales';
-import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects } from '@/domain/sampleFeedback';
+import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects, sampleProjectId } from '@/domain/sampleFeedback';
 
 function requireRnd(tx: Tx) {
   if (tx.ds.meta.type !== 'materials_rnd') throw new DomainError('MODULE_DISABLED', '이 기업 유형에서는 연구개발 모듈을 사용하지 않습니다.');
@@ -337,9 +337,9 @@ export const rndHandlers: Record<string, Handler> = {
     tx.update('samples', s.id, { status: 'feedback_received', feedback, feedbackNote: note, aspects, feedbackAt: tx.now }, '샘플 평가 회신');
     const summary = aspects.length ? aspects.map((a) => SAMPLE_ASPECTS[a].needLabel).join(', ') : feedback === 'approved' ? '지적 사항 없음' : '항목 미선택';
     tx.insert('tasks', { title: `샘플 평가 회신(${feedback === 'approved' ? '적합' : '부적합'}): ${s.code}`, kind: 'sample', assigneeRole: 'sales', assigneeId: null, refType: 'sample', refId: s.id, dueAt: null, status: 'open', completedAt: null });
-    // (B-11) the evaluation goes back to the R&D project that made the formulation (or owns the request)
-    const fromFormulation = s.formulationId ? tx.find('formulations', s.formulationId)?.projectId : null;
-    const prj = (fromFormulation ? tx.find('projects', fromFormulation) : null) ?? tx.all('projects').find((x) => x.requestId === s.requestId) ?? null;
+    // (B-11) the evaluation goes back to the R&D project of its request — never to a project made for another customer
+    const prjId = sampleProjectId(tx.view(), s);
+    const prj = prjId ? tx.find('projects', prjId) ?? null : null;
     if (prj) {
       if (!['transferred', 'dropped'].includes(prj.status)) {
         tx.insert('tasks', { title: `고객 샘플 평가 반영 검토: ${prj.code} — ${summary}`, kind: 'rnd', assigneeRole: 'researcher', assigneeId: prj.leadResearcherId, refType: 'project', refId: prj.id, dueAt: null, status: 'open', completedAt: null });
@@ -347,7 +347,8 @@ export const rndHandlers: Record<string, Handler> = {
       tx.event({ eventType: 'project.customerFeedback', entityType: 'project', entityId: prj.id, correlationId: s.requestId, result: `${s.code} ${feedback === 'approved' ? '적합' : '부적합'} — ${summary}` });
     }
     tx.event({ eventType: 'sample.feedback', entityType: 'sample', entityId: s.id, correlationId: s.requestId, result: feedback });
-    return { ok: true, projectId: prj?.id ?? null };
+    // the customer learns only whether a researcher receives it — not the internal project id
+    return { ok: true, toResearch: !!prj && !['transferred', 'dropped'].includes(prj.status) };
   },
 };
 

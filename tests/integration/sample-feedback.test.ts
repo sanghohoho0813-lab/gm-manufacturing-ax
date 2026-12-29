@@ -4,7 +4,7 @@ import { seedTypeB } from '@/seed/typeB';
 import { Harness, actorFor } from './helpers';
 import { projectDataSet } from '@/domain/permissions';
 import { generateVariants } from '@/domain/engines/formulation';
-import { projectFeedbackFocus, projectSamples } from '@/domain/sampleFeedback';
+import { projectFeedbackFocus, projectSamples, sampleGoesToResearch, sampleProjectId } from '@/domain/sampleFeedback';
 
 const NOW = '2026-11-30T01:00:00.000Z';
 
@@ -26,11 +26,12 @@ describe('B-11 (TYPE A): customer sample evaluation → R&D project', () => {
     expect(v.length).toBeGreaterThan(0);
     expect(v.some((x) => x.customerRelated.length > 0)).toBe(true);
     for (const x of v) for (const k of focus.map((f) => f.property)) expect(x.propertiesToMeasure).toContain(k);
-    const firstUnrelated = v.findIndex((x) => !x.forced && x.violations.length === 0 && x.customerRelated.length === 0);
-    const lastRelated = v.map((x, i) => (!x.forced && x.violations.length === 0 && x.customerRelated.length > 0 ? i : -1)).filter((i) => i >= 0).pop() ?? -1;
-    if (firstUnrelated >= 0 && lastRelated >= 0) expect(lastRelated).toBeLessThan(firstUnrelated);
+    // (red team) the flag says "this swap changes what the customer complained about" — not that it fixes it:
+    // it must not lift a candidate in the ranking (the order is the same with or without customer focus)
+    const plain = generateVariants(ds, 'gm_f410', { ...req, customerFocus: [] });
+    expect(v.map((x) => x.key)).toEqual(plain.map((x) => x.key));
     // without customer focus nothing is flagged
-    expect(generateVariants(ds, 'gm_f410', { ...req, customerFocus: [] }).every((x) => x.customerRelated.length === 0)).toBe(true);
+    expect(plain.every((x) => x.customerRelated.length === 0)).toBe(true);
   });
 
   it('second-round sample from the project → customer picks plain-language problems → researcher task + project history; customer never sees the formulation', async () => {
@@ -51,8 +52,9 @@ describe('B-11 (TYPE A): customer sample evaluation → R&D project', () => {
     expect((await h.fail('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['constructor'] })).code).toBe('INVALID_INPUT');
     expect((await h.fail('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'rejected', aspects: 'cure_slow' })).code).toBe('INVALID_INPUT');
     expect((await h.fail('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['other'], note: '' })).code).toBe('REQUIRED');
-    const r = await h.ok<{ projectId: string | null }>('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['cure_slow', 'cure_slow', 'adhesion_weak'], note: '도포 후 2시간이 지나도 끈적임' });
-    expect(r.projectId).toBe('gm_prj_02');
+    const r = await h.ok<Record<string, unknown>>('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['cure_slow', 'cure_slow', 'adhesion_weak'], note: '도포 후 2시간이 지나도 끈적임' });
+    // the customer learns that a researcher receives it — not the internal project id
+    expect(r).toEqual({ ok: true, toResearch: true });
     ds = await h.ds();
     expect(ds.samples[sampleId].aspects).toEqual(['cure_slow', 'adhesion_weak']); // duplicates removed
     const task = Object.values(ds.tasks).find((t) => t.refType === 'project' && t.refId === 'gm_prj_02' && t.status === 'open');
@@ -60,8 +62,8 @@ describe('B-11 (TYPE A): customer sample evaluation → R&D project', () => {
     expect(task?.assigneeId).toBe('gm_u_res');
     expect(task?.title).toContain('표면 경화시간 단축');
     expect(ds.proofEvents.some((e) => e.eventType === 'project.customerFeedback' && e.entityId === 'gm_prj_02' && /부적합/.test(e.result ?? ''))).toBe(true);
-    // the newest evaluation is first: cure time + adhesion join heat transfer + viscosity
-    expect(projectFeedbackFocus(ds, 'gm_prj_02').map((f) => f.property)).toEqual(['tackFreeMin', 'adhesionMPa', 'thermalCondW', 'viscosityPas']);
+    // the focus is the LATEST evaluation (cure time + adhesion); the earlier round stays in the history
+    expect(projectFeedbackFocus(ds, 'gm_prj_02').map((f) => f.property)).toEqual(['tackFreeMin', 'adhesionMPa']);
     expect(projectSamples(ds, 'gm_prj_02')).toHaveLength(2);
     // the customer's view: own samples, words they chose — no formulation, no project internals, no tasks/events
     const view = projectDataSet(ds, actorFor(ds, 'gm_cu_c07'), NOW);
@@ -87,7 +89,49 @@ describe('B-11 (TYPE A): customer sample evaluation → R&D project', () => {
     ds = await h.ds();
     expect(Object.values(ds.tasks).some((t) => t.refType === 'project' && t.refId === 'gm_prj_02' && t.status === 'open')).toBe(false);
     expect(ds.proofEvents.some((e) => e.eventType === 'project.customerFeedback' && /적합/.test(e.result ?? ''))).toBe(true);
-    // the newest word wins on a property: 'sags' (thicker) overrides the earlier 'hard to apply' (thinner)
-    expect(projectFeedbackFocus(ds, 'gm_prj_02').find((f) => f.property === 'viscosityPas')?.need).toBe('higher');
+    // the latest word: 'sags' (thicker) replaces the earlier 'hard to apply' (thinner); heat transfer is no longer asked
+    expect(projectFeedbackFocus(ds, 'gm_prj_02').map((f) => [f.property, f.need])).toEqual([['viscosityPas', 'higher']]);
+  });
+
+  it('(red team) a later round that passes with no remarks clears the focus', async () => {
+    let ds = await h.ds();
+    const reqId = ds.projects.gm_prj_02.requestId!;
+    const { sampleId } = await h.ok<{ sampleId: string }>('gm_u_res', 'sample.create', { requestId: reqId, formulationId: 'gm_f430d2', qty: 2 });
+    await h.ok('gm_u_res', 'sample.ship', { sampleId });
+    await h.ok('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'approved' });
+    ds = await h.ds();
+    expect(projectFeedbackFocus(ds, 'gm_prj_02')).toEqual([]);
+    expect(projectSamples(ds, 'gm_prj_02')).toHaveLength(2);
+  });
+
+  it('(red team) a sample of a formulation made by a project for ANOTHER customer goes to the requesting project, not that one', async () => {
+    let ds = await h.ds();
+    const reqId = ds.projects.gm_prj_02.requestId!;
+    // GE-410 (gm_f410) belongs to the transferred project gm_prj_h4 made for another customer
+    expect(ds.projects[ds.formulations.gm_f410.projectId!].customerId).not.toBe('gm_c07');
+    const { sampleId } = await h.ok<{ sampleId: string }>('gm_u_res', 'sample.create', { requestId: reqId, formulationId: 'gm_f410', qty: 2 });
+    await h.ok('gm_u_res', 'sample.ship', { sampleId });
+    expect(sampleProjectId(await h.ds(), (await h.ds()).samples[sampleId])).toBe('gm_prj_02');
+    await h.ok('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['adhesion_weak'], note: '기준품도 접착 약함' });
+    ds = await h.ds();
+    const other = ds.formulations.gm_f410.projectId!;
+    expect(ds.proofEvents.some((e) => e.eventType === 'project.customerFeedback' && e.entityId === other)).toBe(false);
+    expect(projectFeedbackFocus(ds, other)).toEqual([]);
+    expect(projectFeedbackFocus(ds, 'gm_prj_02').map((f) => f.property)).toEqual(['adhesionMPa']);
+  });
+});
+
+describe('B-11 honesty for an ordinary sample request (no R&D project)', () => {
+  it('the customer is told sales will follow up — not that a researcher will test it', async () => {
+    const ds0 = seedTypeB(NOW);
+    const req = Object.values(ds0.requests).find((r) => r.type === 'sample')!;
+    const h2 = new Harness('demo-sme', [ds0], NOW);
+    const { sampleId } = await h2.ok<{ sampleId: string }>('sme_u_sales', 'sample.create', { requestId: req.id, qty: 3 });
+    await h2.ok('sme_u_sales', 'sample.ship', { sampleId });
+    const ds1 = await h2.ds();
+    expect(sampleGoesToResearch(ds1, ds1.samples[sampleId])).toBe(false);
+    const cust = Object.values(ds1.members).find((m) => m.customerId === req.customerId && m.role === 'customer')!;
+    const r = await h2.ok<Record<string, unknown>>(cust.id, 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['too_hard'] });
+    expect(r).toEqual({ ok: true, toResearch: false });
   });
 });

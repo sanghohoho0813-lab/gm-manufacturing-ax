@@ -252,7 +252,7 @@ export interface VariantProposal {
   violations: RuleViolation[];
   propertiesToMeasure: PropertyKey[];
   forced: boolean;
-  /** Customer-flagged properties (req.customerFocus) that this change's material categories are known to influence. */
+  /** Customer-flagged properties (req.customerFocus) this change's material categories are known to influence — direction unknown (could improve or worsen). */
   customerRelated: PropertyKey[];
   note: string;
 }
@@ -316,7 +316,8 @@ export function generateVariants(ds: DataSet, baseFormulationId: string, req: Re
     }
   }
   // a change that touches what the customer complained about comes before a cheaper unrelated one (relevance, not a promise)
-  return out.sort((a, b) => Number(b.forced) - Number(a.forced) || a.violations.length - b.violations.length || b.customerRelated.length - a.customerRelated.length || b.savingPerKg - a.savingPerKg);
+  // customerRelated is NOT a ranking signal: the rule table knows a change touches the property, not whether it helps or hurts
+  return out.sort((a, b) => Number(b.forced) - Number(a.forced) || a.violations.length - b.violations.length || b.savingPerKg - a.savingPerKg);
 }
 
 export interface ApprovalCheck {

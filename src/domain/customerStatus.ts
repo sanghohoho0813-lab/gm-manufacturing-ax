@@ -158,7 +158,8 @@ export function sampleCustomerStatus(s: Sample): CustomerStatus {
     case 'shipped':
       return { label: '샘플 발송', tone: 'action', detail: '평가 후 결과를 알려주세요.', progress: 80, nextAction: '샘플 평가 결과 회신' };
     case 'feedback_received':
-      return { label: s.feedback === 'approved' ? '샘플 적합' : '샘플 부적합 회신', tone: 'done', detail: s.feedbackNote, progress: 100, nextAction: s.feedback === 'approved' ? '견적을 요청하세요.' : null };
+      // a development sample has no product to quote yet: the next step is the plant's, not a quote request
+      return { label: s.feedback === 'approved' ? '샘플 적합' : '샘플 부적합 회신', tone: 'done', detail: s.feedbackNote, progress: 100, nextAction: s.feedback === 'approved' ? (s.productId ? '견적을 요청하세요.' : '담당자가 제품화·견적 일정을 안내드립니다.') : null };
     case 'cancelled':
       return { label: '취소', tone: 'stopped', detail: '', progress: 100, nextAction: null };
   }
