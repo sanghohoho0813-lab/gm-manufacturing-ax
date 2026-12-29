@@ -513,6 +513,8 @@ export interface Sample extends BaseEntity {
   /** (B-11) what the customer found lacking, in fixed plain-language choices (src/domain/sampleFeedback.ts). */
   aspects?: SampleAspect[];
   feedbackAt?: ISODateTime | null;
+  /** Set when staff recorded an evaluation the customer gave by phone/e-mail/visit (not through the portal). */
+  feedbackSource?: { method: 'phone' | 'email' | 'visit' | 'messenger'; contact: string; recordedBy: string; recordedAt: ISODateTime } | null;
 }
 
 export type PurchaseStatus = 'draft' | 'ordered' | 'received' | 'cancelled';

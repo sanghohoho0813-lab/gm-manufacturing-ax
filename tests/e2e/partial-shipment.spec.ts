@@ -33,8 +33,8 @@ test('B-03 split delivery: consent is required and recorded, the order stays ope
   // the whole order cannot leave: stock is short → a full ‘출하 준비’ is refused with the real reason
   await page.getByTestId('ship-create').click();
   await expect(page.getByText(/완제품 재고가 .*개 부족합니다/)).toBeVisible();
-  // ship what is there: the dialog will not prepare it without the customer's consent on record
-  await page.getByTestId('split-open').click();
+  // ship what is there: the refusal itself offers it; the dialog will not prepare it without the customer's consent on record
+  await page.getByTestId('split-open-error').click();
   await expect(page.getByText('고객 동의 없이 분할 출하하지 않습니다')).toBeVisible();
   await expect(page.getByTestId('split-confirm')).toBeDisabled();
   await page.getByTestId('split-method').selectOption('email');

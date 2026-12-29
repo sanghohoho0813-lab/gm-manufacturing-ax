@@ -82,6 +82,14 @@ export function OrderDetail({ id }: { id: string }) {
         }
       />
       <ErrorBox error={error} onDismiss={clearError} />
+      {/* a refused full shipment for lack of stock points straight at the way out (red team: it was only a ghost button below) */}
+      {error?.code === 'FG_SHORTAGE' && canSplit && !split && (
+        <div className="mb-4">
+          <Notice tone="info" title="있는 만큼 먼저 보낼 수 있습니다" action={<Button size="sm" onClick={() => { clearError(); openSplit(); }} data-testid="split-open-error">일부 수량 먼저 출하</Button>}>
+            고객이 동의하면 지금 출하 가능한 재고만 먼저 보내고, 나머지는 생산·입고 후 보냅니다. 동의한 담당자와 방법을 기록합니다.
+          </Notice>
+        </div>
+      )}
       <ProgressSteps
         steps={ORDER_FLOW.map((k) => ({ key: k, label: k === 'shipped' && o.status === 'partially_shipped' ? '부분 출하' : STATUS_LABELS.order[k] }))}
         current={o.status === 'partially_shipped' ? ORDER_FLOW.indexOf('shipped') : ORDER_FLOW.indexOf(o.status as (typeof ORDER_FLOW)[number])}

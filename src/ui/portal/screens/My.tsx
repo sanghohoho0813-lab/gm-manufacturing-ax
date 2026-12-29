@@ -4,13 +4,14 @@ import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Check, CheckCircle2, Circle, RefreshCw, Truck } from 'lucide-react';
+import { CheckCircle2, Circle, RefreshCw, Truck } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tabs, Textarea, cx, type Tone } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
 import { CONSENT_METHOD_LABEL, shipProgress } from '@/domain/shipping';
-import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects, sampleGoesToResearch, type SampleAspect } from '@/domain/sampleFeedback';
+import { SAMPLE_ASPECTS, aspectsFor, sampleGoesToResearch, type SampleAspect } from '@/domain/sampleFeedback';
+import { SampleAspectPicker } from '../../components/SampleAspectPicker';
 import { isQuoteExpired, orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
 import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
@@ -182,7 +183,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
                 <div className="text-[0.8rem] text-muted">{st.detail}</div>
                 {s.status === 'feedback_received' && ((s.aspects?.length ?? 0) > 0 || s.feedbackNote) && (
                   <div className="mt-2 rounded-xl bg-canvas p-3 text-[0.8rem] text-ink-2" data-testid={`sample-sent-${s.id}`}>
-                    <div className="font-bold text-ink">보내신 평가</div>
+                    <div className="font-bold text-ink">{s.feedbackSource ? `전해 주신 평가 — ${s.feedbackSource.contact}님(${CONSENT_METHOD_LABEL[s.feedbackSource.method]}), 담당자가 기록` : '보내신 평가'}</div>
                     {(s.aspects?.length ?? 0) > 0 && <div>{s.aspects!.map((a) => SAMPLE_ASPECTS[a].label).join(' · ')}</div>}
                     {s.feedbackNote && <div className="mt-0.5 whitespace-pre-wrap">{s.feedbackNote}</div>}
                     <div className="mt-1 text-muted">{sampleGoesToResearch(ds, s) ? '연구 담당자에게 전달되어 다음 시험에서 이 항목을 확인합니다(결과를 미리 약속하지는 않습니다).' : '영업 담당자가 확인한 뒤 연락드립니다.'}</div>
@@ -231,20 +232,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
       <Modal open={!!feedback} onClose={() => setFeedback(null)} title={feedback?.ok ? '샘플 평가 회신 — 적합' : '샘플 평가 회신 — 부적합'} size="sm" testId="sample-feedback-sheet" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} disabled={!!feedback && ((!feedback.ok && feedback.aspects.length === 0 && feedback.note.trim().length < 2) || (feedback.aspects.includes('other') && feedback.note.trim().length < 2))} onClick={async () => { if (!feedback) return; const r = await run<{ toResearch: boolean }>('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note, aspects: feedback.aspects }); if (r.ok) { setFeedback(null); toast(r.result?.toResearch ? '평가 결과를 보냈습니다. 연구 담당자에게 전달됩니다.' : '평가 결과를 보냈습니다. 영업 담당자가 확인한 뒤 연락드립니다.'); } }} data-testid="sample-feedback-send">보내기</Button></>}>
         {feedback && (
           <div className="space-y-3">
-            <fieldset>
-              <legend className="mb-1.5 text-[0.84rem] font-bold">{feedback.ok ? '아쉬운 점이 있었나요? (선택)' : '어떤 점이 맞지 않았나요? (해당하는 것 모두)'}</legend>
-              <div className="flex flex-wrap gap-2" data-testid="sample-aspects">
-                {SAMPLE_ASPECT_KEYS.map((a) => {
-                  const on = feedback.aspects.includes(a);
-                  const clash = !on && contradictoryAspects([...feedback.aspects, a]) !== null;
-                  return (
-                    <button key={a} type="button" role="checkbox" aria-checked={on} disabled={clash} onClick={() => setFeedback({ ...feedback, aspects: on ? feedback.aspects.filter((x) => x !== a) : [...feedback.aspects, a] })} className={cx('min-h-[44px] rounded-xl border px-3 py-2 text-left text-[0.84rem] transition-colors disabled:opacity-40', on ? 'border-primary bg-primary/10 font-bold text-primary' : 'border-line bg-raised text-ink-2 hover:bg-canvas')} data-testid={`aspect-${a}`}>
-                      {on && <Check className="mr-1 inline h-4 w-4" aria-hidden />}{SAMPLE_ASPECTS[a].label}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
+            <SampleAspectPicker options={feedbackSample ? aspectsFor(ds, feedbackSample) : []} value={feedback.aspects} onChange={(aspects) => setFeedback({ ...feedback, aspects })} legend={feedback.ok ? '아쉬운 점이 있었나요? (선택)' : '어떤 점이 맞지 않았나요? (해당하는 것 모두)'} />
             <Field label={feedback.aspects.includes('other') || (!feedback.ok && feedback.aspects.length === 0) ? '평가 의견 (필수)' : '평가 의견(선택)'}><Textarea value={feedback.note} onChange={(e) => setFeedback({ ...feedback, note: e.target.value })} placeholder="예: 시험 부위, 사용 조건, 기존 제품과 비교한 느낌" data-testid="sample-feedback-note" /></Field>
             <p className="text-[0.76rem] text-muted">{feedbackSample && sampleGoesToResearch(ds, feedbackSample) ? '고르신 항목은 연구 담당자에게 그대로 전달되어 다음 시험에서 확인할 항목이 됩니다.' : '고르신 항목은 영업 담당자에게 전달되고, 확인한 뒤 연락드립니다.'} 결과를 미리 약속하지는 않습니다.</p>
           </div>

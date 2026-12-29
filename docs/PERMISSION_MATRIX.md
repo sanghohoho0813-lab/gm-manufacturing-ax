@@ -78,6 +78,7 @@
 | `request.submit` | ✓ | ✓ | ✓ | × | × | × | × | ✓ |
 | `sample.create` | ✓ | ✓ | ✓ | ✓ | × | × | × | × |
 | `sample.feedback` | × | × | × | × | × | × | × | ✓ |
+| `sample.recordFeedback` | ✓ | ✓ | ✓ | ✓ | × | × | × | × |
 | `sample.ship` | ✓ | ✓ | ✓ | ✓ | ✓ | × | × | × |
 | `settings.lockBaseline` | ✓ | × | × | × | × | × | × | × |
 | `settings.update` | ✓ | ✓ | × | × | × | × | × | × |

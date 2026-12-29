@@ -9,6 +9,8 @@ import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Noti
 import { Modal, useToast } from '../../components/overlay';
 import { DataTable } from '../../components/table';
 import { AxLink, Status, useAxHref, useNames } from '../common';
+import { RecordSampleFeedbackButton } from '../SampleFeedbackRecord';
+import { CONSENT_METHOD_LABEL } from '@/domain/shipping';
 import { CATEGORY_LABEL, PROPERTY_META, approvalReadiness, checkTargets, effectiveExcludedTags, formatRange } from '@/domain/engines/formulation';
 import { SAMPLE_ASPECTS, projectFeedbackFocus, projectSamples } from '@/domain/sampleFeedback';
 import { formulationCostPerKg } from '@/domain/engines/costing';
@@ -187,6 +189,8 @@ export function ProjectDetail({ id }: { id: string }) {
                   {x.feedbackNote && <div className="mt-1 whitespace-pre-wrap text-ink-2">{x.feedbackNote}</div>}
                   <div className="mt-1 text-[0.74rem] text-muted">{x.feedbackAt ? `회신 ${formatDateTime(x.feedbackAt)}` : x.shippedAt ? `발송 ${formatDateTime(x.shippedAt)} · 고객 평가 대기` : `준비 시작 ${formatDateTime(x.createdAt)}`}</div>
                   {x.status === 'preparing' && canRun('sample.ship') && <Button size="sm" className="mt-2" loading={pending} onClick={() => run('sample.ship', { sampleId: x.id }).then((r) => r.ok && toast('샘플을 발송 처리했습니다. 고객 포털에서 평가를 회신받습니다.'))} data-testid={`project-sample-ship-${x.code}`}>발송 처리</Button>}
+                  <RecordSampleFeedbackButton sample={x} />
+                  {x.feedbackSource && <div className="mt-1 text-[0.74rem] text-muted">고객 {x.feedbackSource.contact}({CONSENT_METHOD_LABEL[x.feedbackSource.method]}) 전달 · 기록 {x.feedbackSource.recordedBy}</div>}
                 </li>
               ))}
             </ul>

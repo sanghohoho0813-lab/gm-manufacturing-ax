@@ -1,4 +1,5 @@
 'use client';
+import { RecordSampleFeedbackButton } from '../SampleFeedbackRecord';
 
 import { ViewSplit } from '../../shell/ViewMode';
 import { AiButton, appendDraft } from '../AiAssist';
@@ -218,6 +219,7 @@ export function RequestDetail({ id }: { id: string }) {
             {r.linkedQuoteId && <Button size="sm" variant="secondary" onClick={() => router.push(href(`quotes/${r.linkedQuoteId}`))}>견적 보기</Button>}
             {isOpen && r.type === 'sample' && canRun('sample.create') && !r.linkedSampleId && <Button size="sm" loading={pending} onClick={() => exec('sample.create', { requestId: r.id }, '샘플 준비를 시작했습니다.')} data-testid="req-sample">샘플 준비</Button>}
             {r.linkedSampleId && ds.samples[r.linkedSampleId]?.status === 'preparing' && canRun('sample.ship') && <Button size="sm" loading={pending} onClick={() => exec('sample.ship', { sampleId: r.linkedSampleId }, '샘플을 발송 처리했습니다.')} data-testid="req-sample-ship">샘플 발송</Button>}
+            {r.linkedSampleId && ds.samples[r.linkedSampleId] && <RecordSampleFeedbackButton sample={ds.samples[r.linkedSampleId]} />}
             {isOpen && r.type === 'development' && profile.type === 'materials_rnd' && canRun('project.create') && !r.linkedProjectId && (
               <Button size="sm" loading={pending} onClick={() => exec('project.create', { requestId: r.id, baseFormulationId: null }, '개발 과제를 만들었습니다.', (res) => router.push(href(`rnd/${res.projectId as string}`)))} data-testid="req-project">개발 과제로 전환</Button>
             )}

@@ -84,7 +84,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', tes
       <div ref={panel} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1} className={cx('relative z-[60] flex max-h-[92dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl bg-raised shadow-frame sm:animate-scale-in sm:rounded-3xl', w)}>
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
           <h2 className="text-[1.05rem] font-bold text-ink">{title}</h2>
-          <button data-close onClick={onClose} className="press rounded-lg p-2 text-muted hover:bg-canvas hover:text-ink" aria-label="닫기">
+          <button data-close onClick={onClose} className="press grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-canvas hover:text-ink" aria-label="닫기">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -111,7 +111,7 @@ export function Drawer({ open, onClose, title, children, footer, testId, wide }:
       <div ref={panel} role="dialog" aria-modal="true" tabIndex={-1} className={cx('absolute bottom-0 right-0 flex max-h-[92dvh] w-full animate-sheet-up flex-col rounded-t-3xl bg-raised shadow-frame md:top-0 md:max-h-none md:animate-drawer-in md:rounded-none md:rounded-l-3xl', wide ? 'md:w-[760px]' : 'md:w-[560px]')}>
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
           <h2 className="text-[1.05rem] font-bold text-ink">{title}</h2>
-          <button data-close onClick={onClose} className="press rounded-lg p-2 text-muted hover:bg-canvas hover:text-ink" aria-label="닫기">
+          <button data-close onClick={onClose} className="press grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-canvas hover:text-ink" aria-label="닫기">
             <X className="h-5 w-5" />
           </button>
         </div>

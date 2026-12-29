@@ -1,4 +1,4 @@
-import type { FormulationLine, PropertyKey, Product } from '@/domain/types';
+import type { FormulationLine, PropertyKey, Product, Sample } from '@/domain/types';
 import { DomainError } from '@/domain/money';
 import { assertTransition } from '@/domain/stateMachines';
 import { validateFormulationLines } from '@/domain/engines/costing';
@@ -7,6 +7,7 @@ import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import type { Handler } from './sales';
 import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects, sampleProjectId } from '@/domain/sampleFeedback';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL } from '@/domain/shipping';
 
 function requireRnd(tx: Tx) {
   if (tx.ds.meta.type !== 'materials_rnd') throw new DomainError('MODULE_DISABLED', '이 기업 유형에서는 연구개발 모듈을 사용하지 않습니다.');
@@ -326,6 +327,29 @@ export const rndHandlers: Record<string, Handler> = {
   'sample.feedback': (tx, p) => {
     const s = tx.get('samples', str(p.sampleId, '샘플'), '샘플');
     if (tx.actor.customerId !== s.customerId) throw new DomainError('FORBIDDEN', '다른 거래처의 샘플입니다.');
+    return applySampleFeedback(tx, s, p, null);
+  },
+
+  /**
+   * (red team round 6) The customer answered by phone / e-mail / visit instead of the portal: staff record it,
+   * with who said it and how — otherwise an unanswered sample blocks every later round.
+   */
+  'sample.recordFeedback': (tx, p) => {
+    const s = tx.get('samples', str(p.sampleId, '샘플'), '샘플');
+    const c = obj(p.source, '평가를 전한 고객');
+    const source = {
+      method: oneOf(c.method, '전달 방법', CONSENT_METHODS),
+      contact: str(c.contact, '평가를 전한 고객 담당자', { min: 1, max: 40 }),
+      recordedBy: tx.actor.name,
+      recordedAt: tx.now,
+    };
+    return applySampleFeedback(tx, s, p, source);
+  },
+};
+
+type FeedbackSource = { method: (typeof CONSENT_METHODS)[number]; contact: string; recordedBy: string; recordedAt: string };
+
+function applySampleFeedback(tx: Tx, s: Sample, p: Record<string, unknown>, source: FeedbackSource | null) {
     assertTransition('sample', s.status, 'feedback_received');
     const feedback = oneOf(p.feedback, '평가 결과', ['approved', 'rejected'] as const);
     const raw = p.aspects === undefined || p.aspects === null ? [] : arr(p.aspects, '평가 항목', { max: 8 });
@@ -334,9 +358,10 @@ export const rndHandlers: Record<string, Handler> = {
     if (clash) throw new DomainError('INVALID_INPUT', `'${SAMPLE_ASPECTS[clash[0]].label}'와(과) '${SAMPLE_ASPECTS[clash[1]].label}'는 함께 고를 수 없습니다.`);
     const note = str(p.note, '평가 의견', { optional: true, max: 500 });
     if (aspects.includes('other') && note.trim().length < 2) throw new DomainError('REQUIRED', "'기타'를 고르셨다면 의견에 내용을 적어 주세요.");
-    tx.update('samples', s.id, { status: 'feedback_received', feedback, feedbackNote: note, aspects, feedbackAt: tx.now }, '샘플 평가 회신');
+    if (feedback === 'rejected' && aspects.length === 0 && note.trim().length < 2) throw new DomainError('REQUIRED', '부적합이면 맞지 않는 점을 하나 이상 고르거나 의견을 적어 주세요.');
+    tx.update('samples', s.id, { status: 'feedback_received', feedback, feedbackNote: note, aspects, feedbackAt: tx.now, feedbackSource: source }, source ? `샘플 평가 대리 기록(${source.contact}, ${CONSENT_METHOD_LABEL[source.method]})` : '샘플 평가 회신');
     const summary = aspects.length ? aspects.map((a) => SAMPLE_ASPECTS[a].needLabel).join(', ') : feedback === 'approved' ? '지적 사항 없음' : '항목 미선택';
-    tx.insert('tasks', { title: `샘플 평가 회신(${feedback === 'approved' ? '적합' : '부적합'}): ${s.code}`, kind: 'sample', assigneeRole: 'sales', assigneeId: null, refType: 'sample', refId: s.id, dueAt: null, status: 'open', completedAt: null });
+    if (!source) tx.insert('tasks', { title: `샘플 평가 회신(${feedback === 'approved' ? '적합' : '부적합'}): ${s.code}`, kind: 'sample', assigneeRole: 'sales', assigneeId: null, refType: 'sample', refId: s.id, dueAt: null, status: 'open', completedAt: null });
     // (B-11) the evaluation goes back to the R&D project of its request — never to a project made for another customer
     const prjId = sampleProjectId(tx.view(), s);
     const prj = prjId ? tx.find('projects', prjId) ?? null : null;
@@ -344,12 +369,11 @@ export const rndHandlers: Record<string, Handler> = {
       if (!['transferred', 'dropped'].includes(prj.status)) {
         tx.insert('tasks', { title: `고객 샘플 평가 반영 검토: ${prj.code} — ${summary}`, kind: 'rnd', assigneeRole: 'researcher', assigneeId: prj.leadResearcherId, refType: 'project', refId: prj.id, dueAt: null, status: 'open', completedAt: null });
       }
-      tx.event({ eventType: 'project.customerFeedback', entityType: 'project', entityId: prj.id, correlationId: s.requestId, result: `${s.code} ${feedback === 'approved' ? '적합' : '부적합'} — ${summary}` });
+      tx.event({ eventType: 'project.customerFeedback', entityType: 'project', entityId: prj.id, correlationId: s.requestId, result: `${s.code} ${feedback === 'approved' ? '적합' : '부적합'} — ${summary}${source ? ` (고객 ${source.contact} ${CONSENT_METHOD_LABEL[source.method]} 전달, 기록 ${source.recordedBy})` : ''}` });
     }
-    tx.event({ eventType: 'sample.feedback', entityType: 'sample', entityId: s.id, correlationId: s.requestId, result: feedback });
+    tx.event({ eventType: 'sample.feedback', entityType: 'sample', entityId: s.id, correlationId: s.requestId, result: feedback, humanApproval: source ? `고객 ${source.contact}(${CONSENT_METHOD_LABEL[source.method]}) 전달 — 기록 ${source.recordedBy}` : null });
     // the customer learns only whether a researcher receives it — not the internal project id
     return { ok: true, toResearch: !!prj && !['transferred', 'dropped'].includes(prj.status) };
-  },
-};
+}
 
 export { ruleViolations };

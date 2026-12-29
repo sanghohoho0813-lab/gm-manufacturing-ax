@@ -29,6 +29,7 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'quote.decline': ['customer'],
   'shipment.confirmReceipt': ['customer'],
   'sample.feedback': ['customer'],
+  'sample.recordFeedback': ['owner', 'manager', 'sales', 'researcher'],
   // sales
   'request.receive': ['owner', 'manager', 'sales', 'researcher'],
   'request.answer': ['owner', 'manager', 'sales', 'researcher'],
@@ -280,7 +281,11 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   // the customer sees that they agreed to a split (who, how, when) — not the plant's internal memo or staff name
   for (const sh of Object.values(out.shipments)) if (sh.consent) sh.consent = { ...sh.consent, note: '', recordedBy: '' };
   out.samples = keep(out.samples);
-  for (const s of Object.values(out.samples)) s.formulationId = null;
+  for (const s of Object.values(out.samples)) {
+    s.formulationId = null;
+    // an evaluation staff recorded for the customer: who at the customer said it stays, the staff name does not
+    if (s.feedbackSource) s.feedbackSource = { ...s.feedbackSource, recordedBy: '' };
+  }
   const shippedLots = new Set(Object.values(out.shipments).flatMap((s) => s.lines.map((l) => l.lotNo)));
   out.inspections = Object.fromEntries(
     Object.entries(out.inspections)

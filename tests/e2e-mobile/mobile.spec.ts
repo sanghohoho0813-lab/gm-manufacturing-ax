@@ -674,3 +674,29 @@ test('B-03 follow-up on a phone: a prepared split shipment can be undone (same a
   await expect(page.getByTestId('split-open')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('B-11 follow-up on a phone: staff record an evaluation given by phone (same dialog as PC), touch targets and fit', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/gm/ax/rnd/gm_prj_02');
+  await page.getByTestId('mobile-more').click();
+  await page.locator('[data-testid="mobile-drawer"] [data-testid="role-switch"]').selectOption('gm_u_res');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('project-sample-new')).toBeVisible();
+  await page.getByTestId('project-sample-new').tap();
+  await page.getByTestId('project-sample-save').tap();
+  await expect(page.getByTestId('project-sample-sheet')).toHaveCount(0);
+  await page.locator('[data-testid^="project-sample-ship-"]').tap();
+  const rec = page.locator('[data-testid^="sample-record-SMP"]');
+  await rec.scrollIntoViewIfNeeded();
+  await rec.tap();
+  const chip = page.getByTestId('sample-record-sheet').getByTestId('aspect-cure_slow');
+  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await chip.tap();
+  await page.getByTestId('sample-record-contact').fill('김연구 책임');
+  await noHorizontalOverflow(page);
+  await page.getByTestId('sample-record-save').tap();
+  await expect(page.getByTestId('sample-record-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('project-feedback')).toContainText('김연구 책임(전화) 전달');
+  expect(errors).toEqual([]);
+});

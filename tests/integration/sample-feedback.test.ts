@@ -4,7 +4,7 @@ import { seedTypeB } from '@/seed/typeB';
 import { Harness, actorFor } from './helpers';
 import { projectDataSet } from '@/domain/permissions';
 import { generateVariants } from '@/domain/engines/formulation';
-import { projectFeedbackFocus, projectSamples, sampleGoesToResearch, sampleProjectId } from '@/domain/sampleFeedback';
+import { aspectsFor, projectFeedbackFocus, projectSamples, sampleGoesToResearch, sampleProjectId } from '@/domain/sampleFeedback';
 
 const NOW = '2026-11-30T01:00:00.000Z';
 
@@ -133,5 +133,42 @@ describe('B-11 honesty for an ordinary sample request (no R&D project)', () => {
     const cust = Object.values(ds1.members).find((m) => m.customerId === req.customerId && m.role === 'customer')!;
     const r = await h2.ok<Record<string, unknown>>(cust.id, 'sample.feedback', { sampleId, feedback: 'rejected', aspects: ['too_hard'] });
     expect(r).toEqual({ ok: true, toResearch: false });
+  });
+});
+
+describe('(red team) an evaluation given by phone/e-mail is recorded by staff — an unanswered sample no longer blocks the next round', () => {
+  it('staff record it with who said it and how; the customer cannot use the staff command; the next round can be sent', async () => {
+    const h = new Harness('demo-gm', [seedTypeA(NOW), seedTypeB(NOW)], NOW);
+    let ds = await h.ds();
+    const reqId = ds.projects.gm_prj_02.requestId!;
+    const { sampleId } = await h.ok<{ sampleId: string }>('gm_u_res', 'sample.create', { requestId: reqId, formulationId: 'gm_f430d2', qty: 3 });
+    await h.ok('gm_u_res', 'sample.ship', { sampleId });
+    // unanswered → the next round waits
+    expect((await h.fail('gm_u_res', 'sample.create', { requestId: reqId, formulationId: 'gm_f430d2', qty: 3 })).code).toBe('ALREADY_EXISTS');
+    expect((await h.fail('gm_cu_c07', 'sample.recordFeedback', { sampleId, feedback: 'approved', source: { method: 'phone', contact: '김' } })).code).toBe('FORBIDDEN');
+    expect((await h.fail('gm_u_sales', 'sample.recordFeedback', { sampleId, feedback: 'rejected', aspects: ['cure_slow'] })).code).toBe('INVALID_INPUT');
+    expect((await h.fail('gm_u_sales', 'sample.recordFeedback', { sampleId, feedback: 'rejected', aspects: [], source: { method: 'phone', contact: '김연구 책임' } })).code).toBe('REQUIRED');
+    const r = await h.ok<Record<string, unknown>>('gm_u_sales', 'sample.recordFeedback', { sampleId, feedback: 'rejected', aspects: ['cure_slow'], source: { method: 'phone', contact: '김연구 책임' } });
+    expect(r).toMatchObject({ ok: true, toResearch: true });
+    ds = await h.ds();
+    expect(ds.samples[sampleId].feedbackSource).toMatchObject({ method: 'phone', contact: '김연구 책임', recordedBy: ds.members.gm_u_sales.name });
+    expect(projectFeedbackFocus(ds, 'gm_prj_02').map((f) => f.property)).toEqual(['tackFreeMin']);
+    expect(ds.proofEvents.some((e) => e.eventType === 'sample.feedback' && e.entityId === sampleId && /김연구 책임\(전화\)/.test(e.humanApproval ?? ''))).toBe(true);
+    // the customer sees the evaluation and who at their company gave it — not the staff name
+    const view = projectDataSet(ds, actorFor(ds, 'gm_cu_c07'), NOW);
+    expect(view.samples[sampleId].feedbackSource).toMatchObject({ contact: '김연구 책임', recordedBy: '' });
+    // the next round can go out; the customer cannot answer an already-recorded sample again
+    await h.ok('gm_u_res', 'sample.create', { requestId: reqId, formulationId: 'gm_f430d2', qty: 3 });
+    expect((await h.fail('gm_cu_c07', 'sample.feedback', { sampleId, feedback: 'approved' })).code).toBe('INVALID_TRANSITION');
+  });
+
+  it('heat dissipation is offered only where it makes sense (thermal product or thermal development)', async () => {
+    const a = seedTypeA(NOW);
+    const s = Object.values(a.samples).find((x) => x.requestId === a.projects.gm_prj_02.requestId)!;
+    expect(aspectsFor(a, s)).toContain('heat_transfer');
+    const b = seedTypeB(NOW);
+    const req = Object.values(b.requests).find((r) => r.type === 'sample')!;
+    const fake = { ...s, id: 'x', requestId: req.id, customerId: req.customerId, productId: req.lines[0]?.productId ?? null, formulationId: null };
+    expect(aspectsFor(b, fake)).not.toContain('heat_transfer');
   });
 });

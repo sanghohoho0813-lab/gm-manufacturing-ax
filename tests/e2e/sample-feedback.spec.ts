@@ -62,3 +62,34 @@ test('B-11: sample → customer plain-language evaluation → project focus, tes
   await expect(page.getByTestId('variant-customer').first()).toContainText('좋아질지 나빠질지는 시험 전 알 수 없음');
   expect(errors).toEqual([]);
 });
+
+test('B-11 (red team): an evaluation the customer gave by phone is recorded by staff; the next round can go; the portal shows who said it', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/gm/ax');
+  await setRole(page, 'gm_u_res');
+  await page.goto('/gm/ax/rnd/gm_prj_02');
+  const card = page.getByTestId('project-feedback');
+  await page.getByTestId('project-sample-new').click();
+  await page.getByTestId('project-sample-save').click();
+  await expect(page.getByTestId('project-sample-sheet')).toHaveCount(0);
+  await page.locator('[data-testid^="project-sample-ship-"]').click();
+  await expect(card).toContainText('고객 평가 대기');
+  // the customer phoned instead of using the portal
+  await page.locator('[data-testid^="sample-record-SMP"]').click();
+  const sheet = page.getByTestId('sample-record-sheet');
+  await expect(page.getByTestId('sample-record-save')).toBeDisabled();
+  await sheet.getByTestId('aspect-cure_slow').click();
+  await expect(page.getByTestId('sample-record-save')).toBeDisabled(); // who said it is required
+  await page.getByTestId('sample-record-contact').fill('김연구 책임');
+  await page.getByTestId('sample-record-save').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(card).toContainText('김연구 책임(전화) 전달');
+  await expect(page.getByTestId('project-feedback-focus')).toContainText('표면 경화시간 단축');
+  await expect(page.getByTestId('project-sample-new')).toBeVisible(); // the next round is no longer blocked
+  // the portal shows the evaluation and who at the customer gave it
+  await page.goto('/gm/portal/my?tab=samples');
+  await setCustomer(page, 'gm_cu_c07');
+  await expect(page.locator('[data-testid^="sample-sent-"]').first()).toContainText('김연구 책임님(전화)');
+  expect(errors).toEqual([]);
+});

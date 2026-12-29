@@ -112,3 +112,18 @@ export function projectFeedbackFocus(ds: DataSet, projectId: string): FeedbackFo
   }
   return [...out.values()];
 }
+
+/**
+ * The plain-language choices that make sense for this sample: heat dissipation is offered only for a thermal
+ * product or a development aimed at thermal conductivity (red team: an anti-mold sealant offered '방열 부족').
+ */
+export function aspectsFor(ds: DataSet, s: Sample): SampleAspect[] {
+  const product = s.productId ? ds.products[s.productId] : undefined;
+  const prjId = sampleProjectId(ds, s);
+  const req = s.requestId ? ds.requests[s.requestId] : undefined;
+  const thermal =
+    !!product?.spec?.thermalCondW ||
+    !!(prjId && ds.projects[prjId]?.targets?.thermalCondW) ||
+    /방열|열전도|thermal/i.test(`${product?.name ?? ''} ${product?.category ?? ''} ${req?.title ?? ''} ${req?.message ?? ''}`);
+  return SAMPLE_ASPECT_KEYS.filter((a) => a !== 'heat_transfer' || thermal);
+}
