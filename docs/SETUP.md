@@ -44,8 +44,9 @@ Supabase SQL Editor에서 아래 파일을 **번호 순서대로** 실행합니�
 | 7 | `supabase/migrations/007_ai_calls_tenant_key.sql` | (6회차 악마판사) `app.ai_calls` 기본키를 회사별 `(tenant_id, id)`로 — 백업을 새 회사로 복원할 때 원본 기록과 충돌하지 않음. 백업 파일에 AI 호출 기록 포함(건수 검증) |
 | 8 | `supabase/migrations/008_quality_claims.sql` | (6회차) 품질 클레임 기록 `claims` 컬렉션 허용·상태 검증 |
 | 9 | `supabase/migrations/009_attachments.sql` | (6회차 B-02) 고객 요청 첨부 파일 내용 표 `app.attachment_blobs`(서버만 접근, RLS·권한 회수, 3MB·형식 검사, 크기 일치 검사) |
+| 10 | `supabase/migrations/010_member_prefs.sql` | (6회차 B-09) 구성원별 화면 설정 표 `app.member_prefs`(테마·글자·움직임·기본/간편 보기만, 서버만 접근, RLS·권한 회수, 1KB 상한, 구성원 삭제 시 함께 삭제). 회사 백업에는 포함하지 않음 |
 
-확인: SQL Editor에서 `select * from app.schema_migrations;` → 9행(001~009).
+확인: SQL Editor에서 `select * from app.schema_migrations;` → 10행(001~010).
 
 ## 3단계 — 환경변수 설정 후 LIVE 빌드·배포
 

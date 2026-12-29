@@ -252,3 +252,36 @@ test('B-21 ① LIVE: while the server recalculates a quote, the decision stays i
   await expect(page.getByTestId('quote-decision')).not.toHaveAttribute('data-recalculating', 'true');
   await ctx.close();
 });
+
+test('B-09 LIVE: screen settings follow the person — chosen on one PC, applied on sign-in elsewhere; device view stays per device', async ({ browser }) => {
+  // PC 1: the owner picks theme 3 and 간편하게 보기
+  const one = await browser.newContext();
+  const a = await one.newPage();
+  await as(a, 'owner');
+  await a.goto('/live/ax');
+  await expect(a.locator('nav[aria-label="주요 메뉴"]')).toBeVisible();
+  const saved = a.waitForResponse((r) => r.url().includes('/api/live/prefs') && r.request().method() === 'POST' && r.status() === 200);
+  await a.getByTestId('open-settings').first().click();
+  await a.getByTestId('ss-theme-t3').click();
+  await saved;
+  await expect(a.locator('html')).toHaveAttribute('data-theme', 't3');
+  await one.close();
+  // PC 2 (nothing stored in this browser): the same person signs in — the stored choice is applied
+  const two = await browser.newContext();
+  const b = await two.newPage();
+  await as(b, 'owner');
+  await b.goto('/live/ax');
+  await expect(b.locator('html')).toHaveAttribute('data-theme', 't3');
+  // device view is not carried over
+  expect(await b.evaluate(() => JSON.parse(localStorage.getItem('gmx:prefs:v1') ?? '{}').deviceView ?? 'auto')).toBe('auto');
+  // another person keeps their own (the sales member never chose t3)
+  const three = await browser.newContext();
+  const c = await three.newPage();
+  await as(c, 'sales');
+  await c.goto('/live/ax');
+  await expect(c.locator('nav[aria-label="주요 메뉴"]')).toBeVisible();
+  await c.waitForResponse((r) => r.url().includes('/api/live/prefs'), { timeout: 5000 }).catch(() => undefined);
+  await expect(c.locator('html')).not.toHaveAttribute('data-theme', 't3');
+  await two.close();
+  await three.close();
+});

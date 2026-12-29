@@ -10,6 +10,7 @@ import type { CommandFailure, CommandResult } from '@/application/execute';
 import { newId } from '@/application/tx';
 import { TenantContext, type Surface, type TenantCtx } from '../data/TenantProvider';
 import { api, apiDownload } from './session';
+import { LivePrefsSync } from './LivePrefsSync';
 import { Button, Notice, Skeleton } from '../components/ui';
 
 interface Snapshot {
@@ -203,6 +204,7 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   }
   return (
     <TenantContext.Provider value={value}>
+      <LivePrefsSync slug={value.ds.meta.slug} who={`${value.ds.meta.tenantId}:${value.actor.userId}`} />
       {error && <div className="fixed inset-x-0 top-0 z-[90] p-2"><Notice tone="warning" title="최신 데이터를 불러오지 못했습니다" action={<Button size="sm" variant="secondary" onClick={load}>다시 시도</Button>}>{error.message} — 마지막으로 불러온 내용을 보여 주고 있습니다.</Notice></div>}
       {children}
     </TenantContext.Provider>

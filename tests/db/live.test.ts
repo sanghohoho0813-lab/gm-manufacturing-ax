@@ -39,8 +39,8 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
   it('migrations are re-runnable and the empty database has no data', async () => {
     await migrate(t.db); // second run must not fail or duplicate
     const v = await t.db.query<{ version: string }>('select version from app.schema_migrations order by version');
-    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key', '008_quality_claims', '009_attachments']);
-    for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands']) {
+    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key', '008_quality_claims', '009_attachments', '010_member_prefs']);
+    for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands', 'member_prefs']) {
       expect((await t.db.query(`select 1 from app.${table}`)).rowCount).toBe(0);
     }
   });
@@ -197,6 +197,35 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     const salesSnap = (await sales.snapshot()).body as { ds: DataSet };
     expect(Object.values(salesSnap.ds.materials).every((m) => m.price === 0)).toBe(true);
     expect(Object.values(salesSnap.ds.formulations).every((f) => f.lines.length === 0)).toBe(true);
+  });
+
+  it('B-09: each member screen settings follow them (own only, known keys only, merged); not in the company data', async () => {
+    const get = async (u: ApiUser) => {
+      const r = await u.req('GET', 'prefs', null, { tenant: 'sme-live' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return (r.body as { prefs: Record<string, unknown> }).prefs;
+    };
+    expect(await get(sales)).toEqual({});
+    // unknown keys and bad values are dropped; device view is never stored (a phone and a PC differ on purpose)
+    const save = await sales.req('POST', 'prefs', { tenant: 'sme-live', prefs: { theme: 't3', view: 'simple', deviceView: 'mobile', font: 'xl', evil: '<script>' } });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    expect(await get(sales)).toEqual({ theme: 't3', view: 'simple' });
+    // a later save merges (a screen that only sends one setting does not wipe the others)
+    expect((await sales.req('POST', 'prefs', { tenant: 'sme-live', prefs: { font: 'lg' } })).status).toBe(200);
+    expect(await get(sales)).toEqual({ theme: 't3', view: 'simple', font: 'lg' });
+    // nothing valid → refused, nothing changes
+    expect((await sales.req('POST', 'prefs', { tenant: 'sme-live', prefs: { theme: 't99' } })).status).toBe(400);
+    expect(await get(sales)).toEqual({ theme: 't3', view: 'simple', font: 'lg' });
+    // one person's settings never show up for another (staff or customer); customers keep their own
+    expect(await get(owner)).toEqual({});
+    expect((await custA.req('POST', 'prefs', { tenant: 'sme-live', prefs: { view: 'simple' } })).status).toBe(200);
+    expect(await get(custA)).toEqual({ view: 'simple' });
+    // signed out → 401; not a member → refused
+    expect((await handleLive(deps, { method: 'GET', path: ['prefs'], query: { tenant: 'sme-live' }, authorization: null, clientKey: 'p1', body: null })).status).toBe(401);
+    const outsider = await ApiUser.create(deps, 'sme-live');
+    expect((await outsider.req('GET', 'prefs', null, { tenant: 'sme-live' })).status).not.toBe(200);
+    // screen settings are not company data: the snapshot and the backup do not carry them
+    expect(JSON.stringify((await sales.snapshot()).body)).not.toContain('"simple"');
   });
 
   it('B-19: staff screens ask "did anything change?" (a number) and reload only when it moves; customers never see it', async () => {

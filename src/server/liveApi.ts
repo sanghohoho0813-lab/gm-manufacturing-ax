@@ -1,4 +1,5 @@
 import type { Actor, DataSet, Member, Role, TenantType } from '@/domain/types';
+import { cleanSyncedPrefs } from '@/config/prefsSync';
 import { DomainError } from '@/domain/money';
 import { projectDataSet } from '@/domain/permissions';
 import { executeCommand } from '@/application/execute';
@@ -244,6 +245,27 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         ds.meta.shortName = ms.companyName;
         const projected = projectDataSet(ds, actor);
         return { status: 200, body: { ok: true, ds: projected, actor, type: ms.type } };
+      }
+      case 'GET prefs': {
+        // B-09: the signed-in member's own screen settings (any role, customers too) — nothing about anyone else
+        readLimiter.check(req.clientKey);
+        const { db, actor } = await resolve(deps, req, req.query.tenant);
+        const r = await db.query<{ prefs: unknown }>('select prefs from app.member_prefs where tenant_id = $1 and member_id = $2', [actor.tenantId, actor.userId]);
+        return { status: 200, body: { ok: true, prefs: cleanSyncedPrefs(r.rows[0]?.prefs) } };
+      }
+      case 'POST prefs': {
+        commandLimiter.check(req.clientKey);
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
+        const prefs = cleanSyncedPrefs(b.prefs);
+        if (!Object.keys(prefs).length) throw new DomainError('INVALID_INPUT', '저장할 화면 설정이 없습니다.');
+        // merged into what is stored (a screen that only knows some keys never wipes the others)
+        await db.query(
+          `insert into app.member_prefs (tenant_id, member_id, prefs, updated_at) values ($1, $2, $3::jsonb, now())
+           on conflict (tenant_id, member_id) do update set prefs = app.member_prefs.prefs || excluded.prefs, updated_at = now()`,
+          [actor.tenantId, actor.userId, JSON.stringify(prefs)],
+        );
+        return { status: 200, body: { ok: true, prefs } };
       }
       case 'GET revision': {
         // B-19: a cheap "did anything change?" check — screens fetch the whole snapshot only when this number moves
