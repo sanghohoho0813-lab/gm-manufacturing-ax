@@ -128,11 +128,18 @@ export function openOrder(
   const stepIndex = opts.stepIndex ?? (opts.stage === 'qc_hold' ? steps.findIndex((s) => s.kind === 'inspection') : opts.stage === 'in_progress' ? 1 : reached('ready_to_ship') ? steps.length : 0);
   const startDate: LocalDate = nextWorkDay(addDays(placedDate, 1), ds.settings.workDays);
   const woStatus: WorkOrder['status'] = opts.stage === 'planned' ? 'planned' : opts.stage === 'released' ? 'released' : opts.stage === 'in_progress' ? 'in_progress' : opts.stage === 'qc_hold' ? 'qc_hold' : 'completed';
+  // per-step loss of the demo process (the same rule the performed steps below use)
+  const stepLoss = (st: (typeof steps)[number], qtyIn: number) => (st.kind === 'process' ? Math.round(qtyIn * ((opts.mixTemp ?? 24) >= 30 && st.conditionKeys.includes('temperatureC') ? 0.035 : 0.01)) : 0);
+  const goodFrom = (q: number) => steps.reduce((x, st) => x - stepLoss(st, x), q);
+  // a finished order was planned with the smallest loss allowance that covers it (as real plants do), so a
+  // "ready to ship" demo order really has its full quantity of good product (B-03: short = partial)
+  let woQty = opts.qty;
+  if (woStatus === 'completed') while (goodFrom(woQty) < opts.qty) woQty++;
   const wo = b.add('workOrders', {
     code: b.code('WO', startDate),
     productId: opts.productId,
     formulationId: product.formulationId!,
-    qty: opts.qty,
+    qty: woQty,
     allocations: [{ orderId: order.id, qty: opts.qty }],
     lotNo: `${product.code}-${startDate.slice(2).replace(/-/g, '')}-${String(Object.keys(ds.workOrders).length % 97).padStart(2, '0')}`,
     status: woStatus,
@@ -155,7 +162,7 @@ export function openOrder(
     return { order, wo };
   }
   // performed steps
-  let qtyIn = opts.qty;
+  let qtyIn = woQty;
   const doneCount = woStatus === 'completed' ? steps.length : stepIndex;
   for (let i = 0; i < doneCount; i++) {
     const st = steps[i];
@@ -183,7 +190,7 @@ export function openOrder(
       }, iso, staff.quality);
       continue;
     }
-    const defect = st.kind === 'process' ? Math.round(qtyIn * ((opts.mixTemp ?? 24) >= 30 && st.conditionKeys.includes('temperatureC') ? 0.035 : 0.01)) : 0;
+    const defect = stepLoss(st, qtyIn);
     const conditions: Record<string, number> = {};
     if (st.conditionKeys.includes('temperatureC')) conditions.temperatureC = opts.mixTemp ?? 24;
     if (st.conditionKeys.includes('mixingMin')) conditions.mixingMin = 45;
@@ -213,7 +220,8 @@ export function openOrder(
     }
   }
   wo.goodQty = woStatus === 'completed' ? qtyIn : 0;
-  wo.scrapQty = woStatus === 'completed' ? opts.qty - qtyIn : 0;
+  wo.scrapQty = woStatus === 'completed' ? woQty - qtyIn : 0;
+  if (woStatus === 'completed' && wo.goodQty < opts.qty) throw new Error(`seed: ${order.code} good output ${wo.goodQty} < ordered ${opts.qty}`);
   if (opts.stage === 'qc_hold') {
     b.add('inspections', {
       code: b.code('QC', b.today),
@@ -232,7 +240,7 @@ export function openOrder(
     }, b.hoursAgo(3), staff.production);
   }
   if (reached('ready_to_ship')) {
-    const shipQty = Math.min(opts.qty, wo.goodQty);
+    const shipQty = opts.qty;
     const shipped = reached('shipped');
     const sh = b.add('shipments', {
       code: b.code('SH', b.today),

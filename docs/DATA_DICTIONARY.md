@@ -29,11 +29,11 @@
 | Experiment 실험 (A) | records/experiments | formulationId, measured{물성:값}, conditions, enteredBy≠reviewedBy, outcome | 高 | 검증 물성(검토 완료분만) |
 | CustomerRequest 고객 요청 | records/requests | type(quote/sample/inquiry/development/reorder), lines, requestedDueDate, requirement, dueBy(SLA) | 중 | 응답시간 KPI |
 | Quote 견적 | records/quotes | lines[{qty, unitPrice, unitCostSnapshot, costDetailSnapshot}], promisedDate, validUntil, revision, previousQuoteId, submittedBy, approvedBy | **高(원가)** | 전환율(체인 단위) |
-| Order 주문 | records/orders | lines(가격·원가 스냅샷), promisedDate, status, workOrderIds, shipmentIds, customerNotice(고객 투영 전용) | 高 | 납기 준수율 |
+| Order 주문 | records/orders | lines(가격·원가 스냅샷), promisedDate, status(6회차 `partially_shipped` 추가), workOrderIds, shipmentIds, customerNotice(고객 투영 전용) | 高 | 납기 준수율 |
 | WorkOrder 작업지시 | records/workOrders | productId, formulationId, qty, allocations[{orderId, qty}], lotNo, currentStepIndex, consumedLots, goodQty, scrapQty | 中 | 부하·손실 |
 | StepRecord 공정 실적 | records/stepRecords | stepId, inputQty, goodQty, defectQty, defectCause, conditions{온도·시간…}, correctedById(정정 체인) | 中 | 조건 편차 |
 | Inspection 검사 | records/inspections | items[{key,min,max,measured,pass}], status, disposition(rework/scrap/concession), coaIssued | 中 | FPY·COPQ |
-| Shipment 출하 | records/shipments | lines[{productId, qty, lotNo}], carrier, trackingNo, receivedConfirmedByCustomer | 中 | 추적성 |
+| Shipment 출하 | records/shipments | lines[{productId, qty, lotNo}], carrier, trackingNo, receivedConfirmedByCustomer, partial(분할 여부), consent{method 전화·이메일·방문·메신저, contact, note, recordedBy, recordedAt}(분할 시 필수 · 고객 투영에서 note·recordedBy 제거) | 中 | 추적성 |
 | Sample 샘플 | records/samples | requestId, productId/formulationId, feedback | 中 | — |
 | PurchaseOrder 발주 | records/purchaseOrders | materialId, qty, unitPrice, expectedDate, recommendationId | 高 | 재발주 결과 |
 | LedgerEntry 재고 원장 | `app.ledger`(append-only) | itemType, itemId, lotNo, kind(receipt/issue/reserve/unreserve/adjust/scrap/fg_receipt/ship/reversal), onHandDelta, reservedDelta, unitPrice, refType/refId, commandId | 高(단가) | **재고의 유일한 원천** |

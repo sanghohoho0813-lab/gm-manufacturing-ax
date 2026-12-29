@@ -11,6 +11,7 @@ type Demo = Record<string, Record<string, Record<string, unknown>>>;
 
 /** Edit the stored DEMO data set and reload (the store re-reads localStorage on load). */
 async function patchDemo(page: Page, slug: 'sme' | 'gm', fn: (d: Demo) => void) {
+  await page.waitForFunction((s) => !!localStorage.getItem(`gmx:demo:v1:demo-${s}`), slug);
   await page.evaluate(([s, src]) => {
     const key = `gmx:demo:v1:demo-${s}`;
     const d = JSON.parse(localStorage.getItem(key)!);
@@ -21,6 +22,7 @@ async function patchDemo(page: Page, slug: 'sme' | 'gm', fn: (d: Demo) => void) 
 }
 
 async function demo<T>(page: Page, slug: 'sme' | 'gm', pick: (d: Demo) => T): Promise<T> {
+  await page.waitForFunction((s) => !!localStorage.getItem(`gmx:demo:v1:demo-${s}`), slug);
   return page.evaluate(([s, fn]) => {
     const d = JSON.parse(localStorage.getItem(`gmx:demo:v1:demo-${s}`)!);
     return new Function('d', `return (${fn})(d)`)(d);

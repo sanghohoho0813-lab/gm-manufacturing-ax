@@ -6,7 +6,8 @@ import { addDays } from '@/domain/calendar';
 
 /** TYPE B — fictional SME sealant/adhesive manufacturer (연매출 10~30억 가정). All data is DEMO. */
 
-export const SME_SEED_VERSION = 'sme-2026.11-v1';
+// v2 (2026.12): finished demo orders are produced with a loss allowance, so a ready order really has its full quantity (B-03)
+export const SME_SEED_VERSION = 'sme-2026.12-v2';
 
 export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
   const profile = TENANT_PROFILES.sme;

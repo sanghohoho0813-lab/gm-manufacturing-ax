@@ -54,7 +54,7 @@ export function Dashboard() {
     const recentChanges = Object.values(eds.priceChanges).filter((c) => diffDays(today, c.effectiveDate) <= 60).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
     const missions = missionsForRole(coachCandidates(eds, now), actor.role, 3);
     const thisMonth = rev[rev.length - 1];
-    const activeOrders = Object.values(eds.orders).filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped'].includes(o.status));
+    const activeOrders = Object.values(eds.orders).filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'partially_shipped', 'shipped'].includes(o.status));
     const waitingReq = Object.values(eds.requests).filter((r) => r.status === 'submitted').length;
     const pendingQuotes = Object.values(eds.quotes).filter((q) => q.status === 'pending_approval').length;
     const activeWo = Object.values(eds.workOrders).filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status));

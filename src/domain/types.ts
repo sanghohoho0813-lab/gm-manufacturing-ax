@@ -336,6 +336,7 @@ export type OrderStatus =
   | 'confirmed'
   | 'in_production'
   | 'ready_to_ship'
+  | 'partially_shipped'
   | 'shipped'
   | 'delivered'
   | 'closed'
@@ -469,6 +470,18 @@ export interface Shipment extends BaseEntity {
   shippedAt: ISODateTime | null;
   deliveredAt: ISODateTime | null;
   receivedConfirmedByCustomer: boolean;
+  /** B-03: this shipment covers only part of the order (split delivery) — needs recorded customer consent */
+  partial?: boolean;
+  /** Who on the customer side agreed to the split, how, and who recorded it. Required when `partial`. */
+  consent?: ShipmentConsent | null;
+}
+
+export interface ShipmentConsent {
+  method: 'phone' | 'email' | 'visit' | 'messenger';
+  contact: string;
+  note: string;
+  recordedBy: string;
+  recordedAt: ISODateTime;
 }
 
 export type SampleStatus = 'requested' | 'preparing' | 'shipped' | 'feedback_received' | 'cancelled';

@@ -30,8 +30,9 @@ export const TRANSITIONS = {
   order: {
     placed: ['confirmed', 'cancelled'],
     confirmed: ['in_production', 'cancelled'],
-    in_production: ['ready_to_ship', 'cancelled'],
-    ready_to_ship: ['shipped', 'in_production'],
+    in_production: ['ready_to_ship', 'partially_shipped', 'cancelled'],
+    ready_to_ship: ['shipped', 'partially_shipped', 'in_production'],
+    partially_shipped: ['shipped'],
     shipped: ['delivered'],
     delivered: ['closed'],
     closed: [],
@@ -124,7 +125,7 @@ export function assertTransition(machine: MachineName, from: string, to: string)
 export const STATUS_LABELS: Record<MachineName, Record<string, string>> = {
   request: { submitted: '접수 대기', received: '접수', in_progress: '처리 중', answered: '회신 완료', closed: '종결', rejected: '반려', cancelled: '취소' },
   quote: { draft: '작성 중', pending_approval: '대표 승인 대기', approved: '승인됨', sent: '고객 발송', accepted: '수락(발주)', declined: '거절', expired: '유효기간 만료', superseded: '개정됨', cancelled: '취소' },
-  order: { placed: '발주 접수', confirmed: '주문 확정', in_production: '생산 중', ready_to_ship: '출하 대기', shipped: '출하 완료', delivered: '납품 완료', closed: '마감', cancelled: '취소' },
+  order: { placed: '발주 접수', confirmed: '주문 확정', in_production: '생산 중', ready_to_ship: '출하 대기', partially_shipped: '부분 출하', shipped: '출하 완료', delivered: '납품 완료', closed: '마감', cancelled: '취소' },
   workOrder: { planned: '계획', released: '작업지시(자재 확보)', in_progress: '진행 중', qc_hold: '품질 보류', completed: '완료', cancelled: '취소' },
   inspection: { pending: '검사 대기', passed: '합격', failed: '불합격', dispositioned: '처리 완료', cancelled: '취소(작업지시 취소)' },
   shipment: { prepared: '출하 준비', shipped: '배송 중', delivered: '배송 완료', cancelled: '취소' },

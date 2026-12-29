@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectToast, freshStart, setCustomer, watchErrors } from './helpers';
+
+/**
+ * B-03 split delivery on the real screens: when stock is short, staff ship what is there only
+ * after recording who at the customer agreed and how; the order shows shipped / remaining, the
+ * customer portal says what left and what is still coming (without the plant's internal memo).
+ */
+
+/** Make the TYPE B ready-to-ship order short: no shipment yet and far more ordered than in stock. */
+async function makeShortOrder(page: Page): Promise<string> {
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme'));
+  const id = await page.evaluate(() => {
+    const key = 'gmx:demo:v1:demo-sme';
+    const d = JSON.parse(localStorage.getItem(key)!);
+    const o = Object.values(d.orders as Record<string, { id: string; status: string; customerId: string; shipmentIds: string[]; lines: { qty: number }[] }>).find((x) => x.status === 'ready_to_ship' && x.customerId === 'sme_c04')!;
+    for (const sid of o.shipmentIds) delete d.shipments[sid];
+    o.shipmentIds = [];
+    o.lines[0].qty += 100_000;
+    localStorage.setItem(key, JSON.stringify(d));
+    return o.id;
+  });
+  await page.reload();
+  return id;
+}
+
+test('B-03 split delivery: consent is required and recorded, the order stays open for the rest, the portal shows what left', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  const id = await makeShortOrder(page);
+  await page.goto(`/sme/ax/orders/${id}`);
+  // the whole order cannot leave: stock is short → a full ‘출하 준비’ is refused with the real reason
+  await page.getByTestId('ship-create').click();
+  await expect(page.getByText(/완제품 재고가 .*개 부족합니다/)).toBeVisible();
+  // ship what is there: the dialog will not prepare it without the customer's consent on record
+  await page.getByTestId('split-open').click();
+  await expect(page.getByText('고객 동의 없이 분할 출하하지 않습니다')).toBeVisible();
+  await expect(page.getByTestId('split-confirm')).toBeDisabled();
+  await page.getByTestId('split-method').selectOption('email');
+  await page.getByTestId('split-contact').fill('박구매 과장');
+  await page.getByLabel('메모').fill('내부메모-공개금지');
+  await expect(page.getByTestId('split-confirm')).toBeEnabled();
+  // more than is free for this order is not accepted
+  const preset = Number(await page.getByTestId('split-qty').inputValue());
+  expect(preset).toBeGreaterThan(0);
+  await page.getByTestId('split-qty').fill(String(preset + 1));
+  await expect(page.getByTestId('split-confirm')).toBeDisabled();
+  await page.getByTestId('split-qty').fill(String(preset));
+  await page.getByTestId('split-confirm').click();
+  await expectToast(page, '분할 출하를 준비했습니다');
+  await expect(page.getByTestId('split-consent')).toContainText('박구매 과장(이메일)');
+  // ship it (header action)
+  await page.getByTestId('order-ship').click();
+  await page.getByTestId('tracking-input').fill('SPLIT-0001');
+  await page.getByTestId('ship-confirm').click();
+  await expect(page.locator('main').getByText('부분 출하').first()).toBeVisible();
+  await expect(page.getByTestId('ship-progress')).toContainText(`출하 ${preset.toLocaleString('ko-KR')} /`);
+  await expect(page.getByTestId('ship-progress')).toContainText('남은');
+  await expect(page.getByTestId('order-next')).toContainText('부분 출하');
+  // nothing left in stock for the rest → the remainder button says so instead of failing later
+  await expect(page.getByTestId('ship-rest')).toBeDisabled();
+
+  // the customer sees exactly what left and what is still coming — not the internal memo
+  await page.goto('/sme/portal');
+  await setCustomer(page, 'sme_cu_c04');
+  await page.goto(`/sme/portal/orders/${id}`);
+  await expect(page.getByText('부분 출하').first()).toBeVisible();
+  await expect(page.getByTestId('portal-split-note')).toContainText('박구매 과장님 동의(이메일');
+  await expect(page.locator('main')).not.toContainText('내부메모-공개금지');
+  await page.getByTestId('confirm-receipt').click();
+  await expectToast(page, '수령을 확인했습니다');
+  // receiving the first part does not close the order: the rest is still coming
+  await expect(page.getByText('부분 출하').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

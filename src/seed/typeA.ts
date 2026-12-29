@@ -10,7 +10,8 @@ import { addDays } from '@/domain/calendar';
  * Real company data (배합비·제조조건·원가·실험결과·거래처·재무) is NOT used.
  */
 
-export const GM_SEED_VERSION = 'gm-2026.11-v2';
+// v3 (2026.12): same loss-allowance fix as the TYPE B seed (B-03)
+export const GM_SEED_VERSION = 'gm-2026.12-v3';
 
 export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   const profile = TENANT_PROFILES.gm;

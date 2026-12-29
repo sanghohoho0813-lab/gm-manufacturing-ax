@@ -6,6 +6,7 @@ import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domai
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
 import { CONDITION_META } from '@/domain/conditions';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, shipProgress } from '@/domain/shipping';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
@@ -30,7 +31,8 @@ function remainingForOrder(tx: Tx, orderId: string, productId: string): number {
 
 function syncOrderStatus(tx: Tx, orderId: string): void {
   const o = tx.get('orders', orderId);
-  if (['cancelled', 'shipped', 'delivered', 'closed', 'ready_to_ship'].includes(o.status)) return;
+  // a partially shipped order keeps its status while the remainder is produced; the remainder ships from there
+  if (['cancelled', 'shipped', 'delivered', 'closed', 'ready_to_ship', 'partially_shipped'].includes(o.status)) return;
   const wos = tx.all('workOrders').filter((w) => w.status !== 'cancelled' && w.allocations.some((a) => a.orderId === orderId));
   const remaining = o.lines.map((l) => remainingForOrder(tx, orderId, l.productId));
   const allDone = remaining.every((r) => r <= 0) && wos.every((w) => w.status === 'completed');
@@ -52,10 +54,6 @@ function demandByProduct(lines: { productId: string; qty: number }[]): Map<strin
   return m;
 }
 
-/** Finished goods already promised to OTHER orders that are waiting for shipment. */
-function promisedToOthers(tx: Tx, productId: string, orderId: string): number {
-  return tx.all('orders').filter((o) => o.id !== orderId && o.status === 'ready_to_ship').reduce((s, o) => s + o.lines.filter((l) => l.productId === productId).reduce((a, l) => a + l.qty, 0), 0);
-}
 
 export const productionHandlers: Record<string, Handler> = {
   'workOrder.create': (tx, p) => {
@@ -68,9 +66,11 @@ export const productionHandlers: Record<string, Handler> = {
     const orderIds = [...new Set(arr<string>(p.orderIds, '주문', { min: 1, max: 10 }).map((x) => String(x)))];
     const allocations = orderIds.map((orderId) => {
       const o = tx.get('orders', orderId, '주문');
-      if (o.status !== 'confirmed' && o.status !== 'in_production') throw new DomainError('INVALID_TRANSITION', `${o.code}: 확정된 주문만 작업지시를 만들 수 있습니다.`);
+      if (o.status !== 'confirmed' && o.status !== 'in_production' && o.status !== 'partially_shipped') throw new DomainError('INVALID_TRANSITION', `${o.code}: 확정된 주문만 작업지시를 만들 수 있습니다.`);
       if (!o.lines.some((l) => l.productId === productId)) throw new DomainError('INVALID_INPUT', `${o.code}에는 이 제품이 없습니다.`);
-      const remaining = remainingForOrder(tx, orderId, productId);
+      // after a split delivery only the part not yet shipped can still need production
+      const unshipped = o.status === 'partially_shipped' ? (shipProgress(tx.view(), o).lines.find((l) => l.productId === productId)?.remaining ?? 0) : Infinity;
+      const remaining = Math.min(remainingForOrder(tx, orderId, productId), unshipped);
       if (remaining <= 0) throw new DomainError('ALREADY_PLANNED', `${o.code}은(는) 이미 작업지시가 모두 생성되었습니다.`);
       return { orderId, qty: remaining };
     });
@@ -334,7 +334,7 @@ export const productionHandlers: Record<string, Handler> = {
     if (o.status !== 'in_production' && o.status !== 'confirmed') throw new DomainError('INVALID_TRANSITION', '생산 중이거나 확정된 주문만 재고 출하로 전환할 수 있습니다.');
     const ds = tx.view();
     for (const [productId, need] of demandByProduct(o.lines)) {
-      const available = lotBalances(ds, productId).reduce((s, x) => s + x.qty, 0) - promisedToOthers(tx, productId, o.id);
+      const available = freeStock(ds, productId, o.id);
       if (available < need) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name} 완제품 재고가 ${(need - Math.max(0, available)).toLocaleString('ko-KR')}개 부족합니다(다른 출하 대기 주문 몫 제외). 부족분을 재생산해 주세요.`, { productId, short: need - Math.max(0, available) });
     }
     if (o.status === 'confirmed') tx.update('orders', o.id, { status: 'in_production' });
@@ -344,33 +344,82 @@ export const productionHandlers: Record<string, Handler> = {
     return { ok: true };
   },
 
+  /**
+   * Prepare a shipment. Without `lines` it covers everything still to ship (the normal case).
+   * With `lines` it may cover only part of the order (B-03 split delivery): allowed only with the
+   * customer's recorded consent (who agreed, how), and never more than what is in stock and not
+   * promised to other orders waiting for shipment.
+   */
   'shipment.create': (tx, p) => {
     const o = tx.get('orders', str(p.orderId, '주문'), '주문');
-    if (o.status !== 'ready_to_ship') throw new DomainError('INVALID_TRANSITION', '출하 대기 상태의 주문만 출하를 준비할 수 있습니다.');
-    if (o.shipmentIds.some((id) => tx.find('shipments', id)?.status === 'prepared')) throw new DomainError('ALREADY_EXISTS', '이미 준비 중인 출하가 있습니다.');
+    if (!['ready_to_ship', 'partially_shipped', 'in_production'].includes(o.status)) throw new DomainError('INVALID_TRANSITION', '출하 대기·부분 출하·생산 중(분할 출하) 주문만 출하를 준비할 수 있습니다.');
+    if (o.shipmentIds.some((id) => tx.find('shipments', id)?.status === 'prepared')) throw new DomainError('ALREADY_EXISTS', '이미 준비 중인 출하가 있습니다. 먼저 출하 처리해 주세요.');
     const ds = tx.view();
+    const prog = shipProgress(ds, o);
+    // what this shipment should carry, per product
+    const want = new Map<string, number>();
+    if (p.lines !== undefined) {
+      for (const raw of arr<Record<string, unknown>>(p.lines, '출하 품목', { min: 1, max: 20 })) {
+        const line = obj(raw, '출하 품목');
+        const productId = str(line.productId, '제품');
+        const pl = prog.lines.find((l) => l.productId === productId);
+        if (!pl) throw new DomainError('INVALID_INPUT', '이 주문에 없는 제품입니다.');
+        if (want.has(productId)) throw new DomainError('INVALID_INPUT', '같은 제품이 두 번 들어 있습니다.');
+        const qty = int(line.qty, '출하 수량', { min: 0, max: 10_000_000 });
+        if (qty > pl.remaining) throw new DomainError('QTY_EXCEEDS', `${tx.get('products', productId).name}: 남은 수량 ${pl.remaining.toLocaleString('ko-KR')}개보다 많이 출하할 수 없습니다.`, { productId, remaining: pl.remaining });
+        if (qty > 0) want.set(productId, qty);
+      }
+      if (!want.size) throw new DomainError('INVALID_INPUT', '출하할 수량을 1개 이상 입력해 주세요.');
+    } else {
+      for (const l of prog.lines) if (l.remaining > 0) want.set(l.productId, l.remaining);
+      if (!want.size) throw new DomainError('INVALID_INPUT', '더 출하할 수량이 없습니다.');
+    }
+    const partial = prog.lines.some((l) => (want.get(l.productId) ?? 0) < l.remaining);
+    if (o.status === 'in_production' && !partial) throw new DomainError('INVALID_TRANSITION', '생산 중인 주문은 일부 수량만 먼저 출하할 수 있습니다(전량은 생산 완료 또는 ‘재고로 출하 준비’ 뒤).');
+    let consent = null as null | { method: (typeof CONSENT_METHODS)[number]; contact: string; note: string; recordedBy: string; recordedAt: string };
+    if (partial) {
+      // split delivery changes what the customer receives and when: never without their recorded consent
+      if (!p.consent) throw new DomainError('CONSENT_REQUIRED', '주문 수량 중 일부만 출하하려면 고객의 동의(동의한 담당자·방법)를 먼저 기록해야 합니다.');
+      const c = obj(p.consent, '고객 동의');
+      consent = {
+        method: oneOf(c.method, '동의 방법', CONSENT_METHODS),
+        contact: str(c.contact, '동의한 고객 담당자', { min: 1, max: 40 }),
+        note: str(c.note ?? '', '메모', { max: 200, optional: true }) ?? '',
+        recordedBy: tx.actor.name,
+        recordedAt: tx.now,
+      };
+    }
     const used = new Map<string, number>();
     for (const other of tx.all('shipments').filter((x) => x.status === 'prepared' && x.orderId !== o.id)) for (const l of other.lines) used.set(`${l.productId}|${l.lotNo}`, (used.get(`${l.productId}|${l.lotNo}`) ?? 0) + l.qty);
-    const lines = o.lines.map((l) => {
-      const lots = lotBalances(ds, l.productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${l.productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
-      const own = tx.all('workOrders').filter((w) => w.status === 'completed' && w.allocations.some((a) => a.orderId === o.id) && w.productId === l.productId).map((w) => w.lotNo);
+    const lines = [...want.entries()].map(([productId, qty]) => {
+      const lots = lotBalances(ds, productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
+      if (partial) {
+        // a split delivery may only use stock that no other waiting order is counting on
+        const free = freeStock(ds, productId, o.id);
+        if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(다른 출하 대기 주문 몫 제외).`, { productId, available: Math.max(0, free) });
+      }
+      const own = tx.all('workOrders').filter((w) => w.status === 'completed' && w.allocations.some((a) => a.orderId === o.id) && w.productId === productId).map((w) => w.lotNo);
       const preferred = [...lots.filter((x) => own.includes(x.lotNo)), ...lots.filter((x) => !own.includes(x.lotNo))];
-      let remaining = l.qty;
+      let remaining = qty;
       const out: { productId: string; qty: number; lotNo: string }[] = [];
       for (const lot of preferred) {
         if (remaining <= 0) break;
         const take = Math.min(lot.qty, remaining);
-        out.push({ productId: l.productId, qty: take, lotNo: lot.lotNo });
-        used.set(`${l.productId}|${lot.lotNo}`, (used.get(`${l.productId}|${lot.lotNo}`) ?? 0) + take);
+        out.push({ productId, qty: take, lotNo: lot.lotNo });
+        used.set(`${productId}|${lot.lotNo}`, (used.get(`${productId}|${lot.lotNo}`) ?? 0) + take);
         lot.qty -= take;
         remaining -= take;
       }
-      if (remaining > 0) throw new DomainError('FG_SHORTAGE', `${tx.get('products', l.productId).name} 완제품 재고가 ${remaining.toLocaleString('ko-KR')}개 부족합니다.`, { productId: l.productId, short: remaining });
+      if (remaining > 0) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name} 완제품 재고가 ${remaining.toLocaleString('ko-KR')}개 부족합니다.`, { productId, short: remaining });
       return out;
     }).flat();
-    const sh = tx.insert('shipments', { code: tx.nextCode('SH'), orderId: o.id, customerId: o.customerId, lines, carrier: '', trackingNo: '', status: 'prepared', plannedDate: date(p.plannedDate ?? tx.today, '출하 예정일', { notBefore: tx.today })!, shippedAt: null, deliveredAt: null, receivedConfirmedByCustomer: false }, '출하 준비');
+    const sh = tx.insert('shipments', { code: tx.nextCode('SH'), orderId: o.id, customerId: o.customerId, lines, carrier: '', trackingNo: '', status: 'prepared', plannedDate: date(p.plannedDate ?? tx.today, '출하 예정일', { notBefore: tx.today })!, shippedAt: null, deliveredAt: null, receivedConfirmedByCustomer: false, partial, consent }, partial ? '분할 출하 준비' : '출하 준비');
     tx.update('orders', o.id, { shipmentIds: [...o.shipmentIds, sh.id] });
-    return { shipmentId: sh.id };
+    if (consent) {
+      const total = lines.reduce((s, l) => s + l.qty, 0);
+      tx.event({ eventType: 'shipment.splitAgreed', entityType: 'shipment', entityId: sh.id, correlationId: o.id, decision: `분할 출하 ${total.toLocaleString('ko-KR')}개`, decisionMethod: 'HUMAN', humanApproval: `고객 ${consent.contact}(${CONSENT_METHOD_LABEL[consent.method]}) 동의 — 기록 ${tx.actor.name}`, why: consent.note || undefined });
+    }
+    return { shipmentId: sh.id, partial };
   },
 
   'shipment.ship': (tx, p) => {
@@ -386,11 +435,27 @@ export const productionHandlers: Record<string, Handler> = {
     }
     tx.update('shipments', sh.id, { status: 'shipped', carrier, trackingNo, shippedAt: tx.now }, '출하');
     const o = tx.get('orders', sh.orderId);
-    tx.update('orders', o.id, { status: 'shipped', shippedAt: tx.now }, '출하 완료');
-    for (const t of tx.all('tasks').filter((t) => t.refId === o.id && t.kind === 'shipping' && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
+    const prog = shipProgress(tx.view(), o);
+    if (prog.unshipped > 0) {
+      // split delivery: the order stays open for the rest; the on-time KPI waits for the last shipment
+      if (o.status !== 'partially_shipped') {
+        assertTransition('order', o.status, 'partially_shipped');
+        tx.update('orders', o.id, { status: 'partially_shipped' }, `분할 출하 ${prog.shipped.toLocaleString('ko-KR')}/${prog.ordered.toLocaleString('ko-KR')}개`);
+      }
+      const rest = `잔량 ${prog.unshipped.toLocaleString('ko-KR')}개 출하 — 재생산 또는 재고 확인 (${o.code})`;
+      const open = tx.all('tasks').find((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done');
+      if (open) tx.update('tasks', open.id, { title: rest });
+      else tx.insert('tasks', { title: rest, kind: 'shortfall', assigneeRole: 'manager', assigneeId: null, refType: 'order', refId: o.id, dueAt: null, status: 'open', completedAt: null });
+      tx.event({ eventType: 'shipment.shipped', entityType: 'shipment', entityId: sh.id, correlationId: o.id, result: `분할 출하 ${prog.shipped.toLocaleString('ko-KR')}/${prog.ordered.toLocaleString('ko-KR')}개 (잔량 ${prog.unshipped.toLocaleString('ko-KR')}개)` });
+      return { ok: true, partial: true, unshipped: prog.unshipped };
+    }
+    assertTransition('order', o.status, 'shipped');
+    tx.update('orders', o.id, { status: 'shipped', shippedAt: tx.now }, prog.split ? '잔량 출하 — 전량 출하 완료' : '출하 완료');
+    for (const t of tx.all('tasks').filter((t) => t.refId === o.id && (t.kind === 'shipping' || t.kind === 'shortfall') && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
+    // on time = the LAST shipment that completes the order left by the promised date
     const onTime = tx.today <= o.promisedDate;
-    tx.event({ eventType: 'shipment.shipped', entityType: 'shipment', entityId: sh.id, correlationId: o.id, result: onTime ? '납기 내 출하' : '납기 지연 출하', kpiKey: 'on_time', kpiValue: onTime ? 1 : 0 });
-    return { ok: true };
+    tx.event({ eventType: 'shipment.shipped', entityType: 'shipment', entityId: sh.id, correlationId: o.id, result: `${prog.split ? '분할 출하 완료 · ' : ''}${onTime ? '납기 내 출하' : '납기 지연 출하'}`, kpiKey: 'on_time', kpiValue: onTime ? 1 : 0 });
+    return { ok: true, partial: false, unshipped: 0 };
   },
 
   'shipment.deliver': (tx, p) => deliver(tx, str(p.shipmentId, '출하'), false),
@@ -403,7 +468,9 @@ function deliver(tx: Tx, shipmentId: string, byCustomer: boolean) {
   assertTransition('shipment', sh.status, 'delivered');
   tx.update('shipments', sh.id, { status: 'delivered', deliveredAt: tx.now, receivedConfirmedByCustomer: byCustomer }, byCustomer ? '고객 수령 확인' : '납품 완료');
   const o = tx.get('orders', sh.orderId);
-  if (o.status === 'shipped') tx.update('orders', o.id, { status: 'delivered', deliveredAt: tx.now }, '납품 완료');
+  // split delivery: the order is delivered only when every shipment of a fully shipped order arrived
+  const allArrived = shipProgress(tx.view(), o).shipments.every((x) => x.id === sh.id || x.status === 'delivered');
+  if (o.status === 'shipped' && allArrived) tx.update('orders', o.id, { status: 'delivered', deliveredAt: tx.now }, '납품 완료');
   tx.event({ eventType: 'shipment.delivered', entityType: 'shipment', entityId: sh.id, correlationId: o.id, result: byCustomer ? '고객이 포털에서 수령 확인' : '납품 완료 처리' });
   return { ok: true };
 }

@@ -9,6 +9,8 @@ import { stockPositions } from '@/domain/engines/inventory';
 import { addWorkDays, toLocalDate } from '@/domain/calendar';
 import type { DataSet } from '@/domain/types';
 import { ENTITY_COLLECTIONS } from '@/domain/types';
+import { TRANSITIONS } from '@/domain/stateMachines';
+import { freeStock } from '@/domain/shipping';
 import { seedTypeA } from '@/seed/typeA';
 import { seedTypeB } from '@/seed/typeB';
 
@@ -37,10 +39,23 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
   it('migrations are re-runnable and the empty database has no data', async () => {
     await migrate(t.db); // second run must not fail or duplicate
     const v = await t.db.query<{ version: string }>('select version from app.schema_migrations order by version');
-    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed']);
+    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment']);
     for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands']) {
       expect((await t.db.query(`select 1 from app.${table}`)).rowCount).toBe(0);
     }
+  });
+
+  it('DB status rules mirror the state machines exactly (every state accepted, unknown refused) — incl. partially_shipped', async () => {
+    const coll: Record<string, string> = { request: 'requests', quote: 'quotes', order: 'orders', workOrder: 'workOrders', inspection: 'inspections', shipment: 'shipments', sample: 'samples', purchase: 'purchaseOrders', formulation: 'formulations', experiment: 'experiments', project: 'projects', task: 'tasks', recommendation: 'recommendations' };
+    for (const [machine, states] of Object.entries(TRANSITIONS)) {
+      for (const st of Object.keys(states)) {
+        const r = await t.db.query<{ ok: boolean }>('select app.valid_status($1, $2) as ok', [coll[machine], st]);
+        expect(r.rows[0].ok, `${machine}.${st}`).toBe(true);
+      }
+      const bad = await t.db.query<{ ok: boolean }>('select app.valid_status($1, $2) as ok', [coll[machine], 'not_a_state']);
+      expect(bad.rows[0].ok).toBe(false);
+    }
+    expect((await t.db.query<{ ok: boolean }>("select app.valid_status('orders', 'partially_shipped') as ok")).rows[0].ok).toBe(true);
   });
 
   it('DB status rules match the domain: every status in both demo seeds is accepted', async () => {
@@ -248,6 +263,49 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect(audit.rows[0].n).toBeGreaterThan(10);
     await expect(t.db.query('delete from app.audit_log')).rejects.toThrow(/APPEND_ONLY/);
     await expect(t.db.query('update app.ledger set on_hand_delta = 0')).rejects.toThrow(/APPEND_ONLY/);
+  });
+
+  it('B-03 split delivery over the API: consent required, partially_shipped stored in Postgres, the customer sees no internal memo', async () => {
+    const today = toLocalDate(new Date().toISOString());
+    const due = addWorkDays(today, 15, [1, 2, 3, 4, 5]);
+    const { requestId } = await custA.ok<{ requestId: string }>('request.submit', { type: 'quote', lines: [{ productId: ids.product, qty: 500 }], requestedDueDate: due, message: '분할 출하 테스트' });
+    await sales.ok('request.receive', { requestId });
+    const { quoteId } = await sales.ok<{ quoteId: string }>('quote.createFromRequest', { requestId });
+    const sub = await sales.ok<{ status: string }>('quote.submit', { quoteId, acceptDueRisk: true });
+    if (sub.status === 'pending_approval') await owner.ok('quote.approve', { quoteId });
+    await sales.ok('quote.send', { quoteId });
+    const { orderId } = await custA.ok<{ orderId: string }>('quote.accept', { quoteId });
+    await sales.ok('order.confirm', { orderId });
+    const { workOrderId } = await prod.ok<{ workOrderId: string }>('workOrder.create', { productId: ids.product, orderIds: [orderId] });
+    await prod.ok('workOrder.release', { workOrderId });
+    await prod.ok('workOrder.recordStep', { workOrderId, stepId: 'weigh', goodQty: 500, defectQty: 0 });
+    await prod.ok('workOrder.recordStep', { workOrderId, stepId: 'mix', goodQty: 500, defectQty: 0, conditions: { temperatureC: 24, mixingMin: 40 } });
+    await prod.ok('workOrder.recordStep', { workOrderId, stepId: 'fill', goodQty: 460, defectQty: 40, defectCause: '기포' });
+    let snap = (await owner.snapshot()).body as { ds: DataSet };
+    const ins = Object.values(snap.ds.inspections).find((i) => i.workOrderId === workOrderId && i.status === 'pending')!;
+    await qc.ok('inspection.record', { inspectionId: ins.id, measured: {}, appearanceOk: true });
+    await prod.ok('workOrder.recordStep', { workOrderId, stepId: 'pack', goodQty: 460, defectQty: 0 });
+    snap = (await owner.snapshot()).body as { ds: DataSet };
+    const free = freeStock(snap.ds, ids.product, orderId);
+    const qty = Math.min(460, free);
+    expect(qty).toBeGreaterThan(0);
+    // no consent → refused; with consent → prepared and recorded
+    const noConsent = await prod.cmd('shipment.create', { orderId, lines: [{ productId: ids.product, qty }] });
+    expect(noConsent.status).not.toBe(200);
+    expect(noConsent.body.error?.code).toBe('CONSENT_REQUIRED');
+    const { shipmentId } = await prod.ok<{ shipmentId: string }>('shipment.create', { orderId, lines: [{ productId: ids.product, qty }], consent: { method: 'phone', contact: '구매 담당', note: '내부메모-LIVE' } });
+    await prod.ok('shipment.ship', { shipmentId, carrier: '테스트 화물', trackingNo: 'SPLIT-LIVE-1' });
+    const row = await t.db.query<{ status: string }>("select status from app.records where collection = 'orders' and id = $1", [orderId]);
+    expect(row.rows[0].status).toBe('partially_shipped');
+    // the customer's snapshot (server projection) carries the consent, not the memo or the staff name
+    const c = (await custA.snapshot('portal')).body as { ds: DataSet };
+    expect(c.ds.orders[orderId].status).toBe('partially_shipped');
+    expect(c.ds.shipments[shipmentId].consent).toMatchObject({ method: 'phone', contact: '구매 담당', note: '', recordedBy: '' });
+    expect(JSON.stringify(c.ds)).not.toContain('내부메모-LIVE');
+    // receiving the first part keeps the order open
+    await custA.ok('shipment.confirmReceipt', { shipmentId });
+    const after = await t.db.query<{ status: string }>("select status from app.records where collection = 'orders' and id = $1", [orderId]);
+    expect(after.rows[0].status).toBe('partially_shipped');
   });
 
   it('server-side AI and quote analysis: sales gets correct cost without recipe or material prices; customers get nothing', async () => {

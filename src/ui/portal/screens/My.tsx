@@ -9,6 +9,7 @@ import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tabs, Textarea, cx, type Tone } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
+import { CONSENT_METHOD_LABEL, shipProgress } from '@/domain/shipping';
 import { isQuoteExpired, orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
 import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
@@ -61,8 +62,9 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
         more={`전체 내역 보기 — 요청 ${requests.length} · 견적 ${quotes.length} · 주문 ${orders.length} · 샘플 ${samples.length}`}
         summary={(() => {
           const decide = quotes.filter((q) => q.status === 'sent' && !isQuoteExpired(q, today));
-          const toReceive = orders.filter((o) => o.status === 'shipped');
-          const running = orders.filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status));
+          // anything on the way: a whole order, or one part of a split delivery
+          const toReceive = orders.filter((o) => ['shipped', 'partially_shipped'].includes(o.status) && o.shipmentIds.some((id) => ds.shipments[id]?.status === 'shipped'));
+          const running = orders.filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'partially_shipped'].includes(o.status) && !toReceive.includes(o));
           const activeReq = requests.filter((r) => ['submitted', 'received', 'in_progress'].includes(r.status));
           const go = (t: TabKey) => { setTab(t); setOpenReq((n) => n + 1); router.replace(href(`my?tab=${t}`), { scroll: false }); };
           return (
@@ -236,12 +238,15 @@ export function PortalOrderDetail({ id }: { id: string }) {
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
   const idx = wos.length ? Math.min(...wos.map((w) => (w.status === 'completed' ? steps.length : w.currentStepIndex))) : -1;
   const shipments = Object.values(ds.shipments).filter((x) => x.orderId === o.id);
+  // split delivery (B-03): say exactly what left and what is still coming
+  const prog = shipProgress(ds, o);
+  const nf = (v: number) => v.toLocaleString('ko-KR');
   const coas = Object.values(ds.inspections).filter((i) => shipments.some((sh) => sh.lines.some((l) => l.lotNo === i.lotNo)));
   const timeline = [
     { label: '발주 접수', done: true, at: o.placedAt },
     { label: '주문 확정', done: !!o.confirmedAt, at: o.confirmedAt },
     ...steps.map((st, i) => ({ label: st.name, done: idx > i, at: null as string | null, current: idx === i && o.status === 'in_production' })),
-    { label: '출하', done: !!o.shippedAt, at: o.shippedAt },
+    { label: o.status === 'partially_shipped' ? `출하 ${nf(prog.shipped)} / ${nf(prog.ordered)}개 (남은 ${nf(prog.unshipped)}개 준비 중)` : '출하', done: !!o.shippedAt, at: o.shippedAt, current: o.status === 'partially_shipped' },
     { label: '납품 완료', done: !!o.deliveredAt, at: o.deliveredAt },
   ];
   return (
@@ -269,7 +274,8 @@ export function PortalOrderDetail({ id }: { id: string }) {
       {shipments.map((sh) => (
         <Card key={sh.id} className="mt-4 p-5" data-testid="portal-shipment">
           <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 font-bold"><Truck className="h-5 w-5 text-primary" /> 출하 {sh.code}</div><Badge tone={sh.status === 'delivered' ? 'success' : 'primary'}>{{ prepared: '출하 준비', shipped: '배송 중', delivered: '배송 완료', cancelled: '취소' }[sh.status]}</Badge></div>
-          <div className="mt-1 text-[0.84rem] text-ink-2">{sh.carrier} {sh.trackingNo} · LOT {sh.lines.map((l) => l.lotNo).join(', ')}</div>
+          <div className="mt-1 text-[0.84rem] text-ink-2">{sh.carrier} {sh.trackingNo} · {nf(sh.lines.reduce((a, l) => a + l.qty, 0))}개 · LOT {sh.lines.map((l) => l.lotNo).join(', ')}</div>
+          {sh.partial && <div className="mt-1 text-[0.8rem] text-ink-2" data-testid="portal-split-note">분할 출하{sh.consent ? ` — ${sh.consent.contact}님 동의(${CONSENT_METHOD_LABEL[sh.consent.method]}, ${formatDateTime(sh.consent.recordedAt)})` : ''}. 남은 수량은 출하되면 이 화면에 추가됩니다.</div>}
           {sh.status === 'shipped' && <Button className="mt-3" loading={pending} onClick={() => run('shipment.confirmReceipt', { shipmentId: sh.id }).then((r) => r.ok && toast('수령을 확인했습니다. 감사합니다.'))} data-testid="confirm-receipt">수령 확인</Button>}
         </Card>
       ))}

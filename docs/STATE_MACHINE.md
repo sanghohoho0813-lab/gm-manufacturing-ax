@@ -49,8 +49,9 @@
 |---|---|---|
 | `placed` | 발주 접수 | `confirmed`, `cancelled` |
 | `confirmed` | 주문 확정 | `in_production`, `cancelled` |
-| `in_production` | 생산 중 | `ready_to_ship`, `cancelled` |
-| `ready_to_ship` | 출하 대기 | `shipped`, `in_production` |
+| `in_production` | 생산 중 | `ready_to_ship`, `partially_shipped`, `cancelled` |
+| `ready_to_ship` | 출하 대기 | `shipped`, `partially_shipped`, `in_production` |
+| `partially_shipped` | 부분 출하 | `shipped` |
 | `shipped` | 출하 완료 | `delivered` |
 | `delivered` | 납품 완료 | `closed` |
 | `closed` | 마감 | — (종료 상태) |

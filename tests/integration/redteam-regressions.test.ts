@@ -61,8 +61,10 @@ describe('red-team regressions', () => {
 
   it('P1 a request the customer cancelled cannot get a quote', async () => {
     const h = mk();
-    await h.ok('sme_cu_c01', 'request.cancel', { requestId: 'sme_req_0916' });
-    expect((await h.fail('sme_u_sales', 'quote.createFromRequest', { requestId: 'sme_req_0916' })).code).toBe('INVALID_TRANSITION');
+    // look the open request up (seed ids shift when the demo data grows)
+    const requestId = Object.values((await h.ds()).requests).find((r) => r.customerId === 'sme_c01' && r.status === 'submitted')!.id;
+    await h.ok('sme_cu_c01', 'request.cancel', { requestId });
+    expect((await h.fail('sme_u_sales', 'quote.createFromRequest', { requestId })).code).toBe('INVALID_TRANSITION');
   });
 
   it('P0 duplicate product lines are rejected (no double shipment of one lot)', async () => {

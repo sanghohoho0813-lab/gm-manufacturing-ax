@@ -23,7 +23,7 @@ export function useNames() {
 const TONES: Record<string, Tone> = {
   submitted: 'warning', received: 'info', in_progress: 'info', answered: 'success', closed: 'neutral', rejected: 'danger', cancelled: 'neutral',
   draft: 'neutral', pending_approval: 'warning', approved: 'success', sent: 'info', accepted: 'success', declined: 'danger', expired: 'neutral', superseded: 'neutral',
-  placed: 'warning', confirmed: 'info', in_production: 'primary', ready_to_ship: 'accent', shipped: 'info', delivered: 'success',
+  placed: 'warning', confirmed: 'info', in_production: 'primary', ready_to_ship: 'accent', partially_shipped: 'warning', shipped: 'info', delivered: 'success',
   planned: 'neutral', released: 'info', qc_hold: 'warning', completed: 'success',
   pending: 'warning', passed: 'success', failed: 'danger', dispositioned: 'neutral',
   prepared: 'warning', requested: 'warning', preparing: 'info', feedback_received: 'success', ordered: 'info',

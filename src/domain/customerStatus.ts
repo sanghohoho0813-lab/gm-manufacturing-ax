@@ -1,6 +1,7 @@
 import type { CustomerRequest, DataSet, LocalDate, Order, Quote, Sample } from './types';
 import { executableSteps } from './engines/scheduling';
 import { formatLocalDate } from './calendar';
+import { shipProgress } from './shipping';
 
 /**
  * The ONE mapping from internal workflow state to what an external customer sees.
@@ -93,7 +94,7 @@ export function quoteCustomerStatus(q: Quote, today?: LocalDate): CustomerStatus
 export function orderCustomerStatus(ds: DataSet, o: Order): CustomerStatus {
   const base = orderStatusCore(ds, o);
   const n = o.customerNotice;
-  if (n && n.lateDays > 0 && ['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status)) {
+  if (n && n.lateDays > 0 && ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'partially_shipped'].includes(o.status)) {
     return { ...base, label: `${base.label} · 지연 예상`, tone: 'action', detail: `${base.detail ? `${base.detail} · ` : ''}예상 출하 ${n.expectedShip ?? '확인 중'} (약속 납기보다 ${n.lateDays}일 늦어질 수 있습니다)`, nextAction: '담당자가 일정을 조정해 연락드립니다. 급하시면 문의를 남겨 주세요.' };
   }
   return base;
@@ -119,9 +120,25 @@ function orderStatusCore(ds: DataSet, o: Order): CustomerStatus {
     }
     case 'ready_to_ship':
       return { label: '출하 준비', tone: 'progress', detail: '품질검사를 마치고 출하를 준비하고 있습니다.', progress: 85, nextAction: null };
+    case 'partially_shipped': {
+      // split delivery: say exactly how much left and how much is still coming (B-03)
+      const p = shipProgress(ds, o);
+      const moving = [...p.shipments].reverse().find((x) => x.status === 'shipped');
+      const n = (v: number) => v.toLocaleString('ko-KR');
+      return {
+        label: '부분 출하',
+        tone: 'progress',
+        detail: `${n(p.shipped)} / ${n(p.ordered)}개 출하 · 남은 ${n(p.unshipped)}개 ${p.prepared > 0 ? '출하 준비 중' : '준비 중'}${moving ? ` · ${moving.carrier} ${moving.trackingNo}` : ''}`,
+        progress: 80 + Math.round((p.shipped / Math.max(1, p.ordered)) * 12),
+        nextAction: moving ? '도착한 분량은 수령 확인을 눌러 주세요. 남은 수량은 출하되면 다시 알려 드립니다.' : '남은 수량은 출하되면 다시 알려 드립니다.',
+      };
+    }
     case 'shipped': {
-      const sh = o.shipmentIds.map((id) => ds.shipments[id]).find(Boolean);
-      return { label: '배송 중', tone: 'progress', detail: sh ? `${sh.carrier} ${sh.trackingNo}` : '', progress: 92, nextAction: '도착하면 수령 확인을 눌러 주세요.' };
+      // with several shipments, point at one still on the way (not the first, which may have arrived)
+      const list = o.shipmentIds.map((id) => ds.shipments[id]).filter(Boolean);
+      const sh = [...list].reverse().find((x) => x.status === 'shipped') ?? list[list.length - 1];
+      const split = list.filter((x) => x.status !== 'cancelled').length > 1;
+      return { label: '배송 중', tone: 'progress', detail: `${split ? '마지막 분량 출하 · ' : ''}${sh ? `${sh.carrier} ${sh.trackingNo}` : ''}`, progress: 92, nextAction: '도착하면 수령 확인을 눌러 주세요.' };
     }
     case 'delivered':
     case 'closed':

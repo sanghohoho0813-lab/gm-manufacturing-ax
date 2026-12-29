@@ -282,10 +282,11 @@ export function lateRisks(ds: DataSet, nowIso: string, schedule = buildSchedule(
   const out: LateRisk[] = [];
   const today = schedule.today;
   for (const o of Object.values(ds.orders)) {
-    if (!['placed', 'confirmed', 'in_production', 'ready_to_ship'].includes(o.status)) continue;
-    const woIds = Object.values(ds.workOrders).filter((w) => w.status !== 'cancelled' && w.allocations.some((a) => a.orderId === o.id)).map((w) => w.id);
-    if (o.status === 'ready_to_ship') {
-      if (dayNumber(o.promisedDate) < dayNumber(today)) out.push({ orderId: o.id, orderCode: o.code, customerId: o.customerId, promisedDate: o.promisedDate, projectedShip: today, lateDays: diffDays(today, o.promisedDate), cause: '출하 대기 중 납기 경과' });
+    if (!['placed', 'confirmed', 'in_production', 'ready_to_ship', 'partially_shipped'].includes(o.status)) continue;
+    // a split delivery's remainder: only work orders still running decide its date
+    const woIds = Object.values(ds.workOrders).filter((w) => w.status !== 'cancelled' && (o.status !== 'partially_shipped' || w.status !== 'completed') && w.allocations.some((a) => a.orderId === o.id)).map((w) => w.id);
+    if (o.status === 'ready_to_ship' || (o.status === 'partially_shipped' && !woIds.length)) {
+      if (dayNumber(o.promisedDate) < dayNumber(today)) out.push({ orderId: o.id, orderCode: o.code, customerId: o.customerId, promisedDate: o.promisedDate, projectedShip: today, lateDays: diffDays(today, o.promisedDate), cause: o.status === 'partially_shipped' ? '분할 출하 잔량 — 납기 경과' : '출하 대기 중 납기 경과' });
       continue;
     }
     if (!woIds.length) {

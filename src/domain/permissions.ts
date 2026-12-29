@@ -271,6 +271,8 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
       }),
   );
   out.shipments = keep(out.shipments);
+  // the customer sees that they agreed to a split (who, how, when) — not the plant's internal memo or staff name
+  for (const sh of Object.values(out.shipments)) if (sh.consent) sh.consent = { ...sh.consent, note: '', recordedBy: '' };
   out.samples = keep(out.samples);
   for (const s of Object.values(out.samples)) s.formulationId = null;
   const shippedLots = new Set(Object.values(out.shipments).flatMap((s) => s.lines.map((l) => l.lotNo)));

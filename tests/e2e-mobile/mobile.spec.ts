@@ -539,3 +539,38 @@ test('v5.3 UX on a phone: results halfway down the screen are also brought up (n
   expect(w.ratio, 'results moved up toward the top').toBeLessThan(0.3);
   expect(w.top, `results start below the fixed header (${w.header}px)`).toBeGreaterThanOrEqual(w.header);
 });
+
+test('B-03 on a phone: split delivery with recorded consent is reachable and usable (same as PC), no horizontal overflow', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme')); // the store writes after mount
+  const id = await page.evaluate(() => {
+    const key = 'gmx:demo:v1:demo-sme';
+    const d = JSON.parse(localStorage.getItem(key)!);
+    const o = Object.values(d.orders as Record<string, { id: string; status: string; customerId: string; shipmentIds: string[]; lines: { qty: number }[] }>).find((x) => x.status === 'ready_to_ship' && x.customerId === 'sme_c04')!;
+    for (const sid of o.shipmentIds) delete d.shipments[sid];
+    o.shipmentIds = [];
+    o.lines[0].qty += 100_000;
+    localStorage.setItem(key, JSON.stringify(d));
+    return o.id;
+  });
+  await page.goto(`/sme/ax/orders/${id}`);
+  await page.getByTestId('split-open').tap();
+  await expect(page.getByText('고객 동의 없이 분할 출하하지 않습니다')).toBeVisible();
+  await expect(page.getByTestId('split-confirm')).toBeDisabled();
+  await page.getByTestId('split-contact').fill('박구매 과장');
+  await page.getByTestId('split-confirm').tap();
+  await expect(page.getByTestId('split-consent')).toContainText('박구매 과장(전화)');
+  // the ship action is in the phone's action bar
+  const ship = page.getByTestId('order-ship');
+  await expect(ship).toBeVisible();
+  expect((await ship.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await ship.tap();
+  await page.getByTestId('tracking-input').fill('SPLIT-M1');
+  await page.getByTestId('ship-confirm').tap();
+  await expect(page.getByTestId('ship-progress')).toContainText('남은');
+  await expect(page.getByTestId('order-next')).toContainText('부분 출하');
+  await noHorizontalOverflow(page);
+  expect(errors).toEqual([]);
+});
