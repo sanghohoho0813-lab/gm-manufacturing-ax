@@ -32,6 +32,7 @@
 - 테마 7종: t1 Deep Navy Blue · t2 Navy Gold · t3 Emerald Gold · t4 Forest Sage · t5 Deep Teal · t6 Onyx Gold · t7 Pure White.
 - **AI 색**(`--ai` 보라, `--ai-2` 남색)은 테마와 무관하게 고정 — AI 자리임을 어디서나 알아보게 함. AI 버튼은 registry 위치에만(AI_ACTION_REGISTRY).
 - 빨강(`danger`)은 오류·위험 전용, 장식에 쓰지 않음.
+- (6회차 B-08) **글자 대비 4.5:1 이상**(로고 같은 큰 글자만 3:1): 7테마 모두에서 본문·흐린 글자·주 색 글자·상태 글자(`success`·`warning`·`danger`·`info`, 자기 색 5~10% 배경 위 포함)·흰 글자(주 색·상태·AI 위)·메뉴 글자를 `tests/unit/contrast.test.ts`가 `globals.css`에서 직접 읽어 검사. 이를 위해 상태색을 한 단계 진하게(success 24 120 79, warning 150 92 12, danger 180 58 40, info 40 98 196)·T5 주 색 7 112 121. `accent`·`secondary`·`highlight`는 **채움 전용**(작은 글자 금지 — 테스트가 `text-accent` 등을 막음). 실제 화면 픽셀(그림자·이미지 위 글자) 비교는 NOT RUN.
 
 ## 3. 테두리 규칙 — 편측 강조 테두리 영구 금지
 

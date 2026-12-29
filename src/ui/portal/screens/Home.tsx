@@ -38,7 +38,7 @@ function DecideCard({ quotes, shipments, simple }: { quotes: Quote[]; shipments:
   const n = valid.length + expired.length + shipments.length;
   return (
     <section className={cx('flex flex-col gap-3 rounded-2xl bg-accent/[0.07] p-5 ring-1 ring-accent/30', !simple && 'mb-5')} aria-labelledby={titleId} data-testid="portal-decide">
-      <div className="text-[0.78rem] font-bold text-accent" id={titleId}>확인이 필요한 일 {n}건</div>
+      <div className="text-[0.78rem] font-bold text-ink" id={titleId}>확인이 필요한 일 {n}건</div>
       {q && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">

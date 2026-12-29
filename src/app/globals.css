@@ -15,6 +15,9 @@
  * Neutral (text, tables, forms, cards) and semantic (success/warning/danger/info) tokens are FIXED
  * and never tinted by the theme. Red (danger) is used ONLY for errors, destructive actions and
  * critical risk.
+ * Contrast (6회차 B-08): every text pairing the screens use — neutral text on surface/canvas/soft, status text on its own
+ * 5–10% tint, primary text on surface/soft/tint, white on primary/status/AI, shell text — is >= 4.5:1 in all 7 themes
+ * (tests/unit/contrast.test.ts reads this file). accent/secondary/highlight are fills, never small text.
  */
 :root {
   --canvas: 245 246 248;
@@ -24,10 +27,10 @@
   --ink-2: 52 59 68;
   --muted: 92 102 112;
   --line: 231 234 238;
-  --success: 31 138 91;
-  --warning: 176 112 20;
-  --danger: 194 65 45;
-  --info: 47 111 214;
+  --success: 24 120 79;
+  --warning: 150 92 12;
+  --danger: 180 58 40;
+  --info: 40 98 196;
   /* AI spots: one fixed violet→indigo signature across all themes (user request: AI must stand out) */
   --ai: 124 58 237;
   /* v5.2 view-density colours (theme independent, calm): 기본 = blue, 간편 = mint/teal */
@@ -109,7 +112,7 @@
 /* T5 Deep Teal */
 :root[data-theme='t5'] {
   --shell: 8 50 58;
-  --primary: 8 122 131;
+  --primary: 7 112 121;
   --secondary: 21 151 163;
   --accent: 210 112 76;
   --highlight: 233 181 155;
