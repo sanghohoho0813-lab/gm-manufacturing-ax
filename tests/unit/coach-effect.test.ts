@@ -64,3 +64,41 @@ describe('B-06 effect check after adoption (before/after comparison, not a causa
     }
   });
 });
+
+describe('3rd red team P2: the effect check judges only what the stated rule allows', () => {
+  it('customer follow-up 0 → 1 is “too few to judge”, not “좋아짐”; 1 → 4 is judged', () => {
+    const ds = seedTypeB(NOW);
+    const t0 = '2026-12-01T06:00:00.000Z';
+    for (const r of Object.values(ds.requests)) if (r.customerId === 'sme_cu_c06' || r.customerId === 'sme_c06') delete ds.requests[r.id];
+    for (const o of Object.values(ds.orders)) if (o.customerId === 'sme_c06') delete ds.orders[o.id];
+    const r0 = rec({ type: 'customer_followup', subjectType: 'customer', subjectId: 'sme_c06', role: 'sales', adoptedAt: t0 });
+    const anyReq = Object.values(seedTypeB(NOW).requests)[0];
+    ds.requests.x1 = { ...anyReq, id: 'x1', customerId: 'sme_c06', createdAt: '2026-12-03T00:00:00.000Z' };
+    expect(recommendationEffect(ds, r0, NOW, 7).verdict).toBe('insufficient');
+    for (const [i, d] of ['2026-12-04', '2026-12-05', '2026-12-06'].entries()) ds.requests[`x${i + 2}`] = { ...anyReq, id: `x${i + 2}`, customerId: 'sme_c06', createdAt: `${d}T00:00:00.000Z` };
+    expect(recommendationEffect(ds, r0, NOW, 7).verdict).toBe('improved');
+  });
+
+  it('outcome checks (late risk, quote follow-up) are one result with days = 0, not two time windows', () => {
+    const ds = seedTypeB(NOW);
+    const q = Object.values(ds.quotes).find((x) => x.status === 'accepted')!;
+    const e = recommendationEffect(ds, rec({ type: 'quote_followup', subjectType: 'quote', subjectId: q.id, role: 'sales', adoptedAt: '2026-11-01T06:00:00.000Z' }), NOW, 7);
+    expect(e.days).toBe(0);
+    expect(e.verdict).toBe('improved');
+  });
+
+  it('waiting time: an item still open counts only up to the end of its own window', () => {
+    const ds = seedTypeB(NOW);
+    for (const id of Object.keys(ds.inspections)) delete ds.inspections[id];
+    const tpl = Object.values(seedTypeB(NOW).inspections)[0];
+    const t0 = Date.parse('2026-12-08T00:00:00.000Z');
+    const iso = (ms: number) => new Date(ms).toISOString();
+    // before window: 3 items created 1 day before adoption, still open → 24h each (capped at adoption), not 15 days
+    for (let i = 0; i < 3; i++) ds.inspections[`b${i}`] = { ...tpl, id: `b${i}`, status: 'pending', createdAt: iso(t0 - 86_400_000), inspectedAt: null };
+    // after window: 3 items done in 24h
+    for (let i = 0; i < 3; i++) ds.inspections[`a${i}`] = { ...tpl, id: `a${i}`, status: 'passed', createdAt: iso(t0 + 86_400_000), inspectedAt: iso(t0 + 2 * 86_400_000) };
+    const e = recommendationEffect(ds, rec({ type: 'inspection', subjectType: 'inspection', subjectId: 'x', role: 'quality', adoptedAt: iso(t0) }), NOW, 7);
+    expect(e.before).toBe('24.0시간');
+    expect(e.verdict).toBe('same');
+  });
+});

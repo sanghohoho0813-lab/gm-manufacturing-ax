@@ -1,4 +1,4 @@
-import type { DataSet, LocalDate } from '../types';
+import type { DataSet, LocalDate, ProcessStepConfig, StepRecord } from '../types';
 import { toLocalDate } from '../calendar';
 import { roundHalfUp } from '../money';
 import { costBreakdown } from './costing';
@@ -19,6 +19,13 @@ function inRange(ds: DataSet, iso: string, from?: LocalDate, to?: LocalDate): bo
   return true;
 }
 
+/** The step a record was made at: its own snapshot, else the current layout (older records). */
+export function recordStep(ds: DataSet, r: StepRecord): { kind: ProcessStepConfig['kind']; costPerUnit: number; setupCost: number } | null {
+  if (r.stepKind) return { kind: r.stepKind, costPerUnit: r.stepCostPerUnit ?? 0, setupCost: r.stepSetupCost ?? 0 };
+  const s = ds.settings.processSteps.find((x) => x.id === r.stepId);
+  return s ? { kind: s.kind, costPerUnit: s.costPerUnit, setupCost: s.setupCost } : null;
+}
+
 function validRecords(ds: DataSet, from?: LocalDate, to?: LocalDate) {
   return Object.values(ds.stepRecords).filter((r) => !r.correctedById && inRange(ds, r.finishedAt, from, to));
 }
@@ -37,7 +44,7 @@ export function defectByProduct(ds: DataSet, from?: LocalDate, to?: LocalDate): 
   for (const r of validRecords(ds, from, to)) {
     const wo = ds.workOrders[r.workOrderId];
     if (!wo) continue;
-    const step = ds.settings.processSteps.find((s) => s.id === r.stepId);
+    const step = recordStep(ds, r);
     if (!step || step.kind !== 'process') continue;
     const p = ds.products[wo.productId];
     const m = map.get(wo.productId) ?? { key: wo.productId, label: p?.name ?? wo.productId, inputQty: 0, defectQty: 0, rateBp: null, batches: 0, wos: new Set<string>() };

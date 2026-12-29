@@ -12,7 +12,7 @@ import { addDays } from '@/domain/calendar';
 
 // v3 (2026.12): same loss-allowance fix as the TYPE B seed (B-03)
 // v4 (2026.12): a returned customer sample evaluation on the GE-430 project (B-11)
-export const GM_SEED_VERSION = 'gm-2026.12-v6';
+export const GM_SEED_VERSION = 'gm-2026.12-v7';
 
 export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   const profile = TENANT_PROFILES.gm;

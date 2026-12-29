@@ -1,7 +1,7 @@
 import { DomainError } from '@/domain/money';
 import { assertTransition } from '@/domain/stateMachines';
 import { addDays } from '@/domain/calendar';
-import { CLAIM_CAUSES, CLAIM_CAUSE_LABEL, CLAIM_REASONS, CLAIM_REASON_LABEL, CLAIM_REMEDIES, CLAIM_REMEDY_LABEL, claimDeadline, claimableQty, heldLotStock, lotUnitCost } from '@/domain/claims';
+import { CLAIM_CAUSES, CLAIM_CAUSE_LABEL, CLAIM_REASONS, CLAIM_REASON_LABEL, CLAIM_REMEDIES, CLAIM_REMEDY_LABEL, claimDeadline, claimUnitCost, claimableQty, heldLotStock } from '@/domain/claims';
 import { CONSENT_METHODS, freeStock, shipProgress } from '@/domain/shipping';
 import { can } from '@/domain/permissions';
 import type { Claim, DataSet, Order } from '@/domain/types';
@@ -152,7 +152,11 @@ export const claimHandlers: Record<string, Handler> = {
       if (cap <= 0) throw new DomainError('CLAIM_CREDIT', '이 주문에는 공제할 대금이 없습니다.');
       creditAmount = int(p.creditAmount, '공제 금액', { min: 1, max: cap });
     }
-    const unitCost = lotUnitCost(tx.view(), c.productId, c.lotNo);
+    const { unitCost, basis } = claimUnitCost(tx.view(), c.productId, c.lotNo);
+    // D-77: units the customer did not send back are acknowledged, not silently dropped (no late-return stock path)
+    const unreturnedQty = c.returnedQty > 0 ? Math.max(0, c.qty - c.returnedQty) : 0;
+    if (unreturnedQty > 0 && p.unreturnedAck !== true)
+      throw new DomainError('CLAIM_UNRETURNED', `반품 ${c.qty.toLocaleString('ko-KR')}개 중 ${unreturnedQty.toLocaleString('ko-KR')}개가 아직 오지 않았습니다. 나머지는 받지 않고 마감(고객 보관·현장 폐기)하는지 확인해 주세요.`);
     let lotAction: Claim['lotAction'] = null;
     let lotScrap = 0;
     if (c.lotHold) {
@@ -196,8 +200,8 @@ export const claimHandlers: Record<string, Handler> = {
       replacementOrderId = order.id;
       tx.insert('tasks', { title: `대체품 주문 확정: ${order.code} (클레임 ${c.code}, 무상)`, kind: 'order', assigneeRole: 'sales', assigneeId: null, refType: 'order', refId: order.id, dueAt: null, status: 'open', completedAt: null });
     }
-    const cost = { credit: creditAmount, returnScrap: scrapQty * unitCost, lotScrap };
-    tx.update('claims', c.id, { status: 'closed', closedAt: tx.now, cause, finding, customerMessage, restockQty, scrapQty, remedy, creditAmount, replacementOrderId, lotAction, lotHold: false, cost }, '클레임 처리 완료');
+    const cost = { credit: creditAmount, returnScrap: scrapQty * unitCost, lotScrap, basis };
+    tx.update('claims', c.id, { status: 'closed', closedAt: tx.now, cause, finding, customerMessage, restockQty, scrapQty, remedy, creditAmount, replacementOrderId, lotAction, lotHold: false, cost, unreturnedQty }, '클레임 처리 완료');
     closeClaimTasks(tx, c.id);
     tx.event({ eventType: 'claim.closed', entityType: 'claim', entityId: c.id, correlationId: c.orderId, result: `${CLAIM_CAUSE_LABEL[cause]} · ${CLAIM_REMEDY_LABEL[remedy]}${lotAction === 'scrap' ? ' · 보류 LOT 폐기' : lotAction === 'release' ? ' · 보류 해제' : ''}` });
     return { ok: true, replacementOrderId };

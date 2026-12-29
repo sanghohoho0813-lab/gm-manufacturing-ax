@@ -430,6 +430,13 @@ export interface StepRecord extends BaseEntity {
   workOrderId: string;
   stepId: string;
   stepName: string;
+  /**
+   * 3rd red team P2: the step's kind and costs when this was recorded — saving a new process layout later must not
+   * restate past costs or drop past defects. Older records without it fall back to the current layout.
+   */
+  stepKind?: ProcessStepConfig['kind'];
+  stepCostPerUnit?: number;
+  stepSetupCost?: number;
   inputQty: number;
   goodQty: number;
   defectQty: number;
@@ -600,7 +607,9 @@ export interface Claim extends BaseEntity {
   /** what the LOT hold ended with at close */
   lotAction: 'release' | 'scrap' | null;
   /** cost booked at close (KRW): credit + scrapped returned goods + scrapped held LOT stock */
-  cost: { credit: number; returnScrap: number; lotScrap: number } | null;
+  cost: { credit: number; returnScrap: number; lotScrap: number; /** where the unit cost came from (D-77) */ basis?: 'lot' | 'standard' | 'none' } | null;
+  /** (D-77) affected units the customer did not send back, acknowledged at close (kept / disposed on site) */
+  unreturnedQty?: number;
 }
 
 export interface LedgerEntry {

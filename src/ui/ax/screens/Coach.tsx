@@ -9,7 +9,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock, HelpCircle, Minus, Refr
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, ErrorBox, Field, Notice, PageHeader, Section, Segmented, Textarea } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
-import { coachCandidates, coachReview, missionsForRole, progressOf } from '@/domain/coach';
+import { coachCandidates, coachReview, inRoleScope, missionsForRole, progressOf } from '@/domain/coach';
 import { EFFECT_VERDICT_LABEL, adoptedRecommendations, recommendationEffect, type EffectVerdict } from '@/domain/coachEffect';
 import { ROLE_LABEL } from '@/domain/permissions';
 import { Explain, Status, useAxHref } from '../common';
@@ -232,8 +232,9 @@ const EFFECT_TONE: Record<EffectVerdict, 'success' | 'danger' | 'neutral' | 'inf
 
 /** B-06: before/after of each adopted recommendation at 7 and 14 days (fixed rules; demo data is labelled). */
 function EffectList() {
-  const { now, mode, engineDs: eds } = useTenant();
-  const list = useMemo(() => adoptedRecommendations(eds, now).slice(0, 12), [eds, now]);
+  const { now, mode, actor, engineDs: eds } = useTenant();
+  // 3rd red team P2: the same role scope as today's missions
+  const list = useMemo(() => adoptedRecommendations(eds, now).filter((r) => inRoleScope(r.role, actor.role)).slice(0, 12), [eds, now, actor.role]);
   if (!list.length) return <Card className="p-4 text-[0.84rem] text-muted" data-testid="effect-empty">최근 60일 안에 채택한 추천이 없습니다.</Card>;
   return (
     <div className="space-y-2" data-testid="effect-list">
@@ -241,6 +242,8 @@ function EffectList() {
       {list.map((r) => {
         const e7 = recommendationEffect(eds, r, now, 7);
         const e14 = recommendationEffect(eds, r, now, 14);
+        // an outcome (on-time shipment, quote answer) is one result, shown once — not as two time windows
+        const shown = e14.days === 0 ? [e14] : [e7, e14].filter((e, i) => i === 1 || e.verdict !== 'no_metric');
         return (
           <Card key={r.id} className="p-4" data-testid={`effect-${r.type}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -249,12 +252,12 @@ function EffectList() {
             </div>
             <div className="mt-1 text-[0.8rem] text-ink-2">{e14.metric}{e14.betterWhen === 'lower' ? ' · 낮을수록 좋음' : e14.betterWhen === 'higher' ? ' · 많을수록 좋음' : ''}</div>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {[e7, e14].filter((e, i) => i === 1 || e.verdict !== 'no_metric').map((e) => {
+              {shown.map((e) => {
                 const Icon = EFFECT_ICON[e.verdict];
                 return (
                   <div key={e.days} className="rounded-xl border border-line bg-canvas p-3 text-[0.8rem]" data-testid={`effect-${r.type}-${e.days}`}>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold">{e.verdict === 'no_metric' ? '측정' : `전후 ${e.days}일`}</span>
+                      <span className="font-semibold">{e.verdict === 'no_metric' ? '측정' : e.days === 0 ? '결과' : `전후 ${e.days}일`}</span>
                       <Badge tone={EFFECT_TONE[e.verdict]} icon={<Icon className="h-3.5 w-3.5" aria-hidden />}>{EFFECT_VERDICT_LABEL[e.verdict]}</Badge>
                     </div>
                     {(e.before || e.after) && <div className="num mt-1">{e.before ?? '—'} → {e.after ?? '—'}</div>}

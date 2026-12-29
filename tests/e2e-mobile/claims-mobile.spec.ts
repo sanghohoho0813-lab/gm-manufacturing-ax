@@ -51,6 +51,12 @@ test('B-03 on a phone: portal claim report and the AX claims tab (left menu → 
   await page.getByTestId('claim-start').click();
   await expect(cs).toContainText('출하 보류 중');
   await expect(page.getByTestId('claim-close-form')).toBeVisible();
+  // D-77: 1 of 3 returned → closing asks to confirm the other 2 are not coming back (whole row is the target)
+  await page.getByTestId('claim-return-qty').fill('1');
+  await page.getByTestId('claim-return-save').click();
+  await expect(cs).toContainText('반품 입고 1개');
+  await expect(page.getByTestId('claim-unreturned')).toContainText('2개');
+  await minTouch(page, ['claim-unreturned']);
   await noHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });

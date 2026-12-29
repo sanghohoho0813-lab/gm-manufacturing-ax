@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { seedTypeB } from '@/seed/typeB';
 import { Harness } from './helpers';
 import { buildSchedule, executableSteps } from '@/domain/engines/scheduling';
-import { conditionFocus } from '@/domain/engines/quality';
+import { conditionFocus, defectByProduct } from '@/domain/engines/quality';
+import { workOrderActual } from '@/domain/engines/variance';
 import { PROCESS_TEMPLATES } from '@/config/processTemplates';
 import { costBreakdown } from '@/domain/engines/costing';
 import type { DataSet } from '@/domain/types';
@@ -74,5 +75,22 @@ describe('B-12 industry process templates (assembly / machining / injection)', (
     expect(f.cv.bins[f.cv.bins.length - 1].max).toBeGreaterThanOrEqual(3100);
     // the default sealant layout still uses the fixed 20~40 °C bands
     expect(conditionFocus(seedTypeB(NOW))?.cv.bins.map((b) => b.label)).toEqual(['20~25', '25~30', '30~35', '35~40']);
+  });
+});
+
+describe('3rd red team P2: a new layout never restates history', () => {
+  it('a finished order keeps its recorded conversion cost and its past defect rows after switching templates', async () => {
+    const machining = PROCESS_TEMPLATES.find((t) => t.id === 'machining')!;
+    const h = new Harness('demo-sme', [idleSeed()], NOW);
+    const before = await h.ds();
+    const done = Object.values(before.workOrders).find((w) => w.status === 'completed' && Object.values(before.stepRecords).some((r) => r.workOrderId === w.id))!;
+    const costBefore = workOrderActual(before, done).conversion;
+    const rowsBefore = defectByProduct(before, '2026-09-01', '2026-11-30').length;
+    expect(costBefore).toBeGreaterThan(0);
+    expect(rowsBefore).toBeGreaterThan(0);
+    await h.ok('sme_u_owner', 'settings.updateProcessSteps', { steps: machining.steps(1) });
+    const after = await h.ds();
+    expect(workOrderActual(after, after.workOrders[done.id]).conversion).toBe(costBefore);
+    expect(defectByProduct(after, '2026-09-01', '2026-11-30').length).toBe(rowsBefore);
   });
 });

@@ -76,7 +76,9 @@ describe('B-03 quality claims & returns', () => {
     const close = { claimId: r.claimId, cause: 'process', finding: '해당 LOT 배합 공정 온도 기록 이탈 확인', customerMessage: '제조 공정 문제로 확인되어 대체품을 보내드립니다.', remedy: 'replace' };
     expect((await h.fail('sme_u_qc', 'claim.close', { ...close, restockQty: 10, scrapQty: 10 })).code).toBe('CLAIM_QTY');
     expect((await h.fail('sme_u_qc', 'claim.close', { ...close, restockQty: 30, scrapQty: 0 })).code).toBe('CLAIM_RESTOCK');
-    const out = (await h.ok('sme_u_qc', 'claim.close', { ...close, restockQty: 0, scrapQty: 30 })) as { replacementOrderId: string };
+    // 30 of 40 came back: closing needs an explicit “the other 10 are not coming back” (D-77)
+    expect((await h.fail('sme_u_qc', 'claim.close', { ...close, restockQty: 0, scrapQty: 30 })).code).toBe('CLAIM_UNRETURNED');
+    const out = (await h.ok('sme_u_qc', 'claim.close', { ...close, restockQty: 0, scrapQty: 30, unreturnedAck: true })) as { replacementOrderId: string };
     const ds = await h.ds();
     const c = ds.claims[r.claimId];
     expect(c.status).toBe('closed');

@@ -134,3 +134,32 @@ describe('3rd red team P2-10: the field checklist names the condition that was f
     if (b.draft && !conditionFocus(ds)?.key.startsWith('temperature')) expect(b.draft.text).not.toContain('배합 온도');
   });
 });
+
+describe('D-77 (D-75 leftovers): claim close is honest about returns and unit cost', () => {
+  it('a partial return needs an explicit “rest not coming back” before close; the count is kept', async () => {
+    const h = new Harness('demo-sme', [fixture()], NOW);
+    const r = (await h.ok('sme_cu_c04', 'claim.create', { shipmentId: 'zz_sh', productId: PID, lotNo: LOT_A, qty: 10, reason: 'other', description: '포장 오염' })) as { claimId: string };
+    await h.ok('sme_u_qc', 'claim.start', { claimId: r.claimId, lotHold: false });
+    await h.ok('sme_u_qc', 'claim.receiveReturn', { claimId: r.claimId, qty: 4 });
+    const close = { claimId: r.claimId, cause: 'not_found', finding: '외관 이상 없음 확인', customerMessage: '이상이 없었습니다.', restockQty: 0, scrapQty: 4, remedy: 'none' };
+    expect((await h.fail('sme_u_qc', 'claim.close', close)).code).toBe('CLAIM_UNRETURNED');
+    await h.ok('sme_u_qc', 'claim.close', { ...close, unreturnedAck: true });
+    const c = (await h.ds()).claims[r.claimId];
+    expect(c.unreturnedQty).toBe(6);
+    expect(c.cost?.basis).toBe('lot');
+  });
+
+  it('a LOT without a production receipt is costed at the standard cost (marked), not 0', async () => {
+    const ds0 = fixture();
+    const receipt = ds0.ledger.find((e) => e.itemType === 'product' && e.lotNo === LOT_A && e.kind === 'fg_receipt')!;
+    ds0.ledger.push({ ...receipt, id: 'rt3_adj', kind: 'adjust', lotNo: 'LADJ', onHandDelta: 40, unitPrice: 0, refId: 'adj' });
+    ds0.shipments.zz_adj = { ...ds0.shipments.zz_sh, id: 'zz_adj', code: 'SH-ADJ', lines: [{ productId: PID, qty: 5, lotNo: 'LADJ' }] };
+    const h = new Harness('demo-sme', [ds0], NOW);
+    const r = (await h.ok('sme_cu_c04', 'claim.create', { shipmentId: 'zz_adj', productId: PID, lotNo: 'LADJ', qty: 5, reason: 'cure', description: '경화 안 됨' })) as { claimId: string };
+    await h.ok('sme_u_qc', 'claim.start', { claimId: r.claimId, lotHold: true });
+    await h.ok('sme_u_qc', 'claim.close', closeScrap(r.claimId));
+    const c = (await h.ds()).claims[r.claimId];
+    expect(c.cost?.basis).toBe('standard');
+    expect(c.cost!.lotScrap).toBeGreaterThan(0);
+  });
+});

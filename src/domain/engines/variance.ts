@@ -1,6 +1,7 @@
 import type { CostDetail, DataSet, Order, WorkOrder } from '../types';
 import { materialMilliCost, milliToWon, marginBp, roundHalfUp } from '../money';
 import { effectiveLines } from '../shipping';
+import { recordStep } from './quality';
 
 /**
  * Expected-vs-actual cost analysis (arithmetic over recorded facts).
@@ -35,17 +36,12 @@ export function workOrderActual(ds: DataSet, wo: WorkOrder): WorkOrderActual {
     else materialMilli += milli;
   }
   let conversion = 0;
-  const passesByStep = new Map<string, number>();
+  // costs as recorded at each step (3rd red team P2: a later layout change must not restate a finished order)
   for (const r of Object.values(ds.stepRecords)) {
     if (r.workOrderId !== wo.id || r.correctedById) continue;
-    const step = ds.settings.processSteps.find((s) => s.id === r.stepId);
+    const step = recordStep(ds, r);
     if (!step) continue;
-    conversion += step.costPerUnit * r.inputQty;
-    passesByStep.set(r.stepId, (passesByStep.get(r.stepId) ?? 0) + 1);
-  }
-  for (const [stepId, passes] of passesByStep) {
-    const step = ds.settings.processSteps.find((s) => s.id === stepId);
-    if (step) conversion += step.setupCost * passes;
+    conversion += step.costPerUnit * r.inputQty + step.setupCost;
   }
   let rework = 0;
   for (const ins of Object.values(ds.inspections)) {

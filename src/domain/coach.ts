@@ -322,6 +322,11 @@ const ROLE_SCOPE: Record<Role, Role[]> = {
   customer: [],
 };
 
+/** Whether a viewer role works on items assigned to `itemRole` (same scope as today's missions). */
+export function inRoleScope(itemRole: Role, viewer: Role): boolean {
+  return ROLE_SCOPE[viewer].includes(itemRole);
+}
+
 /** Today's missions for a role: max 3, only work this role can actually do. */
 export function missionsForRole(candidates: CoachCandidate[], role: Role, limit = 3): CoachCandidate[] {
   const scope = ROLE_SCOPE[role];

@@ -1,3 +1,4 @@
+import { costBreakdown } from './engines/costing';
 import type { Claim, ClaimCause, ClaimReason, ClaimRemedy, DataSet, LocalDate, Order } from './types';
 import { traceLot } from './engines/quality';
 import { lotBalances } from './engines/inventory';
@@ -71,8 +72,25 @@ export function claimDeadline(ds: DataSet, shipmentId: string): LocalDate | null
 
 /** Unit value of a finished-goods LOT (its production cost as booked when it was received). */
 export function lotUnitCost(ds: DataSet, productId: string, lotNo: string): number {
-  const rec = ds.ledger.find((e) => e.itemType === 'product' && e.itemId === productId && e.lotNo === lotNo && e.kind === 'fg_receipt');
-  return rec?.unitPrice ?? 0;
+  return claimUnitCost(ds, productId, lotNo).unitCost;
+}
+
+/**
+ * D-77: unit cost for a claim's scrapped goods — the LOT's production receipt; when that is missing or 0 (stock
+ * entered by adjustment, opening stock) the product's standard cost from the costing engine, marked as an estimate
+ * (it used to be 0, so quality-loss totals were understated).
+ */
+export function claimUnitCost(ds: DataSet, productId: string, lotNo: string): { unitCost: number; basis: 'lot' | 'standard' | 'none' } {
+  const rec = ds.ledger.find((e) => e.itemType === 'product' && e.itemId === productId && e.lotNo === lotNo && e.kind === 'fg_receipt' && e.unitPrice > 0);
+  if (rec) return { unitCost: rec.unitPrice, basis: 'lot' };
+  try {
+    const p = ds.products[productId];
+    const u = costBreakdown(ds, productId, Math.max(1, p?.minOrderQty ?? 1)).unitCost;
+    if (u > 0) return { unitCost: u, basis: 'standard' };
+  } catch {
+    // no approved formulation / prices not visible — say so instead of guessing
+  }
+  return { unitCost: 0, basis: 'none' };
 }
 
 /** Stock of a held LOT that is physically here and not already picked for a shipment (what "scrap the rest" removes). */

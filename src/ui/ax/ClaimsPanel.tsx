@@ -66,7 +66,8 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
   const mayCredit = can('quotes.read');
   const restockN = Number(f.restock) || 0;
   const scrapN = Number(f.scrap) || 0;
-  const closeInvalid = !f.cause || f.finding.trim().length < 5 || f.message.trim().length < 5 || !f.remedy || restockN + scrapN !== c.returnedQty || (defect && restockN > 0) || (f.remedy === 'credit' && !(Number(f.credit) >= 1 && Number(f.credit) <= creditCap)) || (c.lotHold && !f.lotAction);
+  const [unreturnedAck, setUnreturnedAck] = useState(false);
+  const closeInvalid = (c.returnedQty > 0 && c.returnedQty < c.qty && !unreturnedAck) || !f.cause || f.finding.trim().length < 5 || f.message.trim().length < 5 || !f.remedy || restockN + scrapN !== c.returnedQty || (defect && restockN > 0) || (f.remedy === 'credit' && !(Number(f.credit) >= 1 && Number(f.credit) <= creditCap)) || (c.lotHold && !f.lotAction);
   const act = async (type: string, payload: Record<string, unknown>, msg: string) => {
     const r = await run(type, { claimId: c.id, ...payload });
     if (r.ok) toast(msg);
@@ -160,6 +161,12 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
                     {restockN + scrapN !== c.returnedQty && <p className="text-[0.78rem] text-danger sm:col-span-2">반품 {c.returnedQty.toLocaleString('ko-KR')}개를 재입고와 폐기로 모두 나눠 주세요.</p>}
                   </div>
                 )}
+                {c.returnedQty > 0 && c.returnedQty < c.qty && (
+                  <label className="flex min-h-[44px] items-start gap-2 rounded-xl bg-warning/10 p-3 text-[0.82rem]" data-testid="claim-unreturned">
+                    <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={unreturnedAck} onChange={(e) => setUnreturnedAck(e.target.checked)} data-testid="claim-unreturned-ack" />
+                    <span>반품 {c.qty.toLocaleString('ko-KR')}개 중 <b className="num">{(c.qty - c.returnedQty).toLocaleString('ko-KR')}개</b>는 아직 오지 않았습니다. 나머지는 받지 않고 마감합니다(고객 보관·현장 폐기). 마감 후 도착한 물건은 이 클레임으로 입고할 수 없습니다.</span>
+                  </label>
+                )}
                 <fieldset>
                   <legend className="mb-1 text-[0.84rem] font-semibold">고객 조치</legend>
                   <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="고객 조치">
@@ -187,7 +194,7 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
                 <Button
                   loading={pending}
                   disabled={closeInvalid}
-                  onClick={() => act('claim.close', { cause: f.cause, finding: f.finding, customerMessage: f.message, restockQty: restockN, scrapQty: scrapN, remedy: f.remedy, ...(f.remedy === 'credit' ? { creditAmount: Number(f.credit) } : {}), ...(f.replaceDate ? { replaceDate: f.replaceDate } : {}), ...(c.lotHold ? { lotAction: f.lotAction } : {}) }, f.remedy === 'replace' ? '처리 완료 — 대체품 주문을 만들었습니다(영업 확정 필요).' : '클레임 처리를 완료했습니다.')}
+                  onClick={() => act('claim.close', { cause: f.cause, finding: f.finding, customerMessage: f.message, restockQty: restockN, scrapQty: scrapN, remedy: f.remedy, unreturnedAck, ...(f.remedy === 'credit' ? { creditAmount: Number(f.credit) } : {}), ...(f.replaceDate ? { replaceDate: f.replaceDate } : {}), ...(c.lotHold ? { lotAction: f.lotAction } : {}) }, f.remedy === 'replace' ? '처리 완료 — 대체품 주문을 만들었습니다(영업 확정 필요).' : '클레임 처리를 완료했습니다.')}
                   data-testid="claim-close"
                 >
                   처리 완료
@@ -204,7 +211,7 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
             <div><span className="text-muted">고객 안내 </span>{c.customerMessage}</div>
             <div><span className="text-muted">반품 </span>재입고 {c.restockQty.toLocaleString('ko-KR')}개 · 폐기 {c.scrapQty.toLocaleString('ko-KR')}개{c.lotAction ? ` · 보류 LOT ${c.lotAction === 'scrap' ? '잔량 폐기' : '보류 해제'}` : ''}</div>
             <div><span className="text-muted">고객 조치 </span>{c.remedy ? CLAIM_REMEDY_LABEL[c.remedy] : '—'}{c.replacementOrderId && ds.orders[c.replacementOrderId] ? <> · <AxLink to={`orders/${c.replacementOrderId}`}>{ds.orders[c.replacementOrderId].code}</AxLink></> : null}{c.remedy === 'credit' && can('quotes.read') ? ` · ${formatKRW(c.creditAmount)}` : ''}</div>
-            {c.cost && can('cost.read') && <div className={cx('text-ink-2')}><span className="text-muted">품질 비용 </span>{formatKRW(c.cost.credit + c.cost.returnScrap + c.cost.lotScrap)} (공제 {formatKRW(c.cost.credit)} · 반품 폐기 {formatKRW(c.cost.returnScrap)} · 보류 LOT 폐기 {formatKRW(c.cost.lotScrap)})</div>}
+            {c.cost && can('cost.read') && <div className={cx('text-ink-2')}><span className="text-muted">품질 비용 </span>{formatKRW(c.cost.credit + c.cost.returnScrap + c.cost.lotScrap)} (공제 {formatKRW(c.cost.credit)} · 반품 폐기 {formatKRW(c.cost.returnScrap)} · 보류 LOT 폐기 {formatKRW(c.cost.lotScrap)}){c.cost.basis === 'standard' ? ' · 단가는 표준원가 추정(LOT 생산 기록 없음)' : c.cost.basis === 'none' ? ' · 단가 기록 없음 — 폐기 금액 0으로 계산' : ''}{c.unreturnedQty ? ` · 미회수 ${c.unreturnedQty.toLocaleString('ko-KR')}개` : ''}</div>}
           </section>
         )}
         {c.status === 'cancelled' && <Notice tone="info" title="취소된 클레임">{c.customerMessage || '고객이 접수를 철회했습니다.'}</Notice>}
