@@ -1,4 +1,4 @@
-import type { DataSet, LocalDate, ProcessStepConfig, StepRecord } from '../types';
+import type { DataSet, LedgerEntry, LocalDate, ProcessStepConfig, StepRecord } from '../types';
 import { toLocalDate } from '../calendar';
 import { roundHalfUp } from '../money';
 import { costBreakdown } from './costing';
@@ -230,7 +230,16 @@ export function costOfPoorQuality(ds: DataSet, from?: LocalDate, to?: LocalDate)
     }
     return unitCostCache.get(productId)!;
   };
-  const lossBooked = (woId: string) => ds.workOrders[woId]?.status === 'cancelled' && ds.ledger.some((e) => e.refId === woId && e.itemType === 'material' && e.kind === 'issue');
+  // B-07: material issues indexed once by work order (was a full ledger scan per inspection and per cancelled batch —
+  // quadratic: 4.4s at 50k records). Same rows, same order.
+  const issuesByWo = new Map<string, LedgerEntry[]>();
+  for (const e of ds.ledger) {
+    if (e.itemType !== 'material' || e.kind !== 'issue') continue;
+    const list = issuesByWo.get(e.refId);
+    if (list) list.push(e);
+    else issuesByWo.set(e.refId, [e]);
+  }
+  const lossBooked = (woId: string) => ds.workOrders[woId]?.status === 'cancelled' && (issuesByWo.get(woId)?.length ?? 0) > 0;
   for (const ins of Object.values(ds.inspections)) {
     if (ins.status !== 'dispositioned' || !ins.inspectedAt || !inRange(ds, ins.inspectedAt, from, to)) continue;
     // cancelled batch: its whole issued material is counted below — don't count the same loss twice
@@ -254,7 +263,7 @@ export function costOfPoorQuality(ds: DataSet, from?: LocalDate, to?: LocalDate)
   let cancelledBatches = 0;
   for (const wo of Object.values(ds.workOrders)) {
     if (wo.status !== 'cancelled' || !inRange(ds, wo.updatedAt, from, to)) continue;
-    const issued = ds.ledger.filter((e) => e.refId === wo.id && e.itemType === 'material' && e.kind === 'issue');
+    const issued = issuesByWo.get(wo.id) ?? [];
     if (!issued.length) continue;
     const c = Math.round(issued.reduce((s, e) => s + (-e.onHandDelta * e.unitPrice) / (ds.materials[e.itemId]?.unit === 'kg' ? 1000 : 1), 0));
     cancelledBatchCost += c;

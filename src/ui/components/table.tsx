@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Search } from 'lucide-react';
-import { cx, EmptyState, Input } from './ui';
+import { Button, cx, EmptyState, Input } from './ui';
 
 export interface Column<T> {
   key: string;
@@ -87,7 +87,18 @@ export function DataTable<T>({
         </div>
       )}
       {filtered.length === 0 ? (
-        <EmptyState title={empty?.title ?? '표시할 항목이 없습니다'} desc={empty?.desc} action={empty?.action} />
+        q.trim() && rows.length > 0 ? (
+          // B-21 ②: the search word is why nothing shows — say so, and offer to clear it (the range stays as chosen)
+          <div data-testid={testId ? `${testId}-empty-search` : undefined}>
+            <EmptyState
+              title={`‘${q.trim()}’와 일치하는 항목이 없습니다`}
+              desc={`지금 보이는 범위의 ${rows.length.toLocaleString('ko-KR')}건 안에서 찾았습니다. 검색어를 지우거나 범위를 바꿔 보세요.`}
+              action={<Button size="sm" variant="secondary" className="min-h-[44px]" onClick={() => setQ('')} data-testid={testId ? `${testId}-clear-search` : undefined}>검색어 지우기</Button>}
+            />
+          </div>
+        ) : (
+          <EmptyState title={empty?.title ?? '표시할 항목이 없습니다'} desc={[empty?.desc, q.trim() ? `검색어 ‘${q.trim()}’도 적용되어 있습니다.` : ''].filter(Boolean).join(' ') || undefined} action={empty?.action} />
+        )
       ) : (
         <>
           <div className="hidden overflow-hidden rounded-2xl border border-line bg-raised shadow-card md:block">

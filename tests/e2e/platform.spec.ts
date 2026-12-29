@@ -216,3 +216,16 @@ test('@walk every staff role can open the main screens without crashing', async 
   }
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('B-21 ②: a list search with no match says the search word is the reason (not the range) and clears it', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax/requests?scope=all');
+  const table = page.getByTestId('requests-table');
+  const rows = await table.locator('tbody tr').count();
+  expect(rows).toBeGreaterThan(0);
+  await table.getByLabel('목록 검색').fill('없는검색어123');
+  await expect(page.getByTestId('requests-table-empty-search')).toContainText(`${rows}건 안에서 찾았습니다`);
+  await page.getByTestId('requests-table-clear-search').click();
+  await expect(table.locator('tbody tr')).toHaveCount(rows);
+});
+

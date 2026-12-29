@@ -137,7 +137,9 @@ export function computeKpi(ds: DataSet, key: string, nowIso: string): KpiValue {
   switch (key) {
     case 'b_copq': {
       const w = window(ds, nowIso, 30);
-      const wos = Object.values(ds.workOrders).filter((wo) => eligible(ds, wo.source) && Object.values(ds.stepRecords).some((r) => r.workOrderId === wo.id && within(ds, r.finishedAt, w)));
+      // B-07: one pass over step records (was every record per work order — 4.4s at 50k records)
+      const active = new Set(Object.values(ds.stepRecords).filter((r) => within(ds, r.finishedAt, w)).map((r) => r.workOrderId));
+      const wos = Object.values(ds.workOrders).filter((wo) => eligible(ds, wo.source) && active.has(wo.id));
       n = wos.length;
       value = n ? costOfPoorQuality(ds, w.from, w.to).total : null;
       periodLabel = `${w.from} ~ ${w.to}`;
