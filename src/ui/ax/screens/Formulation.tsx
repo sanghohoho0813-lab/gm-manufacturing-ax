@@ -10,6 +10,7 @@ import { HBar } from '../../charts/charts';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
 import { AiButton } from '../AiAssist';
 
+import { projectFeedbackFocus } from '@/domain/sampleFeedback';
 import { PROPERTY_KEYS, PROPERTY_META, analyzeCandidates, costPerformanceConflict, formatRange, generateVariants, type CandidateResult, type Requirement } from '@/domain/engines/formulation';
 import { formulationCostPerKg } from '@/domain/engines/costing';
 import type { PropertyKey, PropertyRange } from '@/domain/types';
@@ -44,7 +45,7 @@ export function FormulationScreen() {
   const prj = projectId ? ds.projects[projectId] : null;
   const [custom, setCustom] = useState<{ application: string; targets: Partial<Record<PropertyKey, PropertyRange>>; targetCost: string; tags: string[] }>({ application: '건축', targets: { tensileMPa: { min: 1.2 } }, targetCost: '', tags: [] });
   const req: Requirement = prj
-    ? { application: prj.application, targets: prj.targets, targetCostPerKg: prj.targetCostPerKg, excludedTags: prj.excludedTags, projectId: prj.id }
+    ? { application: prj.application, targets: prj.targets, targetCostPerKg: prj.targetCostPerKg, excludedTags: prj.excludedTags, projectId: prj.id, customerFocus: projectFeedbackFocus(ds, prj.id).map((f) => f.property) }
     : { application: custom.application, targets: custom.targets, targetCostPerKg: custom.targetCost ? Number(custom.targetCost) : null, excludedTags: custom.tags };
   const approved = Object.values(ds.formulations).filter((f) => f.status === 'approved');
   const [baseId, setBaseId] = useState<string>(prj?.baseFormulationId ?? approved[0]?.id ?? '');
@@ -147,6 +148,7 @@ export function FormulationScreen() {
                     <div className="flex flex-wrap items-center gap-2 font-bold">{v.changeSummary}{v.key === bestVariant && <Badge tone="info">절감 폭 최대 · 시험 전 가설</Badge>}{v.forced && <Badge tone="warning" icon={<ShieldAlert className="h-3.5 w-3.5" />}>제외 조건 — 대체 필수</Badge>}{v.violations.length > 0 && <Badge tone="danger">규칙 위반 {v.violations.length}</Badge>}</div>
                     <div className="mt-1 text-[0.8rem] text-ink-2">{v.note}</div>
                     <div className="mt-1 text-[0.76rem] text-muted">재측정 필요: {v.propertiesToMeasure.map((k) => PROPERTY_META[k].label).join(', ')}</div>
+                    {v.customerRelated.length > 0 && <div className="mt-1" data-testid="variant-customer"><Badge tone="info">고객 지적 관련: {v.customerRelated.map((k) => PROPERTY_META[k].label).join(', ')} — 효과는 시험으로 확인</Badge></div>}
                     {v.violations.map((x) => <div key={x.rule} className="text-[0.76rem] text-danger">{x.rule}: {x.detail}</div>)}
                   </div>
                   <div className="shrink-0 text-right">

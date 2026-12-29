@@ -4,12 +4,13 @@ import { ViewSplit } from '../../shell/ViewMode';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CheckCircle2, Circle, RefreshCw, Truck } from 'lucide-react';
+import { Check, CheckCircle2, Circle, RefreshCw, Truck } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tabs, Textarea, cx, type Tone } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
 import { CONSENT_METHOD_LABEL, shipProgress } from '@/domain/shipping';
+import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects, type SampleAspect } from '@/domain/sampleFeedback';
 import { isQuoteExpired, orderCustomerStatus, quoteCustomerStatus, requestCustomerStatus, sampleCustomerStatus, type CustomerTone } from '@/domain/customerStatus';
 import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
 import { executableSteps } from '@/domain/engines/scheduling';
@@ -33,12 +34,12 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
   const [confirmQuote, setConfirmQuote] = useState<string | null>(null);
   const [reorderDraft, setReorderDraft] = useState<{ orderId: string; lines: { productId: string; qty: number }[]; due: string } | null>(null);
-  const [feedback, setFeedback] = useState<{ id: string; ok: boolean; note: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ id: string; ok: boolean; note: string; aspects: SampleAspect[] } | null>(null);
   const me = member.customerId ? ds.customers[member.customerId] : null;
   const requests = Object.values(ds.requests).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const quotes = Object.values(ds.quotes).sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''));
   const orders = Object.values(ds.orders).sort((a, b) => b.placedAt.localeCompare(a.placedAt));
-  const samples = Object.values(ds.samples);
+  const samples = Object.values(ds.samples).sort((a, b) => b.createdAt.localeCompare(a.createdAt)); // newest first — the one awaiting an answer is on top
   async function reorder() {
     if (!reorderDraft) return;
     const o = ds.orders[reorderDraft.orderId];
@@ -178,7 +179,15 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
               <li key={s.id} className="rounded-2xl border border-line bg-raised p-4">
                 <div className="flex items-start justify-between gap-2"><span className="min-w-0 font-bold">{s.code} · {ds.products[s.productId ?? '']?.name ?? '개발 샘플'} {s.qty}개</span><span className="shrink-0"><Badge tone={TONE[st.tone]}>{st.label}</Badge></span></div>
                 <div className="text-[0.8rem] text-muted">{st.detail}</div>
-                {s.status === 'shipped' && <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => setFeedback({ id: s.id, ok: true, note: '' })} data-testid={`sample-ok-${s.id}`}>적합 회신</Button><Button size="sm" variant="secondary" onClick={() => setFeedback({ id: s.id, ok: false, note: '' })}>부적합 회신</Button></div>}
+                {s.status === 'feedback_received' && ((s.aspects?.length ?? 0) > 0 || s.feedbackNote) && (
+                  <div className="mt-2 rounded-xl bg-canvas p-3 text-[0.8rem] text-ink-2" data-testid={`sample-sent-${s.id}`}>
+                    <div className="font-bold text-ink">보내신 평가</div>
+                    {(s.aspects?.length ?? 0) > 0 && <div>{s.aspects!.map((a) => SAMPLE_ASPECTS[a].label).join(' · ')}</div>}
+                    {s.feedbackNote && <div className="mt-0.5 whitespace-pre-wrap">{s.feedbackNote}</div>}
+                    <div className="mt-1 text-muted">연구 담당자가 다음 시험에서 이 항목을 다시 확인합니다.</div>
+                  </div>
+                )}
+                {s.status === 'shipped' && <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => setFeedback({ id: s.id, ok: true, note: '', aspects: [] })} data-testid={`sample-ok-${s.id}`}>적합 회신</Button><Button size="sm" variant="secondary" onClick={() => setFeedback({ id: s.id, ok: false, note: '', aspects: [] })} data-testid={`sample-ng-${s.id}`}>부적합 회신</Button></div>}
               </li>
             );
           })}
@@ -218,8 +227,27 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
           </div>
         )}
       </Modal>
-      <Modal open={!!feedback} onClose={() => setFeedback(null)} title="샘플 평가 회신" size="sm" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} onClick={async () => { if (!feedback) return; const r = await run('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note }); if (r.ok) { setFeedback(null); toast('평가 결과를 보냈습니다.'); } }}>보내기</Button></>}>
-        {feedback && <Field label="평가 의견(선택)"><Textarea value={feedback.note} onChange={(e) => setFeedback({ ...feedback, note: e.target.value })} /></Field>}
+      <Modal open={!!feedback} onClose={() => setFeedback(null)} title={feedback?.ok ? '샘플 평가 회신 — 적합' : '샘플 평가 회신 — 부적합'} size="sm" testId="sample-feedback-sheet" footer={<><Button variant="secondary" onClick={() => setFeedback(null)}>취소</Button><Button loading={pending} disabled={!!feedback && ((!feedback.ok && feedback.aspects.length === 0 && feedback.note.trim().length < 2) || (feedback.aspects.includes('other') && feedback.note.trim().length < 2))} onClick={async () => { if (!feedback) return; const r = await run('sample.feedback', { sampleId: feedback.id, feedback: feedback.ok ? 'approved' : 'rejected', note: feedback.note, aspects: feedback.aspects }); if (r.ok) { setFeedback(null); toast('평가 결과를 보냈습니다. 연구 담당자에게 전달됩니다.'); } }} data-testid="sample-feedback-send">보내기</Button></>}>
+        {feedback && (
+          <div className="space-y-3">
+            <fieldset>
+              <legend className="mb-1.5 text-[0.84rem] font-bold">{feedback.ok ? '아쉬운 점이 있었나요? (선택)' : '어떤 점이 맞지 않았나요? (해당하는 것 모두)'}</legend>
+              <div className="flex flex-wrap gap-2" data-testid="sample-aspects">
+                {SAMPLE_ASPECT_KEYS.map((a) => {
+                  const on = feedback.aspects.includes(a);
+                  const clash = !on && contradictoryAspects([...feedback.aspects, a]) !== null;
+                  return (
+                    <button key={a} type="button" role="checkbox" aria-checked={on} disabled={clash} onClick={() => setFeedback({ ...feedback, aspects: on ? feedback.aspects.filter((x) => x !== a) : [...feedback.aspects, a] })} className={cx('min-h-[44px] rounded-xl border px-3 py-2 text-left text-[0.84rem] transition-colors disabled:opacity-40', on ? 'border-primary bg-primary/10 font-bold text-primary' : 'border-line bg-raised text-ink-2 hover:bg-canvas')} data-testid={`aspect-${a}`}>
+                      {on && <Check className="mr-1 inline h-4 w-4" aria-hidden />}{SAMPLE_ASPECTS[a].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <Field label={feedback.aspects.includes('other') || (!feedback.ok && feedback.aspects.length === 0) ? '평가 의견 (필수)' : '평가 의견(선택)'}><Textarea value={feedback.note} onChange={(e) => setFeedback({ ...feedback, note: e.target.value })} placeholder="예: 시험 부위, 사용 조건, 기존 제품과 비교한 느낌" data-testid="sample-feedback-note" /></Field>
+            <p className="text-[0.76rem] text-muted">고르신 항목은 연구 담당자에게 그대로 전달되어 다음 시험에서 확인할 항목이 됩니다. 결과를 미리 약속하지는 않습니다.</p>
+          </div>
+        )}
       </Modal>
       </ViewSplit>
     </div>

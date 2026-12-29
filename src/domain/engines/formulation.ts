@@ -88,6 +88,8 @@ export interface Requirement {
   excludedTags: string[];
   /** Formulations of this project are ranked first among equal verdicts. */
   projectId?: string | null;
+  /** (B-11) properties the customer asked to change after a sample — always re-measured; never predicted. */
+  customerFocus?: PropertyKey[];
 }
 
 /** Latest reviewed measurement for each property of a formulation. */
@@ -250,6 +252,8 @@ export interface VariantProposal {
   violations: RuleViolation[];
   propertiesToMeasure: PropertyKey[];
   forced: boolean;
+  /** Customer-flagged properties (req.customerFocus) that this change's material categories are known to influence. */
+  customerRelated: PropertyKey[];
   note: string;
 }
 
@@ -291,7 +295,9 @@ export function generateVariants(ds: DataSet, baseFormulationId: string, req: Re
         const moved = roundHalfUp(line.bp * f);
         const lines = normalize(base.lines.flatMap((l) => (l.materialId === m.id ? [{ materialId: m.id, bp: l.bp - moved }, { materialId: alt.id, bp: moved }] : [l])));
         const cost = formulationCostPerKg(ds, { lines, processLossBp: base.processLossBp }, prices);
-        const impacted = new Set<PropertyKey>([...(CATEGORY_IMPACT[m.category] ?? []), ...(CATEGORY_IMPACT[alt.category] ?? []), ...(Object.keys(req.targets) as PropertyKey[])]);
+        const touched = new Set<PropertyKey>([...(CATEGORY_IMPACT[m.category] ?? []), ...(CATEGORY_IMPACT[alt.category] ?? [])]);
+        const focus = req.customerFocus ?? [];
+        const impacted = new Set<PropertyKey>([...touched, ...(Object.keys(req.targets) as PropertyKey[]), ...focus]);
         out.push({
           key: `${base.id}:${m.id}>${alt.id}@${f}`,
           baseFormulationId: base.id,
@@ -303,12 +309,14 @@ export function generateVariants(ds: DataSet, baseFormulationId: string, req: Re
           violations: ruleViolations(ds, lines, excluded),
           propertiesToMeasure: [...impacted],
           forced: mustReplace,
+          customerRelated: focus.filter((k) => touched.has(k)),
           note: mustReplace ? '요구조건상 제외 대상 원료를 대체해야 합니다.' : '동일 중량 치환 가정 — 물성은 시험으로만 확인합니다.',
         });
       }
     }
   }
-  return out.sort((a, b) => Number(b.forced) - Number(a.forced) || a.violations.length - b.violations.length || b.savingPerKg - a.savingPerKg);
+  // a change that touches what the customer complained about comes before a cheaper unrelated one (relevance, not a promise)
+  return out.sort((a, b) => Number(b.forced) - Number(a.forced) || a.violations.length - b.violations.length || b.customerRelated.length - a.customerRelated.length || b.savingPerKg - a.savingPerKg);
 }
 
 export interface ApprovalCheck {

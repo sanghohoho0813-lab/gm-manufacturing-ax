@@ -9,7 +9,8 @@ import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Noti
 import { Modal, useToast } from '../../components/overlay';
 import { DataTable } from '../../components/table';
 import { AxLink, Status, useAxHref, useNames } from '../common';
-import { PROPERTY_META, approvalReadiness, checkTargets, effectiveExcludedTags, formatRange } from '@/domain/engines/formulation';
+import { CATEGORY_LABEL, PROPERTY_META, approvalReadiness, checkTargets, effectiveExcludedTags, formatRange } from '@/domain/engines/formulation';
+import { SAMPLE_ASPECTS, projectFeedbackFocus, projectSamples } from '@/domain/sampleFeedback';
 import { formulationCostPerKg } from '@/domain/engines/costing';
 import { requestCustomerStatus } from '@/domain/customerStatus';
 import { formatDateTime, formatLocalDate, diffDays, toLocalDate } from '@/domain/calendar';
@@ -107,11 +108,17 @@ export function ProjectDetail({ id }: { id: string }) {
   const [plan, setPlan] = useState<{ formulationId: string; props: PropertyKey[] } | null>(null);
   const [transfer, setTransfer] = useState<{ formulationId: string; mode: 'new' | 'existing'; productId: string; code: string; name: string; price: string } | null>(null);
   const [drop, setDrop] = useState<string | null>(null);
+  const [sendSample, setSendSample] = useState<{ formulationId: string; qty: string } | null>(null);
   const forms = useMemo(() => Object.values(ds.formulations).filter((f) => f.projectId === id || f.id === p?.baseFormulationId), [ds.formulations, id, p?.baseFormulationId]);
   if (!p) return <Notice tone="warning" title="과제를 찾을 수 없습니다." />;
   const exps = Object.values(ds.experiments).filter((e) => e.projectId === id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const req = p.requestId ? ds.requests[p.requestId] : null;
   const excluded = effectiveExcludedTags({ application: p.application, targets: p.targets, targetCostPerKg: p.targetCostPerKg, excludedTags: p.excludedTags });
+  const samples = projectSamples(ds, p.id);
+  const focus = projectFeedbackFocus(ds, p.id);
+  const planProps = (): PropertyKey[] => [...new Set([...(Object.keys(p.targets) as PropertyKey[]), ...focus.map((f) => f.property)])];
+  const activeSample = samples.find((x) => ['requested', 'preparing', 'shipped'].includes(x.status));
+  const sendable = forms.filter((f) => f.projectId === p.id && ['testing', 'approved'].includes(f.status));
   return (
     <div>
       <PageHeader
@@ -136,6 +143,7 @@ export function ProjectDetail({ id }: { id: string }) {
       />
       <ProjectNextStep status={p.status} waiting={exps.filter((e) => e.status === 'result_entered').length} planned={exps.filter((e) => e.status === 'planned').length} />
       <div className="grid gap-5 lg:grid-cols-3">
+        <div className="space-y-5">
         <Card>
           <CardHeader title="목표 물성·조건" />
           <div className="px-5 pb-5 pt-3">
@@ -150,6 +158,48 @@ export function ProjectDetail({ id }: { id: string }) {
             )}
           </div>
         </Card>
+        <Card data-testid="project-feedback">
+          <CardHeader title="고객 샘플 평가" sub="고객이 고른 문장 → 다시 확인할 물성(고정 규칙). 측정값을 대신하지 않습니다." />
+          <div className="space-y-3 px-5 pb-5 pt-3">
+            {focus.length > 0 && (
+              <div className="rounded-xl border border-primary/30 bg-primary/5 p-3" data-testid="project-feedback-focus">
+                <div className="text-[0.84rem] font-bold">다음 시험에서 꼭 다시 잴 물성</div>
+                <ul className="mt-1 space-y-1 text-[0.8rem] text-ink-2">
+                  {focus.map((f) => (
+                    <li key={f.property}>
+                      <b className="text-ink">{f.needLabel}</b> <span className="text-muted">({PROPERTY_META[f.property].label} · {f.samples.join(', ')})</span>
+                      {f.categories.length > 0 && <div className="text-[0.74rem] text-muted">영향을 주는 원료 분류(규칙 표): {f.categories.map((c) => CATEGORY_LABEL[c]).join(', ')}</div>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[0.74rem] text-muted">시험 계획을 열면 이 물성이 미리 선택됩니다. 배합·원가 엔진의 치환 후보 중 이 원료 분류를 바꾸는 후보에는 ‘고객 지적 관련’ 표시가 붙습니다. 효과는 시험으로만 확인합니다.</p>
+              </div>
+            )}
+            {samples.length === 0 && <p className="text-[0.84rem] text-muted">아직 보낸 샘플이 없습니다.</p>}
+            <ul className="space-y-2" data-testid="project-samples">
+              {samples.map((x) => (
+                <li key={x.id} className="rounded-xl border border-line p-3 text-[0.8rem]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold">{x.code} · {x.formulationId ? ds.formulations[x.formulationId]?.code ?? '배합' : '배합 미지정'} · {x.qty}개</span>
+                    {x.status === 'feedback_received' ? <Badge tone={x.feedback === 'approved' ? 'success' : 'danger'}>{x.feedback === 'approved' ? '고객 적합' : '고객 부적합'}</Badge> : <Status machine="sample" status={x.status} />}
+                  </div>
+                  {(x.aspects?.length ?? 0) > 0 && <div className="mt-1 text-ink-2">{x.aspects!.map((a) => `“${SAMPLE_ASPECTS[a].label}”`).join(' ')}</div>}
+                  {x.feedbackNote && <div className="mt-1 whitespace-pre-wrap text-ink-2">{x.feedbackNote}</div>}
+                  <div className="mt-1 text-[0.74rem] text-muted">{x.feedbackAt ? `회신 ${formatDateTime(x.feedbackAt)}` : x.shippedAt ? `발송 ${formatDateTime(x.shippedAt)} · 고객 평가 대기` : `준비 시작 ${formatDateTime(x.createdAt)}`}</div>
+                  {x.status === 'preparing' && canRun('sample.ship') && <Button size="sm" className="mt-2" loading={pending} onClick={() => run('sample.ship', { sampleId: x.id }).then((r) => r.ok && toast('샘플을 발송 처리했습니다. 고객 포털에서 평가를 회신받습니다.'))} data-testid={`project-sample-ship-${x.code}`}>발송 처리</Button>}
+                </li>
+              ))}
+            </ul>
+            {p.requestId && canRun('sample.create') && !['transferred', 'dropped'].includes(p.status) && (
+              activeSample
+                ? <p className="text-[0.76rem] text-muted">{activeSample.code}의 고객 평가를 받은 뒤 다음 샘플을 보낼 수 있습니다.</p>
+                : sendable.length > 0
+                  ? <Button size="sm" variant="secondary" onClick={() => setSendSample({ formulationId: sendable[0].id, qty: '3' })} data-testid="project-sample-new">고객 평가용 샘플 보내기</Button>
+                  : <p className="text-[0.76rem] text-muted">시험 중이거나 승인된 배합이 있어야 고객 평가용 샘플을 보낼 수 있습니다.</p>
+            )}
+          </div>
+        </Card>
+        </div>
         <div className="space-y-5 lg:col-span-2">
           <Card>
             <CardHeader title="배합 후보" sub="승인 조건: 검토 완료 합격 시험 + 목표 물성 전 항목 측정 충족 + 규칙 위반 없음" />
@@ -162,7 +212,7 @@ export function ProjectDetail({ id }: { id: string }) {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div><span className="font-bold">{f.code}</span> <Status machine="formulation" status={f.status} /> {f.id === p.baseFormulationId && <Badge>기준 배합</Badge>}<div className="text-[0.76rem] text-muted">{f.changeSummary} · {f.lines.length ? `${formulationCostPerKg(eds, f).toLocaleString('ko-KR')}원/kg` : ''}</div></div>
                       <div className="flex flex-wrap gap-2">
-                        {f.projectId === p.id && ['draft', 'testing'].includes(f.status) && canRun('experiment.plan') && <Button size="sm" variant="secondary" onClick={() => setPlan({ formulationId: f.id, props: Object.keys(p.targets) as PropertyKey[] })} data-testid={`plan-${f.code}`}>시험 계획</Button>}
+                        {f.projectId === p.id && ['draft', 'testing'].includes(f.status) && canRun('experiment.plan') && <Button size="sm" variant="secondary" onClick={() => setPlan({ formulationId: f.id, props: planProps() })} data-testid={`plan-${f.code}`}>시험 계획</Button>}
                         {f.projectId === p.id && f.status === 'testing' && canRun('formulation.approve') && <Button size="sm" disabled={!ready.ok} loading={pending} onClick={() => run('formulation.approve', { formulationId: f.id }, { expectedVersions: { [f.id]: f.version } }).then((r) => r.ok && toast('배합을 승인했습니다. 이제 양산 이관할 수 있습니다.'))} data-testid={`approve-${f.code}`}>승인</Button>}
                         {f.projectId === p.id && f.status === 'approved' && p.status === 'approved' && canRun('project.transfer') && <Button size="sm" icon={<Rocket className="h-4 w-4" />} onClick={() => setTransfer({ formulationId: f.id, mode: 'new', productId: '', code: 'GE-430', name: p.title.split('(')[0].trim(), price: '' })} data-testid={`transfer-${f.code}`}>양산 이관</Button>}
                       </div>
@@ -202,7 +252,7 @@ export function ProjectDetail({ id }: { id: string }) {
       <Modal open={!!plan} onClose={() => setPlan(null)} title="시험 계획" size="sm" footer={<><Button variant="secondary" onClick={() => setPlan(null)}>취소</Button><Button loading={pending} disabled={!plan?.props.length} onClick={async () => { if (!plan) return; const r = await run<{ experimentId: string }>('experiment.plan', { formulationId: plan.formulationId, propertiesToMeasure: plan.props }); if (r.ok) { setPlan(null); toast('시험을 계획했습니다.'); router.push(href(`experiments/${r.result.experimentId}`)); } }} data-testid="plan-save">계획 저장</Button></>}>
         {plan && (
           <div className="flex flex-wrap gap-2">
-            {(Object.keys(PROPERTY_META) as PropertyKey[]).map((k) => <button key={k} onClick={() => setPlan({ ...plan, props: plan.props.includes(k) ? plan.props.filter((x) => x !== k) : [...plan.props, k] })} className={cx('press rounded-lg border px-2.5 py-1.5 text-[0.8rem]', plan.props.includes(k) ? 'border-primary bg-primary/10 text-primary' : 'border-line')}>{PROPERTY_META[k].label}</button>)}
+            {(Object.keys(PROPERTY_META) as PropertyKey[]).map((k) => <button key={k} type="button" aria-pressed={plan.props.includes(k)} data-testid={`plan-prop-${k}`} onClick={() => setPlan({ ...plan, props: plan.props.includes(k) ? plan.props.filter((x) => x !== k) : [...plan.props, k] })} className={cx('press rounded-lg border px-2.5 py-1.5 text-[0.8rem]', plan.props.includes(k) ? 'border-primary bg-primary/10 text-primary' : 'border-line')}>{PROPERTY_META[k].label}</button>)}
           </div>
         )}
       </Modal>
@@ -220,6 +270,15 @@ export function ProjectDetail({ id }: { id: string }) {
               <Field label="제품"><Select value={transfer.productId} onChange={(e) => setTransfer({ ...transfer, productId: e.target.value })}><option value="">선택</option>{Object.values(ds.products).map((x) => <option key={x.id} value={x.id}>{x.code} {x.name}</option>)}</Select></Field>
             )}
             <p className="text-[0.76rem] text-muted">제품 규격의 대표값은 검토 완료된 시험 측정값으로만 채워집니다.</p>
+          </div>
+        )}
+      </Modal>
+      <Modal open={!!sendSample} onClose={() => setSendSample(null)} title="고객 평가용 샘플" size="sm" testId="project-sample-sheet" footer={<><Button variant="secondary" onClick={() => setSendSample(null)}>취소</Button><Button loading={pending} disabled={!sendSample || !(Number(sendSample.qty) >= 1)} onClick={async () => { if (!sendSample || !p.requestId) return; const r = await run('sample.create', { requestId: p.requestId, formulationId: sendSample.formulationId, qty: Number(sendSample.qty) }); if (r.ok) { setSendSample(null); toast('샘플 준비를 시작했습니다. 발송 처리하면 고객이 포털에서 평가를 회신합니다.'); } }} data-testid="project-sample-save">샘플 준비</Button></>}>
+        {sendSample && (
+          <div className="space-y-3">
+            <Field label="배합"><Select value={sendSample.formulationId} onChange={(e) => setSendSample({ ...sendSample, formulationId: e.target.value })} data-testid="project-sample-formulation">{sendable.map((f) => <option key={f.id} value={f.id}>{f.code} · {STATUS_LABELS.formulation[f.status]}</option>)}</Select></Field>
+            <Field label="수량(개)"><Input inputMode="numeric" value={sendSample.qty} onChange={(e) => setSendSample({ ...sendSample, qty: e.target.value.replace(/[^0-9]/g, '').slice(0, 4) })} data-testid="project-sample-qty" /></Field>
+            <p className="text-[0.76rem] text-muted">고객 평가용 샘플입니다. 시험 중 배합은 승인 전까지 양산에 쓸 수 없고, 고객에게는 배합 정보가 보이지 않습니다.</p>
           </div>
         )}
       </Modal>

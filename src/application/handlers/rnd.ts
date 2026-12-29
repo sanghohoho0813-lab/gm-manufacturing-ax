@@ -6,6 +6,7 @@ import { PROPERTY_KEYS, approvalReadiness, effectiveExcludedTags, evaluateExperi
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import type { Handler } from './sales';
+import { SAMPLE_ASPECTS, SAMPLE_ASPECT_KEYS, contradictoryAspects } from '@/domain/sampleFeedback';
 
 function requireRnd(tx: Tx) {
   if (tx.ds.meta.type !== 'materials_rnd') throw new DomainError('MODULE_DISABLED', '이 기업 유형에서는 연구개발 모듈을 사용하지 않습니다.');
@@ -295,7 +296,9 @@ export const rndHandlers: Record<string, Handler> = {
     const r = tx.get('requests', str(p.requestId, '요청'), '샘플 요청');
     if (r.type !== 'sample' && r.type !== 'development') throw new DomainError('INVALID_INPUT', '샘플·개발 요청에서만 샘플을 만들 수 있습니다.');
     if (['closed', 'rejected', 'cancelled'].includes(r.status)) throw new DomainError('INVALID_TRANSITION', '취소·반려·종결된 요청으로는 샘플을 만들 수 없습니다.');
-    if (r.linkedSampleId && tx.find('samples', r.linkedSampleId)?.status !== 'cancelled') throw new DomainError('ALREADY_EXISTS', '이미 샘플이 준비 중입니다.');
+    // a development project sends several rounds of samples: only an unanswered one blocks the next
+    const prev = r.linkedSampleId ? tx.find('samples', r.linkedSampleId) : null;
+    if (prev && ['requested', 'preparing', 'shipped'].includes(prev.status)) throw new DomainError('ALREADY_EXISTS', prev.status === 'shipped' ? `이전 샘플(${prev.code})의 고객 평가를 기다리는 중입니다.` : '이미 샘플이 준비 중입니다.');
     const productId = typeof p.productId === 'string' && p.productId ? p.productId : r.lines[0]?.productId ?? null;
     const formulationId = typeof p.formulationId === 'string' && p.formulationId ? p.formulationId : null;
     if (formulationId) {
@@ -314,7 +317,8 @@ export const rndHandlers: Record<string, Handler> = {
     tx.update('samples', s.id, { status: 'shipped', shippedAt: tx.now }, '샘플 발송');
     const r = tx.find('requests', s.requestId);
     if (r && r.type === 'sample' && ['received', 'in_progress'].includes(r.status)) tx.update('requests', r.id, { status: 'answered', answeredAt: tx.now, answer: `샘플 ${s.qty}개를 발송했습니다. 평가 후 결과를 알려주세요.` });
-    for (const t of tx.all('tasks').filter((t) => t.refId === s.requestId && ['open', 'in_progress'].includes(t.status))) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
+    // a sample request is answered by the shipment; a development request stays open (its tasks belong to the project)
+    if (r?.type === 'sample') for (const t of tx.all('tasks').filter((t) => t.refId === s.requestId && ['open', 'in_progress'].includes(t.status))) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
     tx.event({ eventType: 'sample.shipped', entityType: 'sample', entityId: s.id, correlationId: s.requestId });
     return { ok: true };
   },
@@ -324,10 +328,26 @@ export const rndHandlers: Record<string, Handler> = {
     if (tx.actor.customerId !== s.customerId) throw new DomainError('FORBIDDEN', '다른 거래처의 샘플입니다.');
     assertTransition('sample', s.status, 'feedback_received');
     const feedback = oneOf(p.feedback, '평가 결과', ['approved', 'rejected'] as const);
-    tx.update('samples', s.id, { status: 'feedback_received', feedback, feedbackNote: str(p.note, '평가 의견', { optional: true, max: 500 }) }, '샘플 평가 회신');
+    const raw = p.aspects === undefined || p.aspects === null ? [] : arr(p.aspects, '평가 항목', { max: 8 });
+    const aspects = [...new Set(raw.map((a) => oneOf(a, '평가 항목', SAMPLE_ASPECT_KEYS)))];
+    const clash = contradictoryAspects(aspects);
+    if (clash) throw new DomainError('INVALID_INPUT', `'${SAMPLE_ASPECTS[clash[0]].label}'와(과) '${SAMPLE_ASPECTS[clash[1]].label}'는 함께 고를 수 없습니다.`);
+    const note = str(p.note, '평가 의견', { optional: true, max: 500 });
+    if (aspects.includes('other') && note.trim().length < 2) throw new DomainError('REQUIRED', "'기타'를 고르셨다면 의견에 내용을 적어 주세요.");
+    tx.update('samples', s.id, { status: 'feedback_received', feedback, feedbackNote: note, aspects, feedbackAt: tx.now }, '샘플 평가 회신');
+    const summary = aspects.length ? aspects.map((a) => SAMPLE_ASPECTS[a].needLabel).join(', ') : feedback === 'approved' ? '지적 사항 없음' : '항목 미선택';
     tx.insert('tasks', { title: `샘플 평가 회신(${feedback === 'approved' ? '적합' : '부적합'}): ${s.code}`, kind: 'sample', assigneeRole: 'sales', assigneeId: null, refType: 'sample', refId: s.id, dueAt: null, status: 'open', completedAt: null });
+    // (B-11) the evaluation goes back to the R&D project that made the formulation (or owns the request)
+    const fromFormulation = s.formulationId ? tx.find('formulations', s.formulationId)?.projectId : null;
+    const prj = (fromFormulation ? tx.find('projects', fromFormulation) : null) ?? tx.all('projects').find((x) => x.requestId === s.requestId) ?? null;
+    if (prj) {
+      if (!['transferred', 'dropped'].includes(prj.status)) {
+        tx.insert('tasks', { title: `고객 샘플 평가 반영 검토: ${prj.code} — ${summary}`, kind: 'rnd', assigneeRole: 'researcher', assigneeId: prj.leadResearcherId, refType: 'project', refId: prj.id, dueAt: null, status: 'open', completedAt: null });
+      }
+      tx.event({ eventType: 'project.customerFeedback', entityType: 'project', entityId: prj.id, correlationId: s.requestId, result: `${s.code} ${feedback === 'approved' ? '적합' : '부적합'} — ${summary}` });
+    }
     tx.event({ eventType: 'sample.feedback', entityType: 'sample', entityId: s.id, correlationId: s.requestId, result: feedback });
-    return { ok: true };
+    return { ok: true, projectId: prj?.id ?? null };
   },
 };
 

@@ -596,3 +596,41 @@ test('B-16 on a phone: the owner reaches the AI call log from the left menu (설
   await noHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });
+
+test('B-11 on a phone: the customer answers a sample with plain-language choices (large touch targets) and the researcher sees the focus', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/gm/ax');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-gm')); // the store writes after mount
+  // a shipped second-round sample (as the researcher would send it from the project)
+  await page.evaluate(() => {
+    const key = 'gmx:demo:v1:demo-gm';
+    const st = JSON.parse(localStorage.getItem(key)!);
+    const ds = st.ds ?? st;
+    const reqId = ds.projects.gm_prj_02.requestId;
+    const now = new Date().toISOString();
+    const seeded = Object.values(ds.samples)[0] as Record<string, unknown>;
+    ds.samples.gm_smp_m1 = { ...seeded, id: 'gm_smp_m1', version: 1, createdAt: now, updatedAt: now, code: 'SMP-M-01', requestId: reqId, formulationId: 'gm_f430d2', qty: 3, status: 'shipped', shippedAt: now, feedback: null, feedbackNote: '', aspects: [], feedbackAt: null };
+    localStorage.setItem(key, JSON.stringify(st));
+  });
+  await page.goto('/gm/portal/my?tab=samples');
+  await page.getByTestId('portal-menu').tap();
+  await page.getByTestId('drawer-customer-switch').selectOption('gm_cu_c07');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('sample-ng-gm_smp_m1').tap();
+  const chip = page.getByTestId('aspect-cure_slow');
+  const box = await chip.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await chip.tap();
+  await page.getByTestId('sample-feedback-send').tap();
+  await expect(page.getByTestId('sample-feedback-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('sample-sent-gm_smp_m1')).toContainText('굳는 데 너무 오래 걸려요');
+  await noHorizontalOverflow(page);
+  await page.goto('/gm/ax/rnd/gm_prj_02');
+  await page.getByTestId('mobile-menu').tap();
+  await page.locator('[data-testid="mobile-drawer"] [data-testid="role-switch"]').selectOption('gm_u_res');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('project-feedback-focus')).toContainText('표면 경화시간 단축');
+  await noHorizontalOverflow(page);
+  expect(errors).toEqual([]);
+});

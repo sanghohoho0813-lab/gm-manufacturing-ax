@@ -11,7 +11,8 @@ import { addDays } from '@/domain/calendar';
  */
 
 // v3 (2026.12): same loss-allowance fix as the TYPE B seed (B-03)
-export const GM_SEED_VERSION = 'gm-2026.12-v3';
+// v4 (2026.12): a returned customer sample evaluation on the GE-430 project (B-11)
+export const GM_SEED_VERSION = 'gm-2026.12-v4';
 
 export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   const profile = TENANT_PROFILES.gm;
@@ -179,6 +180,10 @@ export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   ds.formulations.gm_f430d2.approvedAt = null;
   const e1 = b.add('experiments', { code: 'EXP-2611-01', projectId: 'gm_prj_02', formulationId: 'gm_f430d1', retestOf: null, attempt: 1, purpose: '1차 배합 평가', conditions: { cureTempC: 23, humidityPct: 50, cureDays: 7 }, propertiesToMeasure: ['thermalCondW', 'viscosityPas', 'hardnessShoreA', 'heatResistC'], measured: { thermalCondW: 1.92, viscosityPas: 246, hardnessShoreA: 73, heatResistC: 214 }, status: 'reviewed', outcome: 'fail', enteredBy: 'gm_u_res', enteredAt: b.daysAgo(12, 17), reviewedBy: 'gm_u_lab', reviewedAt: b.daysAgo(11, 10), reviewNote: '열전도·점도 목표 미달 → 가소제 증량 D2 설계', plannedDate: b.dateAgo(19), costKrw: 450000 }, b.daysAgo(19), 'gm_u_res');
   b.add('experiments', { code: 'EXP-2611-02', projectId: 'gm_prj_02', formulationId: 'gm_f430d2', retestOf: e1.id, attempt: 2, purpose: 'D2 재실험', conditions: { cureTempC: 23, humidityPct: 50, cureDays: 7 }, propertiesToMeasure: ['thermalCondW', 'viscosityPas', 'hardnessShoreA', 'heatResistC'], measured: { thermalCondW: 2.04, viscosityPas: 205, hardnessShoreA: 72, heatResistC: 216 }, status: 'result_entered', outcome: null, enteredBy: 'gm_u_res', enteredAt: b.hoursAgo(20), reviewedBy: null, reviewedAt: null, reviewNote: '', plannedDate: b.dateAgo(8), costKrw: 450000 }, b.daysAgo(9), 'gm_u_res');
+
+  // (B-11) the customer evaluated a D1 sample before D2 — their words point the next test at heat transfer and dispensing
+  const smp1 = b.add('samples', { code: b.code('SMP', b.dateAgo(17)), requestId: devReq.id, customerId: 'gm_c07', productId: null, formulationId: 'gm_f430d1', qty: 3, status: 'feedback_received', shippedAt: b.daysAgo(17, 14), feedback: 'rejected', feedbackNote: '시험 모듈 표면 온도가 기존품보다 높게 나왔고, 디스펜서로 토출이 어려웠습니다. (시연용 가상 의견)', aspects: ['heat_transfer', 'hard_to_apply'], feedbackAt: b.daysAgo(14, 10) }, b.daysAgo(18, 9), 'gm_u_res');
+  ds.requests[devReq.id].linkedSampleId = smp1.id;
 
   // customer requests waiting
   b.add('requests', { code: b.code('REQ', b.today), type: 'development', customerId: 'gm_c06', requesterName: '동일산업자재 품질팀', title: '저VOC 실내용 실란트 개발 가능 여부', message: '실내 공사 현장 VOC 기준 강화로 저VOC 제품이 필요합니다. 기존 GS-100 수준 물성 유지 조건입니다.', lines: [], requestedDueDate: addDays(b.today, 60), requirement: { application: '건축', targets: { tackFreeMin: { max: 30 }, tensileMPa: { min: 1.2 }, elongationPct: { min: 350 } }, targetPricePerKg: null, annualVolumeKg: 40000, excludedTags: ['non_silicone'] }, status: 'submitted', assigneeId: null, dueBy: null, answer: '', linkedQuoteId: null, linkedProjectId: null, linkedOrderId: null, linkedSampleId: null, rejectReason: null, attachments: [], receivedAt: null, answeredAt: null }, b.hoursAgo(30), 'gm_cu_c06');

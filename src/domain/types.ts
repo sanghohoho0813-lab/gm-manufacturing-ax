@@ -486,6 +486,8 @@ export interface ShipmentConsent {
 
 export type SampleStatus = 'requested' | 'preparing' | 'shipped' | 'feedback_received' | 'cancelled';
 
+import type { SampleAspect } from './sampleFeedback';
+
 export interface Sample extends BaseEntity {
   code: string;
   requestId: string;
@@ -497,6 +499,9 @@ export interface Sample extends BaseEntity {
   shippedAt: ISODateTime | null;
   feedback: 'approved' | 'rejected' | null;
   feedbackNote: string;
+  /** (B-11) what the customer found lacking, in fixed plain-language choices (src/domain/sampleFeedback.ts). */
+  aspects?: SampleAspect[];
+  feedbackAt?: ISODateTime | null;
 }
 
 export type PurchaseStatus = 'draft' | 'ordered' | 'received' | 'cancelled';
