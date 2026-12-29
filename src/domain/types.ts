@@ -369,6 +369,15 @@ export interface Order extends BaseEntity {
   isReorder: boolean;
   /** Customer-facing delay notice, computed server-side from the schedule in the customer projection. */
   customerNotice?: { expectedShip: LocalDate | null; lateDays: number } | null;
+  /** (B-03) the customer agreed not to receive the rest of a split order — it is closed at what was shipped. */
+  remainderClosed?: RemainderClosure | null;
+}
+
+export interface RemainderClosure {
+  lines: { productId: string; qty: number }[];
+  qty: number;
+  reason: string;
+  consent: ShipmentConsent;
 }
 
 // ---------------------------------------------------------------- production / quality

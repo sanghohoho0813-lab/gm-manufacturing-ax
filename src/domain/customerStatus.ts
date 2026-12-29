@@ -138,11 +138,12 @@ function orderStatusCore(ds: DataSet, o: Order): CustomerStatus {
       const list = o.shipmentIds.map((id) => ds.shipments[id]).filter(Boolean);
       const sh = [...list].reverse().find((x) => x.status === 'shipped') ?? list[list.length - 1];
       const split = list.filter((x) => x.status !== 'cancelled').length > 1;
-      return { label: '배송 중', tone: 'progress', detail: `${split ? '마지막 분량 출하 · ' : ''}${sh ? `${sh.carrier} ${sh.trackingNo}` : ''}`, progress: 92, nextAction: '도착하면 수령 확인을 눌러 주세요.' };
+      const closedNote = o.remainderClosed ? ` · 남은 ${o.remainderClosed.qty.toLocaleString('ko-KR')}개는 협의에 따라 취소` : '';
+      return { label: '배송 중', tone: 'progress', detail: `${split ? '마지막 분량 출하 · ' : ''}${sh ? `${sh.carrier} ${sh.trackingNo}` : ''}${closedNote}`, progress: 92, nextAction: '도착하면 수령 확인을 눌러 주세요.' };
     }
     case 'delivered':
     case 'closed':
-      return { label: '납품 완료', tone: 'done', detail: '같은 조건으로 재주문할 수 있습니다.', progress: 100, nextAction: '재주문' };
+      return { label: '납품 완료', tone: 'done', detail: o.remainderClosed ? `협의에 따라 남은 ${o.remainderClosed.qty.toLocaleString('ko-KR')}개를 취소하고 받으신 수량으로 마쳤습니다. 같은 조건으로 재주문할 수 있습니다.` : '같은 조건으로 재주문할 수 있습니다.', progress: 100, nextAction: '재주문' };
     case 'cancelled':
       return { label: '주문 취소', tone: 'stopped', detail: o.cancelReason ?? '', progress: 100, nextAction: null };
   }

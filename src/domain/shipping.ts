@@ -1,4 +1,4 @@
-import type { DataSet, Order, Shipment } from './types';
+import type { DataSet, Order, OrderLine, Shipment } from './types';
 import { lotBalances } from './engines/inventory';
 
 /**
@@ -8,13 +8,15 @@ import { lotBalances } from './engines/inventory';
  *
  * - shipped: shipments that left the plant (`shipped` or `delivered`)
  * - prepared: a shipment being prepared (picked, not yet shipped)
- * - remaining: ordered − shipped − prepared (what still needs a shipment)
+ * - closed: quantity the customer agreed not to receive (remainder closed)
+ * - remaining: ordered − closed − shipped − prepared (what still needs a shipment)
  */
 export interface ShipLine {
   productId: string;
   ordered: number;
   shipped: number;
   prepared: number;
+  closed: number;
   remaining: number;
 }
 
@@ -24,7 +26,9 @@ export interface ShipProgress {
   shipped: number;
   prepared: number;
   remaining: number;
-  /** ordered − shipped: what the customer has not received a shipment for yet */
+  /** quantity closed with the customer's consent (never shipped, no longer owed) */
+  closed: number;
+  /** ordered − closed − shipped: what the customer is still owed a shipment for */
   unshipped: number;
   shipments: Shipment[];
   /** more than one shipment (or one that does not cover the order) */
@@ -35,7 +39,7 @@ export function shipProgress(ds: Pick<DataSet, 'shipments'>, o: Order): ShipProg
   const shipments = o.shipmentIds.map((id) => ds.shipments[id]).filter((s): s is Shipment => !!s && s.status !== 'cancelled');
   const byProduct = new Map<string, ShipLine>();
   for (const l of o.lines) {
-    const cur = byProduct.get(l.productId) ?? { productId: l.productId, ordered: 0, shipped: 0, prepared: 0, remaining: 0 };
+    const cur = byProduct.get(l.productId) ?? { productId: l.productId, ordered: 0, shipped: 0, prepared: 0, closed: 0, remaining: 0 };
     cur.ordered += l.qty;
     byProduct.set(l.productId, cur);
   }
@@ -47,7 +51,11 @@ export function shipProgress(ds: Pick<DataSet, 'shipments'>, o: Order): ShipProg
       else cur.shipped += l.qty;
     }
   }
-  const lines = [...byProduct.values()].map((x) => ({ ...x, remaining: Math.max(0, x.ordered - x.shipped - x.prepared) }));
+  for (const c of o.remainderClosed?.lines ?? []) {
+    const cur = byProduct.get(c.productId);
+    if (cur) cur.closed += c.qty;
+  }
+  const lines = [...byProduct.values()].map((x) => ({ ...x, remaining: Math.max(0, x.ordered - x.closed - x.shipped - x.prepared) }));
   const sum = (k: keyof Omit<ShipLine, 'productId'>) => lines.reduce((s, l) => s + l[k], 0);
   const ordered = sum('ordered');
   const shipped = sum('shipped');
@@ -57,7 +65,8 @@ export function shipProgress(ds: Pick<DataSet, 'shipments'>, o: Order): ShipProg
     shipped,
     prepared: sum('prepared'),
     remaining: sum('remaining'),
-    unshipped: Math.max(0, ordered - shipped),
+    closed: sum('closed'),
+    unshipped: Math.max(0, ordered - sum('closed') - shipped),
     shipments,
     split: shipments.length > 1 || shipments.some((s) => s.partial),
   };
@@ -82,4 +91,22 @@ export function freeStock(ds: DataSet, productId: string, orderId: string): numb
     .filter((o) => o.id !== orderId && o.status === 'ready_to_ship')
     .reduce((s, o) => s + (shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0), 0);
   return onHand - prepared - promised;
+}
+
+/**
+ * Order lines as they finally stand: a closed remainder is taken off (from the last line of that product
+ * backwards), so revenue, expected cost and coverage are judged on what the customer actually receives.
+ */
+export function effectiveLines(o: Order): OrderLine[] {
+  const left = new Map<string, number>();
+  for (const c of o.remainderClosed?.lines ?? []) left.set(c.productId, (left.get(c.productId) ?? 0) + c.qty);
+  const out = o.lines.map((l) => ({ ...l }));
+  for (let i = out.length - 1; i >= 0; i--) {
+    const take = Math.min(out[i].qty, left.get(out[i].productId) ?? 0);
+    if (take > 0) {
+      out[i].qty -= take;
+      left.set(out[i].productId, (left.get(out[i].productId) ?? 0) - take);
+    }
+  }
+  return out.filter((l) => l.qty > 0);
 }

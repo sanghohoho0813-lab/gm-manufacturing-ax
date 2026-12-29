@@ -43,6 +43,7 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'quote.cancel': ['owner', 'manager', 'sales'],
   'order.confirm': ['owner', 'manager', 'sales'],
   'order.cancel': MGMT,
+  'order.closeRemainder': MGMT,
   'order.close': ['owner', 'manager', 'sales'],
   'order.readyFromStock': MGMT,
   'customer.create': ['owner', 'manager', 'sales'],
@@ -179,6 +180,8 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     out.settings = { ...out.settings, minMarginBp: 0, targetMarginBp: 0, experimentCostKrw: 0, holdingCostRateBpPerYear: 0 };
     for (const q of Object.values(out.quotes)) for (const l of q.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
     for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
+  // a closed remainder: the customer sees that they agreed (who, how, when) — not the plant's reason, memo or staff name
+  for (const o of Object.values(out.orders)) if (o.remainderClosed) o.remainderClosed = { ...o.remainderClosed, reason: '', consent: { ...o.remainderClosed.consent, note: '', recordedBy: '' } };
     for (const e of out.ledger) e.unitPrice = 0;
     for (const s of out.settings.processSteps) { s.costPerUnit = 0; s.setupCost = 0; }
     out.settings.reworkCostPerUnit = 0;
@@ -259,6 +262,8 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   }
   out.orders = keep(out.orders);
   for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
+  // a closed remainder: the customer sees that they agreed (who, how, when) — not the plant's reason, memo or staff name
+  for (const o of Object.values(out.orders)) if (o.remainderClosed) o.remainderClosed = { ...o.remainderClosed, reason: '', consent: { ...o.remainderClosed.consent, note: '', recordedBy: '' } };
   const myOrderIds = new Set(Object.keys(out.orders));
   out.workOrders = Object.fromEntries(
     Object.entries(out.workOrders)

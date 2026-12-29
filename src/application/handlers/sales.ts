@@ -9,6 +9,7 @@ import { PROPERTY_KEYS } from '@/domain/engines/formulation';
 import type { Tx } from '../tx';
 import { arr, bool, date, int, obj, oneOf, str } from '../validate';
 import { cancelLossEvent, closeOpenWork } from './woCleanup';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, shipProgress } from '@/domain/shipping';
 
 export type Handler = (tx: Tx, payload: Record<string, unknown>) => unknown;
 
@@ -393,6 +394,71 @@ export const salesHandlers: Record<string, Handler> = {
     tx.update('orders', o.id, { status: 'cancelled', cancelReason: reason }, '주문 취소');
     tx.event({ eventType: 'order.cancelled', entityType: 'order', entityId: o.id, why: reason, cancelled: true });
     return { ok: true };
+  },
+
+  /**
+   * (B-03) Close the undelivered remainder of a split order because the customer no longer wants it.
+   * Needs the customer's recorded consent; never hides lateness (a past-due order still counts as late).
+   */
+  'order.closeRemainder': (tx, p) => {
+    const o = tx.get('orders', str(p.orderId, '주문'), '주문');
+    if (o.status !== 'partially_shipped') throw new DomainError('INVALID_TRANSITION', '일부만 출하된 주문에서만 남은 수량을 닫을 수 있습니다. 출하 전이면 주문 취소를, 전량 출하했다면 마감을 사용하세요.');
+    const ds = tx.view();
+    const prog = shipProgress(ds, o);
+    if (prog.prepared > 0) throw new DomainError('SHIPMENT_PENDING', '준비 중인 출하가 있습니다. 먼저 출하하거나 취소한 뒤 남은 수량을 닫으세요.');
+    if (prog.unshipped <= 0) throw new DomainError('INVALID_INPUT', '닫을 남은 수량이 없습니다.');
+    const reason = str(p.reason, '사유', { min: 2, max: 300 });
+    const c = obj(p.consent, '고객 동의');
+    const consent = {
+      method: oneOf(c.method, '동의 방법', CONSENT_METHODS),
+      contact: str(c.contact, '동의한 고객 담당자', { min: 1, max: 40 }),
+      note: str(c.note ?? '', '메모', { max: 200, optional: true }) ?? '',
+      recordedBy: tx.actor.name,
+      recordedAt: tx.now,
+    };
+    // work still planned for this order is released; work already running stays a production decision
+    const mine = (w: { allocations: { orderId: string }[] }) => w.allocations.some((a) => a.orderId === o.id);
+    const active = tx.all('workOrders').filter((w) => mine(w) && !['completed', 'cancelled'].includes(w.status));
+    const running = active.find((w) => !['planned', 'released'].includes(w.status));
+    if (running) throw new DomainError('WO_ACTIVE', `${running.code}이(가) 이 주문 수량으로 진행 중입니다. 생산 관리자가 먼저 완료하거나 취소해야 남은 수량을 닫을 수 있습니다.`, { workOrderId: running.id });
+    for (const wo of active) {
+      const others = wo.allocations.filter((a) => a.orderId !== o.id);
+      if (others.length) {
+        if (wo.status !== 'planned') throw new DomainError('MERGED_WO_ACTIVE', `${wo.code}은(는) 다른 주문과 통합 생산 중입니다. 생산 관리자가 작업지시 수량을 먼저 조정해야 합니다.`, { workOrderId: wo.id });
+        const q = wo.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
+        tx.update('workOrders', wo.id, { allocations: others, qty: Math.max(1, wo.qty - q), note: `${wo.note} [${o.code} 잔량 취소로 ${q.toLocaleString('ko-KR')}개 감량]`.trim() });
+      } else {
+        releaseReservations(tx, wo.id);
+        tx.update('workOrders', wo.id, { status: 'cancelled', cancelReason: `주문 잔량 취소: ${reason}` }, '작업지시 취소(주문 잔량 취소)');
+        closeOpenWork(tx, wo.id, `주문 잔량 취소: ${reason}`);
+        cancelLossEvent(tx, wo.id, `주문 잔량 취소: ${reason}`);
+      }
+    }
+    const lines = prog.lines.filter((l) => l.ordered - l.closed - l.shipped > 0).map((l) => ({ productId: l.productId, qty: l.ordered - l.closed - l.shipped }));
+    const qty = lines.reduce((s, l) => s + l.qty, 0);
+    assertTransition('order', o.status, 'shipped');
+    const allArrived = prog.shipments.every((x) => x.status === 'delivered');
+    tx.update('orders', o.id, { status: 'shipped', shippedAt: o.shippedAt ?? tx.now, remainderClosed: { lines, qty, reason, consent } }, `남은 ${qty.toLocaleString('ko-KR')}개 취소(고객 동의) — ${prog.shipped.toLocaleString('ko-KR')}개로 종료`);
+    if (allArrived) {
+      assertTransition('order', 'shipped', 'delivered');
+      tx.update('orders', o.id, { status: 'delivered', deliveredAt: tx.now }, '납품 완료(남은 수량 취소)');
+    }
+    for (const t of tx.all('tasks').filter((t) => t.refId === o.id && (t.kind === 'shipping' || t.kind === 'shortfall') && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
+    // a past-due order stays late; one closed before its due date is left out of the on-time measure
+    const late = tx.today > o.promisedDate;
+    tx.event({
+      eventType: 'order.remainderClosed',
+      entityType: 'order',
+      entityId: o.id,
+      correlationId: o.id,
+      decision: `남은 ${qty.toLocaleString('ko-KR')}개 취소`,
+      decisionMethod: 'HUMAN',
+      humanApproval: `고객 ${consent.contact}(${CONSENT_METHOD_LABEL[consent.method]}) 동의 — 기록 ${tx.actor.name}`,
+      why: reason,
+      result: late ? '납기 경과 후 종료 — 납기 지연으로 집계' : '납기 전 종료 — 납기 준수 판정에서 제외',
+      ...(late ? { kpiKey: 'on_time', kpiValue: 0 } : {}),
+    });
+    return { ok: true, closedQty: qty, delivered: allArrived };
   },
 
   'order.close': (tx, p) => {

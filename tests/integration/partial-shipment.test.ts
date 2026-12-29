@@ -7,6 +7,7 @@ import { orderVariance } from '@/domain/engines/variance';
 import { projectDataSet } from '@/domain/permissions';
 import type { DataSet } from '@/domain/types';
 import { Harness, actorFor } from './helpers';
+import { addDays, toLocalDate } from '@/domain/calendar';
 
 /**
  * B-03 split delivery: ship what is in stock now (only with the customer's recorded consent),
@@ -176,5 +177,83 @@ describe('B-03 partial shipment', () => {
     expect(split.code).toBe('FG_SHORTAGE');
     expect(split.details).toMatchObject({ available: onHand - picked });
     await h2.ok('sme_u_mgr', 'shipment.create', { orderId: other.id, lines: [{ productId: pid, qty: onHand - picked }], consent: CONSENT });
+  });
+});
+
+describe('B-03 remainder closed with the customer (order ends at what was shipped)', () => {
+  const ARGS = { reason: '고객 라인 변경으로 남은 수량 불필요', consent: { method: 'email', contact: '박구매 과장', note: '메일 회신 12/01' } };
+  async function split(h: Harness, orderId: string, productId: string, qty: number) {
+    const { shipmentId } = await h.ok<{ shipmentId: string }>('sme_u_prod', 'shipment.create', { orderId, lines: [{ productId, qty }], consent: CONSENT });
+    await h.ok('sme_u_prod', 'shipment.ship', { shipmentId, carrier: '한결화물(가상)', trackingNo: 'SPLIT-R1' });
+    return shipmentId;
+  }
+
+  it('only managers, only with consent and a reason, never while a shipment is being prepared; planned work for the rest is released', async () => {
+    const s = shortReadyOrder();
+    const h = new Harness('demo-sme', [s.ds], NOW);
+    // nothing to close before anything shipped
+    expect((await h.fail('sme_u_mgr', 'order.closeRemainder', { orderId: s.orderId, ...ARGS })).code).toBe('INVALID_TRANSITION');
+    await split(h, s.orderId, s.productId, s.stock);
+    expect((await h.fail('sme_u_sales', 'order.closeRemainder', { orderId: s.orderId, ...ARGS })).code).toBe('FORBIDDEN');
+    expect((await h.fail('sme_cu_c04', 'order.closeRemainder', { orderId: s.orderId, ...ARGS })).code).toBe('FORBIDDEN');
+    expect((await h.fail('sme_u_mgr', 'order.closeRemainder', { orderId: s.orderId, reason: ARGS.reason })).code).toBe('INVALID_INPUT');
+    expect((await h.fail('sme_u_mgr', 'order.closeRemainder', { orderId: s.orderId, consent: ARGS.consent })).code).toBe('REQUIRED');
+    // a planned work order for the remainder exists → it is released when the remainder is closed
+    const { workOrderId } = await h.ok<{ workOrderId: string }>('sme_u_prod', 'workOrder.create', { productId: s.productId, orderIds: [s.orderId] });
+    // a shipment being prepared blocks it
+    await h.ok('sme_u_mgr', 'inventory.adjust', { itemType: 'product', itemId: s.productId, lotNo: 'TEST-R', delta: 20, reason: '창고 실사 추가 발견' });
+    const { shipmentId } = await h.ok<{ shipmentId: string }>('sme_u_prod', 'shipment.create', { orderId: s.orderId, lines: [{ productId: s.productId, qty: 20 }], consent: CONSENT });
+    expect((await h.fail('sme_u_mgr', 'order.closeRemainder', { orderId: s.orderId, ...ARGS })).code).toBe('SHIPMENT_PENDING');
+    await h.ok('sme_u_prod', 'shipment.ship', { shipmentId, carrier: '한결화물(가상)', trackingNo: 'SPLIT-R2' });
+    const r = await h.ok<{ closedQty: number; delivered: boolean }>('sme_u_mgr', 'order.closeRemainder', { orderId: s.orderId, ...ARGS });
+    expect(r.closedQty).toBe(500 - 20);
+    const ds = await h.ds();
+    const o = ds.orders[s.orderId];
+    expect(o.status).toBe('shipped'); // the parts are still on the way
+    expect(o.remainderClosed).toMatchObject({ qty: 480, reason: ARGS.reason, consent: { method: 'email', contact: '박구매 과장', recordedBy: ds.members.sme_u_mgr.name } });
+    expect(ds.workOrders[workOrderId].status).toBe('cancelled');
+    const p = shipProgress(ds, o);
+    expect([p.unshipped, p.remaining, p.closed, p.shipped]).toEqual([0, 0, 480, s.stock + 20]);
+    expect(Object.values(ds.tasks).some((t) => t.refId === s.orderId && t.kind === 'shortfall' && t.status !== 'done')).toBe(false);
+    expect(ds.proofEvents.some((e) => e.eventType === 'order.remainderClosed' && /박구매 과장\(이메일\)/.test(e.humanApproval ?? ''))).toBe(true);
+    // when every part arrives the order is delivered; revenue counts only what the customer received
+    for (const id of o.shipmentIds) await h.ok('sme_cu_c04', 'shipment.confirmReceipt', { shipmentId: id });
+    const done = await h.ds();
+    expect(done.orders[s.orderId].status).toBe('delivered');
+    const v = orderVariance(done, done.orders[s.orderId]);
+    const unit = o.lines[0].unitPrice;
+    expect(v.revenue).toBe((s.stock + 20) * unit);
+    // the customer sees the agreement, not the plant's reason, memo or staff name
+    const view = projectDataSet(done, actorFor(done, 'sme_cu_c04'), NOW).orders[s.orderId];
+    expect(view.remainderClosed).toMatchObject({ qty: 480, reason: '', consent: { contact: '박구매 과장', note: '', recordedBy: '' } });
+    expect(orderCustomerStatus(done, view).detail).toContain('남은 480개를 취소');
+  });
+
+  it('closing does not hide lateness: past due → counted late; before due → left out of the on-time measure', async () => {
+    for (const [label, shift] of [['late', -3], ['early', 10]] as const) {
+      const s = shortReadyOrder();
+      s.ds.orders[s.orderId].promisedDate = addDays(toLocalDate(NOW), shift);
+      const h = new Harness('demo-sme', [s.ds], NOW);
+      await split(h, s.orderId, s.productId, s.stock);
+      const before = (await h.ds()).proofEvents.filter((e) => e.kpiKey === 'on_time').length;
+      await h.ok('sme_u_owner', 'order.closeRemainder', { orderId: s.orderId, ...ARGS });
+      const ev = (await h.ds()).proofEvents.filter((e) => e.kpiKey === 'on_time');
+      if (label === 'late') {
+        expect(ev.length, label).toBe(before + 1);
+        expect(ev[ev.length - 1].kpiValue, label).toBe(0);
+      } else expect(ev.length, label).toBe(before);
+    }
+  });
+
+  it('refuses while a work order for this order is already running (production decides first)', async () => {
+    const s = shortReadyOrder();
+    const running = Object.values(s.ds.workOrders).find((w) => w.status === 'in_progress')!;
+    s.ds.workOrders.wo_test_run = { ...running, id: 'wo_test_run', code: 'WO-TEST-RUN', productId: s.productId, allocations: [{ orderId: s.orderId, qty: 500 }] };
+    s.ds.orders[s.orderId].workOrderIds = [...s.ds.orders[s.orderId].workOrderIds, 'wo_test_run'];
+    const h = new Harness('demo-sme', [s.ds], NOW);
+    await split(h, s.orderId, s.productId, s.stock);
+    const f = await h.fail('sme_u_mgr', 'order.closeRemainder', { orderId: s.orderId, ...ARGS });
+    expect(f.code).toBe('WO_ACTIVE');
+    expect((await h.ds()).orders[s.orderId].status).toBe('partially_shipped');
   });
 });

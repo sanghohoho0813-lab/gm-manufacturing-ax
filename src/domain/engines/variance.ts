@@ -1,5 +1,6 @@
 import type { CostDetail, DataSet, Order, WorkOrder } from '../types';
 import { materialMilliCost, milliToWon, marginBp, roundHalfUp } from '../money';
+import { effectiveLines } from '../shipping';
 
 /**
  * Expected-vs-actual cost analysis (arithmetic over recorded facts).
@@ -89,10 +90,12 @@ const LABELS: Record<keyof CostDetail, string> = {
 };
 
 export function orderVariance(ds: DataSet, order: Order): OrderVariance {
-  const revenue = order.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
-  const expectedCost = order.lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0);
+  // a remainder closed with the customer's consent is neither revenue nor expected cost
+  const lines = effectiveLines(order);
+  const revenue = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
+  const expectedCost = lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0);
   const expected: CostDetail = { material: 0, packaging: 0, conversion: 0, scrap: 0 };
-  for (const l of order.lines) {
+  for (const l of lines) {
     if (l.costDetailSnapshot) {
       expected.material += l.costDetailSnapshot.material * l.qty;
       expected.packaging += l.costDetailSnapshot.packaging * l.qty;
@@ -105,8 +108,12 @@ export function orderVariance(ds: DataSet, order: Order): OrderVariance {
   const wos = Object.values(ds.workOrders).filter((w) => w.status !== 'cancelled' && w.allocations.some((a) => a.orderId === order.id));
   // the work orders must cover the whole order: if part came from other stock (e.g. a split delivery),
   // comparing the full order's expected cost with a part's actual cost would invent a saving
-  const covered = order.lines.every((l) => wos.filter((w) => w.productId === l.productId).reduce((s, w) => s + w.allocations.filter((x) => x.orderId === order.id).reduce((a, x) => a + x.qty, 0), 0) >= l.qty);
-  const complete = wos.length > 0 && covered && wos.every((w) => w.status === 'completed');
+  const allocFor = (productId: string) => wos.filter((w) => w.productId === productId).reduce((s, w) => s + w.allocations.filter((x) => x.orderId === order.id).reduce((a, x) => a + x.qty, 0), 0);
+  const covered = lines.every((l) => allocFor(l.productId) >= l.qty);
+  // after a closed remainder the work orders must match what was actually delivered, product by product —
+  // otherwise the cost of units that never reached the customer would be charged to (or hidden from) this order
+  const closedMismatch = !!order.remainderClosed && [...new Set([...lines.map((l) => l.productId), ...wos.map((w) => w.productId)])].some((pid) => allocFor(pid) !== lines.filter((l) => l.productId === pid).reduce((s, l) => s + l.qty, 0));
+  const complete = wos.length > 0 && covered && !closedMismatch && wos.every((w) => w.status === 'completed');
   const actual: CostDetail = { material: 0, packaging: 0, conversion: 0, scrap: 0 };
   let actualTotal = 0;
   for (const wo of wos) {
@@ -137,7 +144,13 @@ export function orderVariance(ds: DataSet, order: Order): OrderVariance {
     else explanation.push(`실제원가가 예상보다 ${diff > 0 ? '높습니다' : '낮습니다'} (${Math.round(diff).toLocaleString('ko-KR')}원).`);
     if (comps[0] && Math.abs(comps[0].d) > 0) explanation.push(`가장 큰 차이 요인: ${LABELS[comps[0].k]} (${comps[0].d > 0 ? '+' : ''}${comps[0].d.toLocaleString('ko-KR')}원)`);
   } else {
-    explanation.push(wos.length > 0 && !covered ? '작업지시가 주문 수량 전체를 덮지 않아(일부는 다른 재고에서 출하) 실제원가를 주문 단위로 계산하지 않습니다.' : '생산이 끝나지 않아 실제원가를 아직 계산할 수 없습니다.');
+    explanation.push(
+      wos.length > 0 && closedMismatch
+        ? '남은 수량을 고객 동의로 취소한 주문이라 작업지시 수량과 실제 납품 수량이 달라 실제원가를 주문 단위로 계산하지 않습니다.'
+        : wos.length > 0 && !covered
+          ? '작업지시가 주문 수량 전체를 덮지 않아(일부는 다른 재고에서 출하) 실제원가를 주문 단위로 계산하지 않습니다.'
+          : '생산이 끝나지 않아 실제원가를 아직 계산할 수 없습니다.',
+    );
   }
   return {
     orderId: order.id,

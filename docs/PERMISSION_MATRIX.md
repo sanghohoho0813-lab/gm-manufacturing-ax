@@ -45,6 +45,7 @@
 | `material.updatePrice` | ✓ | ✓ | × | × | × | × | ✓ | × |
 | `order.cancel` | ✓ | ✓ | × | × | × | × | × | × |
 | `order.close` | ✓ | ✓ | ✓ | × | × | × | × | × |
+| `order.closeRemainder` | ✓ | ✓ | × | × | × | × | × | × |
 | `order.confirm` | ✓ | ✓ | ✓ | × | × | × | × | × |
 | `order.readyFromStock` | ✓ | ✓ | × | × | × | × | × | × |
 | `product.create` | ✓ | ✓ | × | ✓ | × | × | × | × |
