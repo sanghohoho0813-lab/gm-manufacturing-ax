@@ -1,6 +1,7 @@
 import type { DataSet, PropertyKey, Role } from '../types';
 import { addDays, toLocalDate } from '../calendar';
 import { bpToPct, formatKRW as fmtFull, formatKRWCompact as fmtCompact, marginBp } from '../money';
+import { orderAmount } from '../shipping';
 
 /** Amount formatters that respect the viewer's permission (roles without cost access see no amounts). */
 function money(show: boolean) {
@@ -63,7 +64,7 @@ export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: b
   const items: Item[] = [];
   if (risks.length) {
     const r = risks[0];
-    const value = ds.orders[r.orderId]?.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0) ?? 0;
+    const value = ds.orders[r.orderId] ? orderAmount(ds.orders[r.orderId]) : 0;
     items.push({ score: 3 + r.lateDays, short: `${r.orderCode} 납기 대응`, tone: 'danger', text: `납기 위험 ${risks.length}건 — 가장 큰 건은 ${r.orderCode}(${name(ds, 'customers', r.customerId)}) ${r.lateDays > 0 ? `${r.lateDays}일 지연 예상` : '납기 임박'}, 주문 금액 ${formatKRWCompact(value)}. 원인: ${r.cause}`, decision: `${r.orderCode}: 작업 순서를 당길지, 고객과 납기를 재협의할지`, action: { label: '생산계획 보기', to: 'planning' } });
   }
   if (pending.length) {

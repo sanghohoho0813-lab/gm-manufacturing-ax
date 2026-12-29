@@ -172,7 +172,9 @@ export function productProfitability(ds: DataSet): { productId: string; revenue:
   const map = new Map<string, { productId: string; revenue: number; cost: number; orders: number }>();
   for (const o of Object.values(ds.orders)) {
     if (o.status === 'cancelled') continue;
-    for (const l of o.lines) {
+    // a remainder closed with the customer's consent is not revenue (re-review R2)
+    for (const l of effectiveLines(o)) {
+      if (l.qty <= 0) continue;
       const row = map.get(l.productId) ?? { productId: l.productId, revenue: 0, cost: 0, orders: 0 };
       row.revenue += l.qty * l.unitPrice;
       row.cost += l.qty * l.unitCostSnapshot;

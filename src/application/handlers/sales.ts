@@ -426,7 +426,7 @@ export const salesHandlers: Record<string, Handler> = {
     for (const wo of active) {
       const others = wo.allocations.filter((a) => a.orderId !== o.id);
       if (others.length) {
-        if (wo.status !== 'planned') throw new DomainError('MERGED_WO_ACTIVE', `${wo.code}은(는) 다른 주문과 통합 생산 중입니다. 생산 관리자가 작업지시 수량을 먼저 조정해야 합니다.`, { workOrderId: wo.id });
+        if (wo.status !== 'planned') throw new DomainError('MERGED_WO_ACTIVE', `${wo.code}은(는) 다른 주문과 통합 생산 중입니다. 끝까지 생산해 이 주문 몫을 출하하거나, 생산 관리자가 작업지시를 취소한 뒤(다른 주문은 다시 계획) 남은 수량을 닫을 수 있습니다.`, { workOrderId: wo.id });
         const q = wo.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
         tx.update('workOrders', wo.id, { allocations: others, qty: Math.max(1, wo.qty - q), note: `${wo.note} [${o.code} 잔량 취소로 ${q.toLocaleString('ko-KR')}개 감량]`.trim() });
       } else {

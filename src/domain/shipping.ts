@@ -255,3 +255,8 @@ export function perProductQty<L extends { productId: string }>(lines: L[], qty: 
   if (rows.length === 1) return `${rows[0].q.toLocaleString('ko-KR')}개`;
   return rows.map((r) => `${name(r.id)} ${r.q.toLocaleString('ko-KR')}개`).join(', ');
 }
+
+/** What the order is worth once a closed remainder is taken off (revenue, lists, briefings). */
+export function orderAmount(o: Order): number {
+  return effectiveLines(o).reduce((s, l) => s + l.qty * l.unitPrice, 0);
+}

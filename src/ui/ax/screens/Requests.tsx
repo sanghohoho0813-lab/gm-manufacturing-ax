@@ -18,6 +18,7 @@ import { PROPERTY_META, formatRange } from '@/domain/engines/formulation';
 import type { CustomerRequest, Order, PropertyKey, Quote } from '@/domain/types';
 import { requestCustomerStatus } from '@/domain/customerStatus';
 import { useFollowUrlTab } from '../../shell/hooks';
+import { orderAmount } from '@/domain/shipping';
 
 const TYPE_LABEL: Record<CustomerRequest['type'], string> = { quote: '견적', sample: '샘플', inquiry: '문의', development: '맞춤 개발', reorder: '재주문' };
 const TYPE_ICON = { quote: FileText, sample: TestTube, inquiry: MessageSquare, development: FlaskConical, reorder: Inbox };
@@ -169,7 +170,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
             { key: 'code', header: '주문', primary: true, cell: (o) => <span className="font-medium">{o.code}{o.isReorder && <Badge className="ml-1.5" tone="accent">재주문</Badge>}</span> },
             { key: 'customer', header: '거래처', cell: (o) => names.customer(o.customerId), sort: (o) => names.customer(o.customerId) },
             { key: 'items', header: '품목', cell: (o) => o.lines.map((l) => `${names.productCode(l.productId)} ${l.qty.toLocaleString('ko-KR')}`).join(', ') },
-            { key: 'amount', header: '금액', align: 'right', sort: (o) => o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0), cell: (o) => (can('quotes.read') ? formatKRW(o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0)) : '—') },
+            { key: 'amount', header: '금액', align: 'right', sort: (o) => orderAmount(o), cell: (o) => (can('quotes.read') ? formatKRW(orderAmount(o)) : '—') },
             { key: 'due', header: '약속 납기', sort: (o) => o.promisedDate, cell: (o) => o.promisedDate },
             { key: 'status', header: '상태', cell: (o) => <Status machine="order" status={o.status} /> },
           ]}

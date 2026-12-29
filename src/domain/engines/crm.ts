@@ -1,6 +1,7 @@
 import type { DataSet, LocalDate, Quote } from '../types';
 import { addDays, diffDays, toLocalDate, dayNumber } from '../calendar';
 import { marginBp, roundHalfUp } from '../money';
+import { effectiveLines, orderAmount } from '../shipping';
 
 /**
  * Customer & revenue growth analytics (RULE + descriptive statistics).
@@ -44,7 +45,7 @@ export function customerInsights(ds: DataSet, nowIso: string): CustomerInsight[]
     (orderDates.get(o.customerId) ?? orderDates.set(o.customerId, []).get(o.customerId)!).push(d);
     let rev = 0;
     let cost = 0;
-    for (const l of o.lines) {
+    for (const l of effectiveLines(o)) {
       rev += l.qty * l.unitPrice;
       cost += l.qty * l.unitCostSnapshot;
       (bought.get(o.customerId) ?? bought.set(o.customerId, new Set()).get(o.customerId)!).add(l.productId);
@@ -206,7 +207,7 @@ export function monthlyRevenue(ds: DataSet, nowIso: string, months = 6): { month
     const k = toLocalDate(o.placedAt, ds.settings.timezone).slice(0, 7);
     const row = map.get(k);
     if (!row) continue;
-    row.revenue += o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
+    row.revenue += orderAmount(o);
     row.orders += 1;
   }
   return [...map.values()];

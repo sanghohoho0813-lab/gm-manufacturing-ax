@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { seedTypeB } from '@/seed/typeB';
 import { lotBalances } from '@/domain/engines/inventory';
-import { freeStock, shipProgress } from '@/domain/shipping';
+import { freeStock, orderAmount, shipProgress } from '@/domain/shipping';
 import { orderCustomerStatus } from '@/domain/customerStatus';
-import { orderVariance } from '@/domain/engines/variance';
+import { orderVariance, productProfitability } from '@/domain/engines/variance';
+import { computeKpi } from '@/domain/kpi';
 import { projectDataSet } from '@/domain/permissions';
 import type { DataSet } from '@/domain/types';
 import { Harness, actorFor } from './helpers';
@@ -15,6 +16,7 @@ import { addDays, toLocalDate } from '@/domain/calendar';
  * is judged on the shipment that completes the order; "delivered" needs every part to arrive.
  */
 const NOW = '2026-11-30T01:00:00.000Z';
+const kpiValue = (ds: DataSet, key: string) => computeKpi(ds, key, NOW);
 const CONSENT = { method: 'phone', contact: '박구매 과장', note: '부족분은 다음 주 받기로 함' };
 
 /** The seed's ready-to-ship order for sme_pr200, made SHORT: no prepared shipment, ordered = stock + 500. */
@@ -242,6 +244,30 @@ describe('B-03 remainder closed with the customer (order ends at what was shippe
         expect(ev.length, label).toBe(before + 1);
         expect(ev[ev.length - 1].kpiValue, label).toBe(0);
       } else expect(ev.length, label).toBe(before);
+    }
+  });
+
+  it('re-review R1–R3: the dashboard on-time rate leaves an early closure out (a late one counts late); revenue drops the closed rest; internal roles keep the reason', async () => {
+    for (const [label, shift] of [['early', 10], ['late', -3]] as const) {
+      const s = shortReadyOrder();
+      s.ds.orders[s.orderId].promisedDate = addDays(toLocalDate(NOW), shift);
+      const h = new Harness('demo-sme', [s.ds], NOW);
+      await split(h, s.orderId, s.productId, s.stock);
+      const before = kpiValue(await h.ds(), 'b_otd');
+      const revBefore = productProfitability(await h.ds()).find((r) => r.productId === s.productId)!.revenue;
+      await h.ok('sme_u_owner', 'order.closeRemainder', { orderId: s.orderId, ...ARGS });
+      const ds = await h.ds();
+      const after = kpiValue(ds, 'b_otd');
+      if (label === 'early') expect([after.n, after.value], label).toEqual([before.n, before.value]);
+      else {
+        expect(after.n, label).toBe(before.n + 1);
+        expect(after.value!, label).toBeLessThan(100);
+      }
+      const unit = ds.orders[s.orderId].lines[0].unitPrice;
+      expect(productProfitability(ds).find((r) => r.productId === s.productId)!.revenue, label).toBe(revBefore - 500 * unit);
+      expect(orderAmount(ds.orders[s.orderId]), label).toBe(s.stock * unit);
+      // production / quality keep the internal reason; only the customer view hides it
+      for (const who of ['sme_u_prod', 'sme_u_sales']) expect(projectDataSet(ds, actorFor(ds, who), NOW).orders[s.orderId].remainderClosed?.reason, who).toBe(ARGS.reason);
     }
   });
 

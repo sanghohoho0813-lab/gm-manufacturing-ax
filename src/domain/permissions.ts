@@ -182,8 +182,6 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     out.settings = { ...out.settings, minMarginBp: 0, targetMarginBp: 0, experimentCostKrw: 0, holdingCostRateBpPerYear: 0 };
     for (const q of Object.values(out.quotes)) for (const l of q.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
     for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
-  // a closed remainder: the customer sees that they agreed (who, how, when) — not the plant's reason, memo or staff name
-  for (const o of Object.values(out.orders)) if (o.remainderClosed) o.remainderClosed = { ...o.remainderClosed, reason: '', consent: { ...o.remainderClosed.consent, note: '', recordedBy: '' } };
     for (const e of out.ledger) e.unitPrice = 0;
     for (const s of out.settings.processSteps) { s.costPerUnit = 0; s.setupCost = 0; }
     out.settings.reworkCostPerUnit = 0;

@@ -154,7 +154,9 @@ export function computeKpi(ds: DataSet, key: string, nowIso: string): KpiValue {
     }
     case 'b_otd': {
       const w = window(ds, nowIso, 30);
-      const shipped = Object.values(ds.orders).filter((o) => eligible(ds, o.source) && o.shippedAt && within(ds, o.shippedAt, w));
+      // (re-review R1) an order whose remainder the customer agreed to cancel BEFORE the due date is not judged
+      // (it was neither late nor fully delivered on time); a closure after the due date stays late
+      const shipped = Object.values(ds.orders).filter((o) => eligible(ds, o.source) && o.shippedAt && within(ds, o.shippedAt, w) && !(o.remainderClosed && toLocalDate(o.shippedAt, ds.settings.timezone) <= o.promisedDate));
       n = shipped.length;
       const onTime = shipped.filter((o) => toLocalDate(o.shippedAt!, ds.settings.timezone) <= o.promisedDate).length;
       value = n ? roundHalfUp((onTime / n) * 10000) / 100 : null;
