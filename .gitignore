@@ -15,3 +15,6 @@ next-env.d.ts
 qa-artifacts/screens/*.png
 !qa-artifacts/screens/.gitkeep
 .next-live/
+
+# local agent worktrees and session tool state (never part of the product)
+.claude/
