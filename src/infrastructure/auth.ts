@@ -71,6 +71,17 @@ export class RateLimiter {
     h.n += 1;
     if (h.n > this.limit) throw new DomainError('RATE_LIMITED', '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.');
   }
+  /** Count one without ever throwing (a reservation taken before an await; see `refund`). */
+  hit(key: string, now = Date.now()): void {
+    const h = this.hits.get(key);
+    if (!h || h.reset <= now) this.hits.set(key, { n: 1, reset: now + this.windowMs });
+    else h.n += 1;
+  }
+  /** Give back one count taken by `hit` (the attempt turned out not to be a failure). */
+  refund(key: string, now = Date.now()): void {
+    const h = this.hits.get(key);
+    if (h && h.reset > now && h.n > 0) h.n -= 1;
+  }
   /** Over the limit right now, without counting this call (for "count only failures" limits). */
   blocked(key: string, now = Date.now()): boolean {
     const h = this.hits.get(key);

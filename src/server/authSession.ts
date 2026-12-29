@@ -154,13 +154,29 @@ export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImp
       const failKey = `${email}|${req.clientKey}`;
       if (failedLogins.blocked(failKey)) return err(429, 'RATE_LIMITED', '로그인 실패가 많아 10분 동안 이 계정 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
       if (failedByClient.blocked(req.clientKey)) return err(429, 'RATE_LIMITED', '이 네트워크에서 로그인 실패가 많아 10분 동안 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
-      const r = await tokenGrant(env, 'password', { email, password }, fetchImpl);
-      if (r.status === 200 && r.json.access_token && r.json.refresh_token) return signedIn(r.json, req.https, email);
-      if (r.status === 400 || r.status === 401 || r.status === 422) {
-        failedLogins.check(failKey);
-        failedByClient.check(req.clientKey);
-        return err(401, 'INVALID_LOGIN', '이메일 또는 비밀번호가 올바르지 않습니다.');
+      // (6회차 독립 검토 P1) the failure is counted BEFORE asking the auth server and given back if it was not a wrong
+      // password: parallel attempts used to all pass the check above first and only be counted afterwards (60 parallel
+      // guesses all reached the auth server). Both counters are taken without throwing, so one limit can never skip
+      // the other.
+      failedLogins.hit(failKey);
+      failedByClient.hit(req.clientKey);
+      const refund = () => {
+        failedLogins.refund(failKey);
+        failedByClient.refund(req.clientKey);
+      };
+      let r: Awaited<ReturnType<typeof tokenGrant>>;
+      try {
+        r = await tokenGrant(env, 'password', { email, password }, fetchImpl);
+      } catch (e) {
+        refund();
+        throw e;
       }
+      if (r.status === 200 && r.json.access_token && r.json.refresh_token) {
+        refund();
+        return signedIn(r.json, req.https, email);
+      }
+      if (r.status === 400 || r.status === 401 || r.status === 422) return err(401, 'INVALID_LOGIN', '이메일 또는 비밀번호가 올바르지 않습니다.');
+      refund();
       if (r.status === 429) return err(429, 'RATE_LIMITED', '로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.');
       return err(502, 'AUTH_UNAVAILABLE', '로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.');
     }

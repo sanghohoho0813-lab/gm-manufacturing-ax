@@ -92,7 +92,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
         actions={
           <>
             {/* phones: the decision in one line, right above the buttons it is about (PC shows the full strip below) */}
-            {decision && <div className={cx('basis-full truncate text-[0.76rem] font-medium text-ink-2 lg:hidden', recalculating && 'opacity-60')} data-testid="quote-decision-short">{recalculating ? '다시 계산 중 · ' : ''}{decision.short}</div>}
+            {decision && <div className={'basis-full truncate text-[0.76rem] font-medium text-ink-2 lg:hidden'} data-testid="quote-decision-short">{recalculating ? '다시 계산 중 · ' : ''}{decision.short}</div>}
             {editable && <Button size="sm" variant="secondary" icon={<Save className="h-4 w-4" />} disabled={!dirty} loading={pending} onClick={() => save().then((r) => r.ok && toast('저장했습니다.'))} data-testid="quote-save">저장</Button>}
             {q.status === 'draft' && canRun('quote.submit') && <Button size="sm" loading={pending} onClick={() => submit(false)} data-testid="quote-submit">승인 요청·확정</Button>}
             {q.status === 'pending_approval' && canRun('quote.approve') && (
@@ -278,7 +278,7 @@ function DecisionStrip({ decision, editable, recalculating = false }: { decision
           <span className="text-[0.72rem] text-muted">원가·납기 엔진 계산값{editable ? ' · 수량·단가를 바꾸면 바로 다시 계산' : ''}</span>
         )}
       </div>
-      <ul className={cx('grid gap-2 md:grid-cols-3 transition-opacity', recalculating && 'opacity-60')}>
+      <ul className="grid gap-2 md:grid-cols-3">
         {decision.items.map((it) => {
           const I = TONE_ICON[it.tone];
           return (

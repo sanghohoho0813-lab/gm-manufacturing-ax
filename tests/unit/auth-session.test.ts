@@ -114,6 +114,43 @@ describe('B-04: sign-in through the server, refresh token only in an HttpOnly co
     expect(statuses[30]).toBe(429);
   });
 
+  it('(6회차 독립 검토 P1) PARALLEL guesses are counted before the auth server is asked: 60 at once reach it 10 times per account, 30 per address', async () => {
+    // a slow auth server: every guess is in flight before any answer comes back
+    const slow = (status: number) => {
+      const calls: string[] = [];
+      const f = (async (_url: string, init: RequestInit) => {
+        calls.push(String(init.body));
+        await new Promise((r) => setTimeout(r, 20));
+        return new Response(JSON.stringify({}), { status });
+      }) as unknown as typeof fetch;
+      return { f, calls };
+    };
+    const one = slow(400);
+    const codes = await Promise.all(Array.from({ length: 60 }, () => handleAuth(ENV, req('login', { clientKey: 'par-1', body: { email: 'owner@b.co', password: 'guess' } }), one.f)));
+    expect(one.calls.length).toBe(10);
+    expect(codes.filter((r) => r.status === 401).length).toBe(10);
+    expect(codes.filter((r) => r.status === 429).length).toBe(50);
+    // bursts against a new account each time: the address limit (30 / 10 min) holds across them
+    const spray = slow(400);
+    for (let burst = 0; burst < 6; burst++) {
+      await Promise.all(Array.from({ length: 10 }, () => handleAuth(ENV, req('login', { clientKey: 'par-2', body: { email: `v${burst}@b.co`, password: 'guess' } }), spray.f)));
+    }
+    expect(spray.calls.length).toBe(30);
+  });
+
+  it('(6회차 독립 검토 P1) a right password, an auth-server 429 or an outage gives the reserved count back', async () => {
+    const ok = fakeAuth(() => tokens('rt-ok'));
+    for (let i = 0; i < 40; i++) expect((await handleAuth(ENV, req('login', { clientKey: 'refund-1', body: { email: `r${i}@b.co`, password: 'ok' } }), ok.f)).status).toBe(200);
+    const busy = fakeAuth(() => ({ status: 429 }));
+    for (let i = 0; i < 12; i++) expect((await handleAuth(ENV, req('login', { clientKey: 'refund-2', body: { email: 'r@b.co', password: 'x' } }), busy.f)).status).toBe(429);
+    const down = fakeAuth(() => new Error('offline'));
+    for (let i = 0; i < 12; i++) expect((await handleAuth(ENV, req('login', { clientKey: 'refund-2', body: { email: 'r@b.co', password: 'x' } }), down.f)).status).toBe(502);
+    // none of those counted as wrong passwords: the account still gets its 10 real tries
+    const wrong = fakeAuth(() => ({ status: 400 }));
+    for (let i = 0; i < 10; i++) expect((await handleAuth(ENV, req('login', { clientKey: 'refund-2', body: { email: 'r@b.co', password: 'x' } }), wrong.f)).status).toBe(401);
+    expect((await handleAuth(ENV, req('login', { clientKey: 'refund-2', body: { email: 'r@b.co', password: 'x' } }), wrong.f)).status).toBe(429);
+  });
+
   it('(RT-K) shift start behind one plant address: 25 people sign in within a minute; only a flood (61st a minute) is refused', async () => {
     const { f } = fakeAuth((_u, b) => (b.password === 'ok' ? tokens('rt-shift') : { status: 400 }));
     const plant = { clientKey: 'plant-nat' };

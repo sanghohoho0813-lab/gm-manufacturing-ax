@@ -123,7 +123,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                             const u = l.capacityPerDay ? x.used / l.capacityPerDay : 0;
                             const pct = Math.round(u * 100);
                             // the % is printed in the cell (no hover needed — phones have no mouse)
-                            return <td key={x.date} className="p-0.5"><div className={`num flex h-6 items-center justify-center rounded text-[0.66rem] font-bold ${u > 0.95 ? 'bg-danger/70 text-white' : u > 0.7 ? 'bg-warning/60 text-ink' : u > 0 ? 'bg-primary/40 text-ink' : 'bg-line/50 text-transparent'}`} title={`${pct}%`} aria-label={`${l.name} ${formatLocalDate(x.date).slice(0, 5)} 부하 ${pct}%`} data-testid="load-cell">{u > 0 ? pct : ''}</div></td>;
+                            return <td key={x.date} className="p-0.5"><div className={`num flex h-6 items-center justify-center rounded text-[0.66rem] font-bold ${u > 0.95 ? 'bg-danger text-white' : u > 0.7 ? 'bg-warning/60 text-ink' : u > 0 ? 'bg-primary/40 text-ink' : 'bg-line/50 text-transparent'}`} title={`${pct}%`} aria-label={`${l.name} ${formatLocalDate(x.date).slice(0, 5)} 부하 ${pct}%`} data-testid="load-cell">{u > 0 ? pct : ''}</div></td>;
                           })}
                         </tr>
                       ))}

@@ -293,6 +293,7 @@ function AiCallLogView() {
       {log.status === 'loading' && <p className="text-[0.84rem] text-muted">불러오는 중…</p>}
       {log.status === 'error' && <Notice tone="danger" title="호출 기록을 불러오지 못했습니다">잠시 후 다시 열어 주세요. 기록 자체는 서버에 남아 있습니다.</Notice>}
       {log.status === 'forbidden' && <Notice tone="warning" title="대표·관리자만 볼 수 있습니다" />}
+      {log.stale && <p className="text-[0.8rem] text-muted" data-testid="ai-log-stale">최신 기록을 다시 불러오지 못해 직전 목록을 보여 주고 있습니다. 잠시 후 자동으로 다시 확인합니다.</p>}
       {log.status === 'ready' && (log.bursts.length > 0 ? (
         log.bursts.map((b) => (
           <Notice key={b.memberId} tone="warning" title={b.reason === 'quantity_sweep' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — ${b.wholeDay ? `최근 ${log.rule.lookbackHours}시간` : `${log.rule.windowMinutes}분 안에`} 한 제품의 수량 범위 ${b.qtyRanges}가지를 조회` : b.reason === 'many_quotes' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — ${b.wholeDay ? `최근 ${log.rule.lookbackHours}시간 견적 분석 ${b.dayQuoteCalls.toLocaleString('ko-KR')}회` : `${log.rule.windowMinutes}분 안에 견적 분석 ${b.quoteCalls.toLocaleString('ko-KR')}회 · 수량 ${b.quoteLines.toLocaleString('ko-KR')}줄`}` : `${b.memberName}(${ROLE_LABEL[b.role]}) — AI 기능 ${b.count}회 / ${log.rule.windowMinutes}분 이내`}>

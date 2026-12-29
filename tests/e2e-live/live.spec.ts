@@ -285,3 +285,40 @@ test('B-09 LIVE: screen settings follow the person — chosen on one PC, applied
   await two.close();
   await three.close();
 });
+
+test('(6회차 독립 검토) a member suspended while their screen is open loses the company data at the next check — not kept under a warning', async ({ page }) => {
+  await as(page, 'sales');
+  await page.goto('/live/ax/customers');
+  await expect(page.locator('main')).toContainText('검증');
+  await expect(page.getByTestId('recipe-hidden-notice')).toHaveCount(0);
+  const c = new pg.Client({ connectionString: LIVE_DB });
+  await c.connect();
+  try {
+    await c.query("update app.members set status = 'suspended' where member_id = 'm_sales'");
+    await c.query("update app.tenants set revision = revision + 1 where slug = 'live-co'");
+    // the regular check (focus here instead of waiting 30 s) sees the change and reloads → refused
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('main')).toContainText('접근 권한이 없습니다');
+    await expect(page.getByTestId('ax-header')).toHaveCount(0); // the whole workspace is gone, not just a banner
+    await expect(page.getByText('최신 데이터를 불러오지 못했습니다')).toHaveCount(0);
+  } finally {
+    await c.query("update app.members set status = 'active' where member_id = 'm_sales'");
+    await c.end();
+  }
+});
+
+test('(6회차 회귀 발견) LIVE sales: screens that need the recipe say so instead of crashing or showing made-up numbers', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await as(page, 'sales');
+  for (const path of ['/live/ax', '/live/ax/products']) {
+    await page.goto(path);
+    await expect(page.getByTestId('recipe-hidden-notice')).toBeVisible();
+    await expect(page.getByText('이 화면을 표시하는 중 문제가 생겼습니다')).toHaveCount(0);
+  }
+  // screens that do not need the recipe keep working for sales
+  await page.goto('/live/ax/requests');
+  await expect(page.locator('main h1')).toBeVisible();
+  await expect(page.getByTestId('recipe-hidden-notice')).toHaveCount(0);
+  expect(errors.filter((e) => !e.includes('배합 구성 원료가 없습니다'))).toEqual([]);
+});

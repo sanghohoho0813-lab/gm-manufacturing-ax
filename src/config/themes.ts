@@ -8,7 +8,7 @@ export interface ThemeDef {
 export const THEMES: ThemeDef[] = [
   { id: 't1', name: 'Deep Navy Blue', swatch: ['#0B1830', '#2457D6', '#1687A7', '#17A889', '#E7C873', '#DCE8F7'] },
   { id: 't2', name: 'Navy Gold', swatch: ['#111A2D', '#2847A7', '#A37A28', '#D0A84B', '#F0D995', '#EFE8D7'] },
-  { id: 't3', name: 'Emerald Gold', swatch: ['#11332B', '#0E7663', '#2C9277', '#B4862A', '#E8CE88', '#E2F0EA'] },
+  { id: 't3', name: 'Emerald Gold', swatch: ['#11332B', '#0C6E5C', '#2C9277', '#B4862A', '#E8CE88', '#E2F0EA'] },
   { id: 't4', name: 'Forest Sage', swatch: ['#17352C', '#356E58', '#73977E', '#A58E4D', '#D9D2AA', '#E5ECE5'] },
   { id: 't5', name: 'Deep Teal', swatch: ['#08323A', '#077079', '#1597A3', '#D2704C', '#E9B59B', '#DDEDEF'] },
   { id: 't6', name: 'Onyx Gold', swatch: ['#15171C', '#343942', '#6A717C', '#B89032', '#E0C76F', '#E6E8EC'] },

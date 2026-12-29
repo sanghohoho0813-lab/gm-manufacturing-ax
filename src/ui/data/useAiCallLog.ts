@@ -15,7 +15,8 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-export type AiCallLog = { status: 'ready' | 'loading' | 'error' | 'forbidden'; calls: AiCallRecord[]; bursts: AiBurst[]; rule: typeof AI_BURST_RULE };
+/** `stale`: the last re-read failed — the list shown is the previous one (it is not wiped by one busy answer). */
+export type AiCallLog = { status: 'ready' | 'loading' | 'error' | 'forbidden'; calls: AiCallRecord[]; bursts: AiBurst[]; rule: typeof AI_BURST_RULE; stale?: boolean };
 
 /** Newest first, with the burst warnings (same rule in DEMO and LIVE). */
 export function useAiCallLog(enabled: boolean): AiCallLog {
@@ -30,13 +31,16 @@ export function useAiCallLog(enabled: boolean): AiCallLog {
   useEffect(() => {
     if (mode !== 'LIVE' || !enabled) return;
     let alive = true;
+    // (6회차 독립 검토) a busy (429) or failing re-read keeps the list already on screen, marked stale
+    const failed = (prev: AiCallLog | null): AiCallLog => (prev?.status === 'ready' ? { ...prev, stale: true } : { status: 'error', calls: [], bursts: [], rule: AI_BURST_RULE });
     api<{ calls: AiCallRecord[]; bursts: AiBurst[] }>('GET', 'audit/ai', undefined, { tenant: ds.meta.slug })
       .then((r) => {
         if (!alive) return;
         if (r.status === 200 && r.body.ok) setLive({ status: 'ready', calls: r.body.calls, bursts: r.body.bursts, rule: AI_BURST_RULE });
-        else setLive({ status: r.status === 403 ? 'forbidden' : 'error', calls: [], bursts: [], rule: AI_BURST_RULE });
+        else if (r.status === 403) setLive({ status: 'forbidden', calls: [], bursts: [], rule: AI_BURST_RULE });
+        else setLive(failed);
       })
-      .catch(() => alive && setLive({ status: 'error', calls: [], bursts: [], rule: AI_BURST_RULE }));
+      .catch(() => alive && setLive(failed));
     return () => {
       alive = false;
     };

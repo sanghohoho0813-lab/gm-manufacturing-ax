@@ -30,6 +30,18 @@ export function contrast(a: RGB, b: RGB): number {
 /** `bg-x/10` over a white card */
 const tint = (fg: RGB, bg: RGB, alpha: number): RGB => fg.map((v, i) => Math.round(v * alpha + bg[i] * (1 - alpha))) as RGB;
 const WHITE: RGB = [255, 255, 255];
+function uiFiles(): string[] {
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(f)) files.push(p);
+    }
+  };
+  walk(join(process.cwd(), 'src/ui'));
+  return files;
+}
 const THEMES = ['t1', 't2', 't3', 't4', 't5', 't6', 't7'];
 
 describe('(B-08) text contrast in all 7 themes', () => {
@@ -58,22 +70,31 @@ describe('(B-08) text contrast in all 7 themes', () => {
       ];
       for (const s of ['success', 'warning', 'danger', 'info']) {
         pairs.push([`${s} 글자/카드`, v[s], v.surface, 4.5], [`${s} 글자/바탕`, v[s], v.canvas, 4.5], [`${s} 글자/${s} 10%`, v[s], tint(v[s], v.surface, 0.1), 4.5], [`흰 글자/${s}`, WHITE, v[s], 4.5]);
+        // (6회차 독립 검토) a badge sits on the page background as often as on a card
+        pairs.push([`${s} 글자/${s} 10% (바탕 위)`, v[s], tint(v[s], v.canvas, 0.1), 4.5]);
       }
+      pairs.push(
+        ['주 색 글자/주 색 10% (바탕 위)', v.primary, tint(v.primary, v.canvas, 0.1), 4.5],
+        // planning load cells (Planning.tsx): the number is printed on the fill
+        ['부하 70~95% 칸', v.ink, tint(v.warning, v.surface, 0.6), 4.5],
+        ['부하 0~70% 칸', v.ink, tint(v.primary, v.surface, 0.4), 4.5],
+      );
       const failing = pairs.filter(([, a, b, min]) => contrast(a, b) < min).map(([n, a, b, min]) => `${n} ${contrast(a, b).toFixed(2)} < ${min}`);
       expect(failing).toEqual([]);
     });
   }
 
+  it('(6회차 독립 검토) no text on fill-only colours or on see-through status fills; results are not dimmed with opacity', () => {
+    const files = uiFiles();
+    // white text on accent/secondary/highlight (not contrast-checked fills) or on a status colour at < 100%
+    const whiteOnFill = /(\bbg-(accent|secondary|highlight)\b[^'"`]*\btext-white\b)|(\btext-white\b[^'"`]*\bbg-(accent|secondary|highlight)\b)|(\bbg-(success|warning|danger|info|primary|ai)\/\d+[^'"`]*\btext-white\b)|(\btext-white\b[^'"`]*\bbg-(success|warning|danger|info|primary|ai)\/\d+)/;
+    expect(files.filter((f) => whiteOnFill.test(readFileSync(f, 'utf8')))).toEqual([]);
+    // opacity dims text below the checked ratios (B-21 ① "다시 계산 중" used opacity-60: 2.5:1) — label it instead
+    expect(files.filter((f) => /recalculating && 'opacity-/.test(readFileSync(f, 'utf8')))).toEqual([]);
+  });
+
   it('fill-only colours (accent, secondary, highlight) are never used for text', () => {
-    const files: string[] = [];
-    const walk = (d: string) => {
-      for (const f of readdirSync(d)) {
-        const p = join(d, f);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(f)) files.push(p);
-      }
-    };
-    walk(join(process.cwd(), 'src/ui'));
+    const files = uiFiles();
     const bad = files.filter((f) => /\btext-(accent|secondary|highlight)\b/.test(readFileSync(f, 'utf8')));
     expect(bad).toEqual([]);
   });

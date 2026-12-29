@@ -27,8 +27,8 @@
   --ink-2: 52 59 68;
   --muted: 92 102 112;
   --line: 231 234 238;
-  --success: 24 120 79;
-  --warning: 150 92 12;
+  --success: 22 112 74;
+  --warning: 142 86 10;
   --danger: 180 58 40;
   --info: 40 98 196;
   /* AI spots: one fixed violet→indigo signature across all themes (user request: AI must stand out) */
@@ -82,7 +82,7 @@
 /* T3 Emerald Gold */
 :root[data-theme='t3'] {
   --shell: 17 51 43;
-  --primary: 14 118 99;
+  --primary: 12 110 92;
   --secondary: 44 146 119;
   --accent: 180 134 42;
   --highlight: 232 206 136;

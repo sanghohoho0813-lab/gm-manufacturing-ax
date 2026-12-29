@@ -163,7 +163,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
               <Link href={href('products')} className="press hidden shrink-0 rounded-lg p-2 text-ink-2 hover:bg-soft/60 xl:inline-flex" aria-label="제품 검색"><Search className="h-5 w-5" /></Link>
               <Link href={href('my')} className="press relative inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-[0.84rem] font-medium" data-testid="portal-my">
                 <UserRound className="h-4 w-4" /> <span className="hidden max-w-[150px] truncate whitespace-nowrap 2xl:inline">{me?.name ?? '내 계정'}</span><span className="sr-only 2xl:hidden">{me?.name ?? '내 계정'}</span>
-                {pendingActions > 0 && <span className="num absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[0.68rem] font-bold text-white">{pendingActions}</span>}
+                {pendingActions > 0 && <span className="num absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[0.68rem] font-bold text-white">{pendingActions}</span>}
               </Link>
               <Link href={href(profile.portal.primaryCta.path)} className="press hidden h-10 items-center whitespace-nowrap rounded-xl bg-primary px-4 text-[0.86rem] font-bold text-on-primary hover:brightness-110 xl:inline-flex" data-testid="portal-cta">{profile.portal.primaryCta.label}</Link>
             </div>

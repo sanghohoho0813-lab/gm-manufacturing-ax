@@ -6,6 +6,9 @@ test('B-10 on a phone: the folded course card still offers the hands-on step (44
   await freshStart(page);
   await page.goto('/');
   await page.getByTestId('course-sme').click();
+  // the card shows on the start page and again (same step) once the course has moved to the dashboard — measure it
+  // there, not during the move (it was read mid-navigation and came back detached)
+  await expect(page).toHaveURL(/\/sme\/ax/);
   await expect(page.getByTestId('course-runner')).toBeVisible();
   const tryBtn = page.getByTestId('course-try');
   await expect(tryBtn).toBeVisible(); // the card starts folded on phones — the action stays

@@ -54,6 +54,12 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
             seen.current = cheap.current ? r.body.ds.meta.revision : null;
             company.current = r.body.ds.meta.tenantId;
             setError(null);
+          } else if (r.status === 401 || r.status === 403) {
+            // (6회차 독립 검토) signed out, suspended or removed from this company: the company data leaves the
+            // screen AND memory — it is not kept under a "couldn't load the latest" banner
+            setSnap(null);
+            seen.current = null;
+            setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '접근 권한이 없습니다.' });
           } else {
             // the last good snapshot and its revision stay (a failed load is not "changed")
             setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '데이터를 불러오지 못했습니다.' });
@@ -70,7 +76,12 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
 
   /** B-19: ask the server whether anything changed (a few bytes) and fetch the snapshot only then. */
   const check = useCallback(async (): Promise<void> => {
-    if (inflight.current) await inflight.current; // a load is already bringing the latest data
+    if (inflight.current) {
+      await inflight.current; // a load is already bringing the latest data
+      // (6회차 독립 검토) customers have no cheap check: that load WAS the refresh — no second full download.
+      // Staff go on to the few-byte check, which catches a change made while that load was on its way.
+      if (!cheap.current) return;
+    }
     if (!cheap.current || seen.current === null) return load(); // customers, or nothing loaded yet
     const r = await api<{ revision: number }>('GET', 'revision', undefined, tenant ? { tenant } : {});
     if (r.status === 200 && r.body.ok) {
@@ -193,7 +204,7 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   }, [snap, surface, now, dispatch, files, refresh]);
 
   // a 401 means the sign-in ended (logged out elsewhere, expired): the last snapshot is NOT kept on screen (red team)
-  if (error && (!snap || error.status === 401)) return <LiveError error={error} onRetry={load} />;
+  if (error && (!snap || error.status === 401 || error.status === 403)) return <LiveError error={error} onRetry={load} />;
   if (!value) {
     return (
       <div className="mx-auto max-w-5xl p-8">
