@@ -23,6 +23,7 @@ import { startTour } from '../../guide/Tour';
 import { ROLE_LABEL, redactMoneyText } from '@/domain/permissions';
 import { useVisibleMenu } from '../../shell/AxShell';
 import { useAiCallLog } from '../../data/useAiCallLog';
+import { activeClaims } from '@/domain/claims';
 
 export function Dashboard() {
   const { ds, now, profile, actor, can, member, mode, engineDs: eds } = useTenant();
@@ -32,6 +33,7 @@ export function Dashboard() {
   const names = useNames();
   const isA = profile.type === 'materials_rnd';
   const today = toLocalDate(now);
+  const openClaims = useMemo(() => activeClaims(ds), [ds]);
   const d = useMemo(() => {
     const sched = buildSchedule(eds, now);
     const risks = lateRisks(eds, now, sched);
@@ -307,6 +309,13 @@ export function Dashboard() {
             {can('cost.read') && <div className="num mb-2 text-[1.4rem] font-bold">{formatKRW(d.copq.total)}</div>}
             <HBar items={d.pareto.slice(0, 4).map((p) => ({ label: p.cause, value: p.qty, tone: 'warning', right: `${p.qty.toLocaleString('ko-KR')}개 · ${bpToPct(p.shareBp, 0)}` }))} />
             {d.pendingIns.length > 0 && <Notice tone="warning" title={`품질검사 대기 ${d.pendingIns.length}건`}>검사가 끝나야 출하할 수 있습니다.</Notice>}
+            {openClaims.length > 0 && (
+              <div className="mt-2" data-testid="dashboard-claims">
+                <Notice tone="warning" title={`고객 클레임 ${openClaims.length}건 처리 중`} action={<AxLink to="quality?tab=claims" testId="dashboard-claims-open">보기</AxLink>}>
+                  {openClaims.some((c) => c.lotHold) ? '출하 보류 중인 LOT이 있습니다. ' : ''}조사·반품·처리 결정을 품질 화면에서 진행합니다.
+                </Notice>
+              </div>
+            )}
           </div>
         </Card>
 

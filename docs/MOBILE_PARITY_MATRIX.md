@@ -57,6 +57,10 @@
 | (6회차 악마판사) 남은 수량 닫기(고객 동의) | 주문 상세 `rest-manage` › `rest-close-open` → 창 `rest-sheet`(`rest-method`·`rest-contact`·`rest-reason`·`rest-note`·`rest-confirm`) | 같은 본문 상자·같은 창 | mobile 테스트 `B-03 on a phone`(잔량 닫기까지) |
 | (6회차 악마판사) 포털: 남은 수량 취소 안내 | 포털 주문 상세 `portal-rest-closed`(동의자·방법만, 내부 사유 비공개) | 같은 카드(한 열) | E2E `B-03 remainder closed` |
 | (6회차 재검토) LIVE 견적: 계산 뒤 자료 변경 안내 | 견적 상세 `quote-analysis-refresh` | 같은 알림·버튼(본문) | LIVE 전용 — 시연(DEMO)은 항상 최신 자료로 즉시 계산 |
+| (6회차 B-03) 포털: 품질 문의·반품 요청 | 포털 주문 상세 배송 카드 `claim-report-SH-…` → 시트 `claim-report-sheet`(제품·LOT·수량·유형·증상) | 같은 카드·같은 시트(한 열, 버튼 44px) | E2E `B-03 claims` · mobile `B-03 on a phone` |
+| (6회차 B-03) 포털: 내 품질 문의 목록·답변 | `my?tab=claims` `portal-claims`, 주문 상세 하단 | 같은 탭(가로 스크롤 탭) | 내부 조사 내용·원인·비용 비공개 |
+| (6회차 B-03) AX: 고객 클레임 조사·처리 | 품질 화면 `고객 클레임` 탭 `claims-panel` → `claim-sheet`(추적·보류·반품 입고·처리 결정), 대시보드 `dashboard-claims` | 왼쪽 메뉴 → 품질 → 같은 탭·같은 시트(보류 줄 전체 44px) | mobile `B-03 on a phone` |
+| (6회차 B-03) AX: 고객 클레임 대신 기록 | 주문 상세 출하 줄 `claim-record-SH-…`(전달 방법·고객 담당자 필수) | 같은 줄 버튼(세로 배치) | E2E `B-03 claims: staff record` |
 | (6회차 B-04) LIVE 로그아웃 | AX 머리글 `live-signout`, 포털 머리글 `portal-signout`(lg 이상) | 왼쪽 메뉴 상단 `drawer-signout`(AX·포털) | LIVE E2E `B-04 LIVE…`(PC 머리글 + Pixel 7 왼쪽 메뉴) — DEMO에는 없음(로그인 없음) |
 | (6회차 악마판사) 준비된 출하 되돌리기 / 남은 수량 예정일 | 출하 목록 `ship-unprepare` → `unprepare-sheet`(`unprepare-reason`·`unprepare-confirm`), 분할 창 `split-rest-date` | 같음 | mobile 테스트 `B-03 follow-up on a phone` |
 | (6회차 악마판사) 재고 부족 거절 → 일부 먼저 출하 | 오류 아래 `split-open-error` | 같음(본문) | E2E `B-03 split delivery` |
@@ -89,6 +93,6 @@
 
 ## 6. 검증 범위와 NOT RUN
 
-- 자동: 실제 모바일 컨텍스트 13건(Q18~Q23 + 5회차: 상세 화면 고정 막대, 모든 메뉴 화면 넘침·축소 없음·하단 메뉴 클릭, 휴대폰 UX), PC 4건(v52-device) + 7건(ux-v53), LIVE 모바일 헤더·메뉴 1건.
+- 자동: 실제 모바일 컨텍스트 14건(6회차 클레임 1건 추가 포함)(Q18~Q23 + 5회차: 상세 화면 고정 막대, 모든 메뉴 화면 넘침·축소 없음·하단 메뉴 클릭, 휴대폰 UX), PC 4건(v52-device) + 7건(ux-v53), LIVE 모바일 헤더·메뉴 1건.
 - 5회차 발견: 화면 넘침 검사가 `innerWidth` 기준이라 휴대폰이 페이지를 축소해 맞추면 넘침을 0으로 계산하던 허점 → `clientWidth`·`visualViewport.scale` 기준으로 강화.
 - 실제 Android/iOS 기기, 카카오톡 등 인앱 브라우저, Safari: **NOT RUN**(장비 없음).

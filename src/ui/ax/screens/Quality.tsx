@@ -16,6 +16,8 @@ import { executableSteps } from '@/domain/engines/scheduling';
 import { addDays, toLocalDate } from '@/domain/calendar';
 import { bpToPct, formatKRW } from '@/domain/money';
 import type { Inspection } from '@/domain/types';
+import { activeClaims } from '@/domain/claims';
+import { ClaimsPanel } from '../ClaimsPanel';
 
 export function QualityScreen() {
   const { ds, now, canRun, can, engineDs: eds } = useTenant();
@@ -23,7 +25,7 @@ export function QualityScreen() {
   const sp = useSearchParams();
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
-  const [tab, setTab] = useState<'inspect' | 'analysis' | 'trace'>('inspect');
+  const [tab, setTab] = useState<'inspect' | 'analysis' | 'trace' | 'claims'>(() => (sp.get('claim') || sp.get('tab') === 'claims' ? 'claims' : 'inspect'));
   const [active, setActive] = useState<Inspection | null>(null);
   const [measured, setMeasured] = useState<Record<string, string>>({});
   const [appearance, setAppearance] = useState(true);
@@ -64,7 +66,8 @@ export function QualityScreen() {
     <div>
       <PageHeader title={ds.meta.type === 'materials_rnd' ? '품질검사' : '품질관리'} desc="검사 결과는 제품 규격(최소·최대)과 자동 비교해 합격/불합격을 판정합니다. 불합격은 재작업·폐기·특채 중 하나로 처리해야 다음 공정으로 넘어갑니다."  actions={<AiButton spot="quality" request={{ spot: 'quality' }} />} />
       <ErrorBox error={error} onDismiss={clearError} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'inspect', label: '검사 대기·처리', count: pending_.length }, { value: 'analysis', label: '불량·편차 분석' }, { value: 'trace', label: 'LOT 추적' }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'inspect', label: '검사 대기·처리', count: pending_.length }, { value: 'analysis', label: '불량·편차 분석' }, { value: 'trace', label: 'LOT 추적' }, { value: 'claims', label: '고객 클레임', count: activeClaims(ds).length }]} />
+      {tab === 'claims' && <ClaimsPanel focusId={sp.get('claim')} />}
       {tab === 'inspect' && (
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="space-y-3" data-testid="inspection-queue">
@@ -119,6 +122,7 @@ export function QualityScreen() {
             <div className="px-5 pb-5 pt-3">
               {can('cost.read') ? <div className="num text-[1.6rem] font-bold">{formatKRW(a.copq.total)}</div> : <div className="text-muted">원가 권한 필요</div>}
               <div className="mt-1 text-[0.82rem] text-ink-2">재작업 {a.copq.reworkUnits.toLocaleString('ko-KR')}개 · 폐기·공정불량 {a.copq.scrapUnits.toLocaleString('ko-KR')}개</div>
+              {a.copq.claims > 0 && <div className="text-[0.82rem] text-ink-2" data-testid="copq-claims">고객 클레임 처리 {a.copq.claims}건{can('cost.read') ? ` · ${formatKRW(a.copq.claimCost)}(공제·반품 폐기·보류 LOT 폐기)` : ''}</div>}
               <div className="mt-3"><Explain method="ARITHMETIC" reasons={[`재작업 비용 = 재작업 수량 × 재작업 단가(${ds.settings.reworkCostPerUnit.toLocaleString('ko-KR')}원)`, '폐기·공정불량 비용 = 수량 × 제품 표준 단위원가']} /></div>
             </div>
           </Card>

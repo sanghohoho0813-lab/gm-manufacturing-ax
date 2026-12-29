@@ -9,6 +9,8 @@ import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Notice, Progress, Tabs, Textarea, cx, type Tone } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { usePortalHref } from '../PortalShell';
+import { ClaimReportButton } from '../../components/ClaimReport';
+import { CLAIM_CUSTOMER_STATUS, CLAIM_REASON_LABEL, CLAIM_REMEDY_LABEL } from '@/domain/claims';
 import { CONSENT_METHOD_LABEL, shipProgress } from '@/domain/shipping';
 import { SAMPLE_ASPECTS, aspectsFor, sampleGoesToResearch, type SampleAspect } from '@/domain/sampleFeedback';
 import { SampleAspectPicker } from '../../components/SampleAspectPicker';
@@ -19,7 +21,7 @@ import { formatKRW } from '@/domain/money';
 import { useFollowUrlTab } from '../../shell/hooks';
 
 export const TONE: Record<CustomerTone, Tone> = { neutral: 'neutral', progress: 'primary', action: 'accent', done: 'success', stopped: 'neutral' };
-type TabKey = 'requests' | 'quotes' | 'orders' | 'samples';
+type TabKey = 'requests' | 'quotes' | 'orders' | 'samples' | 'claims';
 
 export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const { ds, member, now } = useTenant();
@@ -30,7 +32,7 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [tab, setTab] = useState<TabKey>((sp.get('tab') as TabKey) || initialTab || 'requests');
-  useFollowUrlTab<TabKey>(sp.get('tab'), ['requests', 'quotes', 'orders', 'samples'], initialTab || 'requests', tab, setTab);
+  useFollowUrlTab<TabKey>(sp.get('tab'), ['requests', 'quotes', 'orders', 'samples', 'claims'], initialTab || 'requests', tab, setTab);
   const [openReq, setOpenReq] = useState(sp.get('tab') ? 1 : 0);
   const [decline, setDecline] = useState<{ id: string; reason: string; revise: boolean } | null>(null);
   const [confirmQuote, setConfirmQuote] = useState<string | null>(null);
@@ -104,7 +106,8 @@ export function MyPage({ initialTab }: { initialTab?: TabKey }) {
         })()}
       >
       <div className="mt-4">
-        <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`my?tab=${v}`), { scroll: false }); }} tabs={[{ value: 'requests', label: '요청', count: requests.length }, { value: 'quotes', label: '견적', count: quotes.filter((q) => q.status === 'sent').length }, { value: 'orders', label: '주문·배송', count: orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length }, { value: 'samples', label: '샘플', count: samples.length }]} />
+        <Tabs value={tab} onChange={(v) => { setTab(v); router.replace(href(`my?tab=${v}`), { scroll: false }); }} tabs={[{ value: 'requests', label: '요청', count: requests.length }, { value: 'quotes', label: '견적', count: quotes.filter((q) => q.status === 'sent').length }, { value: 'orders', label: '주문·배송', count: orders.filter((o) => !['closed', 'cancelled'].includes(o.status)).length }, { value: 'samples', label: '샘플', count: samples.length }, { value: 'claims', label: '품질 문의', count: Object.values(ds.claims).filter((c) => c.status === 'open' || c.status === 'investigating').length }]} />
+      {tab === 'claims' && <PortalClaimList />}
       </div>
       {tab === 'requests' && (
         <ul className="space-y-2" data-testid="my-requests">
@@ -308,8 +311,10 @@ export function PortalOrderDetail({ id }: { id: string }) {
           <div className="mt-1 text-[0.84rem] text-ink-2">{sh.carrier} {sh.trackingNo} · {nf(sh.lines.reduce((a, l) => a + l.qty, 0))}개 · LOT {sh.lines.map((l) => l.lotNo).join(', ')}</div>
           {sh.partial && <div className="mt-1 text-[0.8rem] text-ink-2" data-testid="portal-split-note">분할 출하{sh.consent ? ` — ${sh.consent.contact}님 동의(${CONSENT_METHOD_LABEL[sh.consent.method]}, ${formatDateTime(sh.consent.recordedAt)})` : ''}. 남은 수량은 출하되면 이 화면에 추가됩니다.</div>}
           {sh.status === 'shipped' && <Button className="mt-3" loading={pending} onClick={() => run('shipment.confirmReceipt', { shipmentId: sh.id }).then((r) => r.ok && toast('수령을 확인했습니다. 감사합니다.'))} data-testid="confirm-receipt">수령 확인</Button>}
+          <div className="mt-3 flex flex-wrap items-center gap-2"><ClaimReportButton shipment={sh} /></div>
         </Card>
       ))}
+      {Object.values(ds.claims).some((c) => c.orderId === o.id) && <div className="mt-4"><PortalClaimList orderId={o.id} /></div>}
       {coas.length > 0 && (
         <Card className="mt-4 p-5">
           <div className="font-bold">시험성적서(COA)</div>
@@ -373,5 +378,38 @@ function NotFound({ what }: { what: '주문' | '요청' }) {
         <Link href={href('')} className="press inline-flex min-h-[44px] items-center rounded-xl border border-line px-4 text-[0.88rem]">고객 플랫폼 홈</Link>
       </div>
     </div>
+  );
+}
+
+/** The customer's quality claims (own only — projection) with the state and the answer it was given. */
+function PortalClaimList({ orderId }: { orderId?: string }) {
+  const { ds } = useTenant();
+  const href = usePortalHref();
+  const list = Object.values(ds.claims).filter((c) => !orderId || c.orderId === orderId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (!list.length) return <EmptyState title="품질 문의가 없습니다" desc="받은 제품에 문제가 있으면 주문 상세의 배송 카드에서 '품질 문의·반품 요청'을 눌러 주세요." />;
+  return (
+    <ul className="space-y-2" data-testid="portal-claims">
+      {list.map((c) => {
+        const repl = c.replacementOrderId ? ds.orders[c.replacementOrderId] : undefined;
+        return (
+          <li key={c.id} className="rounded-2xl border border-line bg-raised p-4" data-testid={`portal-claim-${c.code}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold">{c.code} · {ds.products[c.productId]?.name ?? '제품'} {c.qty.toLocaleString('ko-KR')}개</span>
+              <Badge tone={c.status === 'closed' ? 'success' : c.status === 'cancelled' ? 'neutral' : 'warning'}>{CLAIM_CUSTOMER_STATUS[c.status]}</Badge>
+            </div>
+            <div className="mt-1 text-[0.82rem] text-ink-2">LOT {c.lotNo} · {CLAIM_REASON_LABEL[c.reason]}{orderId ? '' : <> · <Link className="text-primary underline" href={href(`orders/${c.orderId}`)}>{ds.orders[c.orderId]?.code ?? '주문'}</Link></>}</div>
+            <p className="mt-1 whitespace-pre-wrap text-[0.84rem]">{c.description}</p>
+            {c.status === 'investigating' && <p className="mt-2 text-[0.82rem] text-ink-2">품질 담당자가 확인하고 있습니다.{c.returnedQty > 0 ? ` 반품 ${c.returnedQty.toLocaleString('ko-KR')}개를 받았습니다.` : ''}</p>}
+            {c.status === 'closed' && (
+              <div className="mt-2 rounded-xl border border-line bg-canvas p-3 text-[0.84rem]" data-testid="portal-claim-answer">
+                <div className="font-semibold">안내</div>
+                <p className="mt-0.5 whitespace-pre-wrap">{c.customerMessage}</p>
+                {c.remedy && c.remedy !== 'none' && <div className="mt-1 text-ink-2">조치: {CLAIM_REMEDY_LABEL[c.remedy]}{repl ? <> — <Link className="text-primary underline" href={href(`orders/${repl.id}`)}>{repl.code}</Link></> : null}</div>}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

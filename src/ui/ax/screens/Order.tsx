@@ -15,6 +15,8 @@ import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar'
 import { lotBalances } from '@/domain/engines/inventory';
 import { ProgressSteps, NextStep } from '../../components/progress';
 import { STATUS_LABELS } from '@/domain/stateMachines';
+import { ClaimReportButton } from '../../components/ClaimReport';
+import { CLAIM_REASON_LABEL } from '@/domain/claims';
 import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, perProductQty, remainderPlan, shipProgress, type ConsentMethod } from '@/domain/shipping';
 
 const ORDER_FLOW = ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped', 'delivered', 'closed'] as const;
@@ -38,6 +40,7 @@ export function OrderDetail({ id }: { id: string }) {
   const shipments = o.shipmentIds.map((s) => ds.shipments[s]).filter(Boolean);
   const v = can('cost.read') ? orderVariance(eds, o) : null;
   const cs = orderCustomerStatus(ds, o);
+  const orderClaims = Object.values(ds.claims).filter((c) => c.orderId === o.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const shortfallTask = Object.values(ds.tasks).find((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done');
   const ev = { [o.id]: o.version };
   const exec = async (type: string, payload: Record<string, unknown>, msg: string) => {
@@ -163,6 +166,16 @@ export function OrderDetail({ id }: { id: string }) {
                   <div className="mt-0.5">사유: {o.remainderClosed.reason}{o.remainderClosed.consent.note && ` · ${o.remainderClosed.consent.note}`}</div>
                 </div>
               )}
+              {orderClaims.length > 0 && (
+                <div className="mb-2 space-y-1.5" data-testid="order-claims">
+                  {orderClaims.map((c) => (
+                    <AxLink key={c.id} to={`quality?claim=${c.id}`} className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-canvas p-3 text-[0.82rem]" testId={`order-claim-${c.code}`}>
+                      <b>품질 클레임 {c.code}</b> <Status machine="claim" status={c.status} /> <span className="text-ink-2">LOT {c.lotNo} · {c.qty.toLocaleString('ko-KR')}개 · {CLAIM_REASON_LABEL[c.reason]}</span>
+                    </AxLink>
+                  ))}
+                </div>
+              )}
+              {o.replacementOf && ds.claims[o.replacementOf] && <div className="mb-2 rounded-xl border border-line bg-canvas p-3 text-[0.82rem]" data-testid="replacement-note">클레임 {ds.claims[o.replacementOf].code}의 <b>대체품 무상 출하</b> 주문입니다(매출 0원).</div>}
               {shipments.length === 0 ? <p className="text-[0.84rem] text-muted">출하 기록이 없습니다.</p> : (
                 <ul className="space-y-2">
                   {shipments.map((s) => (
@@ -176,6 +189,7 @@ export function OrderDetail({ id }: { id: string }) {
                         {s.status === 'prepared' && canRun('shipment.ship') && <Button size="sm" icon={<Truck className="h-4 w-4" />} onClick={() => setShip({ id: s.id, carrier: '한결화물(가상)', tracking: '' })} data-testid="ship-go">출하 처리</Button>}
                         {s.status === 'prepared' && canRun('shipment.cancel') && <Button size="sm" variant="ghost" onClick={() => setUnprep({ id: s.id, code: s.code, reason: '' })} data-testid="ship-unprepare">준비 취소</Button>}
                         {s.status === 'shipped' && canRun('shipment.deliver') && <Button size="sm" variant="secondary" loading={pending} onClick={() => exec('shipment.deliver', { shipmentId: s.id }, '납품 완료로 처리했습니다.')}>납품 완료</Button>}
+                        <ClaimReportButton shipment={s} staff onDone={(id) => router.push(href(`quality?claim=${id}`))} />
                       </div>
                     </li>
                   ))}

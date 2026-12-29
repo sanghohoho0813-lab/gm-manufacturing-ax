@@ -82,7 +82,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
     ...requests.filter((r) => r.status === 'submitted').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => ({ key: r.id, score: 3 + hoursBetween(r.createdAt, now) / 24, title: `요청 확인 · ${r.title}`, note: `${names.customer(r.customerId)} · 접수 후 ${Math.round(hoursBetween(r.createdAt, now))}시간`, to: `requests/${r.id}`, cta: '요청 열기' })),
     ...quotes.filter((q) => q.status === 'pending_approval').map((q) => ({ key: q.id, score: 4, title: `대표 승인 대기 · 견적 ${q.code}`, note: `${names.customer(q.customerId)} · ${q.approvalReason ?? ''}`, to: `quotes/${q.id}`, cta: '견적 열기' })),
     ...quotes.filter((q) => q.status === 'approved').map((q) => ({ key: q.id, score: 3.5, title: `고객에게 발송 · 견적 ${q.code}`, note: `${names.customer(q.customerId)} · 승인 완료`, to: `quotes/${q.id}`, cta: '발송하러 가기' })),
-    ...orders.filter((o) => o.status === 'placed').map((o) => ({ key: o.id, score: 3.8, title: `주문 확정 · ${o.code}`, note: `${names.customer(o.customerId)} · 약속 납기 ${formatLocalDate(o.promisedDate)}`, to: `orders/${o.id}`, cta: '주문 열기' })),
+    ...orders.filter((o) => o.status === 'placed').map((o) => ({ key: o.id, score: 3.8, title: `주문 확정 · ${o.code}`, note: `${names.customer(o.customerId)} · 약속 납기 ${formatLocalDate(o.promisedDate)}${o.replacementOf ? ' · 클레임 대체품(무상)' : ''}`, to: `orders/${o.id}`, cta: '주문 열기' })),
   ].sort((a, b) => b.score - a.score);
   return (
     <div>
@@ -167,7 +167,7 @@ export function RequestsScreen({ initialTab }: { initialTab?: 'requests' | 'quot
           onRowClick={(o) => router.push(href(`orders/${o.id}`))}
           search={(o) => `${o.code} ${names.customer(o.customerId)}`}
           columns={[
-            { key: 'code', header: '주문', primary: true, cell: (o) => <span className="font-medium">{o.code}{o.isReorder && <Badge className="ml-1.5" tone="accent">재주문</Badge>}</span> },
+            { key: 'code', header: '주문', primary: true, cell: (o) => <span className="font-medium">{o.code}{o.isReorder && <Badge className="ml-1.5" tone="accent">재주문</Badge>}{o.replacementOf && <Badge className="ml-1.5" tone="warning">클레임 대체품</Badge>}</span> },
             { key: 'customer', header: '거래처', cell: (o) => names.customer(o.customerId), sort: (o) => names.customer(o.customerId) },
             { key: 'items', header: '품목', cell: (o) => o.lines.map((l) => `${names.productCode(l.productId)} ${l.qty.toLocaleString('ko-KR')}`).join(', ') },
             { key: 'amount', header: '금액', align: 'right', sort: (o) => orderAmount(o), cell: (o) => (can('quotes.read') ? formatKRW(orderAmount(o)) : '—') },
