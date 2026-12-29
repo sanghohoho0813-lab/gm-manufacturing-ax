@@ -29,7 +29,7 @@ test('B-16: AI and quote-analysis calls are recorded; a burst is flagged for the
   });
   await page.reload();
   await expect(page.getByTestId('ai-burst')).toBeVisible();
-  await expect(page.getByTestId('ai-calls')).toContainText('10분 안에 제품·수량 범위 8가지를 조회');
+  await expect(page.getByTestId('ai-calls')).toContainText('10분 안에 한 제품의 수량 범위 8가지를 조회');
   await expect(page.getByTestId('ai-calls')).toContainText('견적 원가·납기 분석');
   // the owner also sees it on the dashboard (both views), with a way into the log
   await page.goto('/sme/ax');

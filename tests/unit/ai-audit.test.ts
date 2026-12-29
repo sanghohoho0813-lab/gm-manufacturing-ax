@@ -64,4 +64,31 @@ describe('B-16 AI call audit rules', () => {
     const sweep = [1, 3, 7, 15, 30, 70].map((q, i) => rec('a', i, q));
     expect(aiBursts([...ai, ...sweep], NOW).map((x) => [x.memberId, x.reason])).toEqual([['a', 'quantity_sweep'], ['m', 'many_calls']]);
   });
+
+  it('re-review R7b: one quote with many products, or a 3-line quote edited once, is not a quantity sweep', () => {
+    const multi = (memberId: string, minAgo: number, lines: [string, number][]): AiCallRecord => ({ ...rec(memberId, minAgo), productIds: lines.map((l) => l[0]), qtyBuckets: lines.map((l) => qtyBucket(l[1])) });
+    expect(aiBursts([multi('q', 1, [['p1', 10], ['p2', 30], ['p3', 70], ['p4', 150], ['p5', 300], ['p6', 700]])], NOW)).toEqual([]);
+    expect(aiBursts([multi('q', 2, [['p1', 10], ['p2', 300], ['p3', 7000]]), multi('q', 1, [['p1', 30], ['p2', 700], ['p3', 15000]])], NOW)).toEqual([]);
+  });
+
+  it('re-review R7: probing INSIDE one quantity range is caught by volume (600 analyses × 20 lines, or 400 a day)', () => {
+    const inside = Array.from({ length: 600 }, (_, i) => ({ ...rec('v', 9 - i * 0.015, 1_000 + (i % 900)), productIds: Array(20).fill('p1'), qtyBuckets: Array(20).fill(qtyBucket(1_500)) }));
+    const b = aiBursts(inside, NOW);
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ memberId: 'v', reason: 'many_quotes' });
+    expect(b[0].quoteLines).toBeGreaterThanOrEqual(AI_BURST_RULE.quoteLines);
+    // slow and steady all day (below the 10-minute limits) is still seen over the look-back period
+    const day = Array.from({ length: AI_BURST_RULE.dayQuoteCalls }, (_, i) => rec('d', i * 3, 1_200));
+    expect(aiBursts(day, NOW)[0]).toMatchObject({ memberId: 'd', reason: 'many_quotes', quoteCalls: AI_BURST_RULE.dayQuoteCalls });
+    expect(aiBursts(day.slice(1), NOW)).toEqual([]);
+  });
+
+  it('re-review R10: 14,000 records from one member are checked quickly (one pass, not O(n·window))', () => {
+    const flood = Array.from({ length: 14_000 }, (_, i) => rec('f', i / 60, 1_000 + (i % 7))); // 1 per second
+    const t = performance.now();
+    const b = aiBursts(flood, NOW);
+    expect(performance.now() - t).toBeLessThan(1_500);
+    expect(b[0]).toMatchObject({ memberId: 'f', reason: 'many_quotes' });
+  });
 });
+

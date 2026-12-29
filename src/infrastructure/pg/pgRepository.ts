@@ -257,11 +257,17 @@ export async function recordAiCall(db: SqlClient, tenantId: string, r: AiCallRec
   );
 }
 
-/** B-16: the most recent AI call records of one tenant (newest first). */
-export async function listAiCalls(db: SqlClient, tenantId: string, sinceIso: string, limit = 500): Promise<AiCallRecord[]> {
+/**
+ * B-16: AI call records of one tenant since a time (newest first). With perMember, each member keeps their own
+ * newest `perMember` records, so one member's flood cannot push everyone else's evidence out (re-review R10).
+ */
+export async function listAiCalls(db: SqlClient, tenantId: string, sinceIso: string, limit = 500, perMember?: number): Promise<AiCallRecord[]> {
+  const cols = 'id, at, member_id, member_name, role, kind, product_ids, qty_buckets, outcome';
   const res = await db.query<{ id: string; at: Date | string; member_id: string; member_name: string; role: AiCallRecord['role']; kind: AiCallRecord['kind']; product_ids: string[]; qty_buckets: string[]; outcome: AiCallRecord['outcome'] }>(
-    'select id, at, member_id, member_name, role, kind, product_ids, qty_buckets, outcome from app.ai_calls where tenant_id = $1 and at >= $2 order by at desc limit $3',
-    [tenantId, sinceIso, Math.min(Math.max(1, limit), 20_000)],
+    perMember
+      ? `select ${cols} from (select ${cols}, row_number() over (partition by member_id order by at desc) as rn from app.ai_calls where tenant_id = $1 and at >= $2) t where rn <= $4 order by at desc limit $3`
+      : `select ${cols} from app.ai_calls where tenant_id = $1 and at >= $2 order by at desc limit $3`,
+    perMember ? [tenantId, sinceIso, Math.min(Math.max(1, limit), 200_000), Math.min(Math.max(1, perMember), 20_000)] : [tenantId, sinceIso, Math.min(Math.max(1, limit), 20_000)],
   );
   return res.rows.map((x) => ({ id: x.id, at: new Date(x.at).toISOString(), memberId: x.member_id, memberName: x.member_name, role: x.role, kind: x.kind, productIds: x.product_ids ?? [], qtyBuckets: x.qty_buckets ?? [], outcome: x.outcome }));
 }

@@ -90,13 +90,19 @@ export function aiCallKindOf(raw: unknown): AiCallKind {
 
 /**
  * The warning rules (fixed, not an AI judgement), per member within any windowMinutes during the last lookbackHours:
- * - quantity_sweep: quote analyses / quote AI calls that together asked about at least `distinctQty` different
- *   (product, quantity-range) combinations — trying many quantities can be used to infer material usage.
- *   Repeating the same question (price edits, a page refresh) adds nothing, so it is not counted.
- * - many_calls: at least `calls` AI-button calls (quote analysis excluded: it runs on its own while typing).
+ * - quantity_sweep: quote analyses / quote AI calls that asked about at least `distinctQty` different quantity ranges
+ *   of ONE product — trying many quantities can be used to infer material usage. A quote with many products, or a
+ *   few quantity edits, does not reach it (re-review R7b); repeating the same question adds nothing.
+ * - many_quotes: very many quote analyses — at least `quoteCalls` analyses or `quoteLines` quantity lines in one
+ *   window, or `dayQuoteCalls` analyses in the look-back period. Catches probing INSIDE one quantity range, which
+ *   the ranges alone cannot show (re-review R7).
+ * - many_calls: at least `calls` AI-button calls (quote analysis is counted by the rule above).
+ * Computed with a sliding window and running counters: linear in the number of records (re-review R10).
  */
-export const AI_BURST_RULE = { windowMinutes: 10, calls: 12, distinctQty: 6, lookbackHours: 24 } as const;
-export type AiBurstReason = 'quantity_sweep' | 'many_calls';
+export const AI_BURST_RULE = { windowMinutes: 10, calls: 12, distinctQty: 6, quoteCalls: 60, quoteLines: 240, dayQuoteCalls: 400, lookbackHours: 24 } as const;
+export type AiBurstRule = { [K in keyof typeof AI_BURST_RULE]: number };
+export type AiBurstReason = 'quantity_sweep' | 'many_quotes' | 'many_calls';
+const REASON_RANK: Record<AiBurstReason, number> = { quantity_sweep: 3, many_quotes: 2, many_calls: 1 };
 
 export interface AiBurst {
   memberId: string;
@@ -108,28 +114,61 @@ export interface AiBurst {
   from: ISODateTime;
   to: ISODateTime;
   kinds: AiCallKind[];
-  /** different (product, quantity range) combinations asked for in that window (quote functions) */
+  /** the most quantity ranges asked for ONE product in that window (quote functions) */
   qtyRanges: number;
   products: number;
+  /** quote analyses / quantity lines in that window */
+  quoteCalls: number;
+  quoteLines: number;
 }
 
 const isQuoteKind = (k: AiCallKind) => k === 'quote_analysis' || k === 'quote';
-const signatures = (r: AiCallRecord) => (isQuoteKind(r.kind) ? r.productIds.map((p, k) => `${p}|${r.qtyBuckets[k] ?? ''}`) : []);
 
-/** The window [i, j] with the highest score, among windows whose score reaches `min`. */
-function busiest(sorted: AiCallRecord[], win: number, score: (w: AiCallRecord[]) => number, min: number): { i: number; j: number; score: number } | null {
-  let best: { i: number; j: number; score: number } | null = null;
+/** Per member: the window with the highest score for each rule, found in one pass with running counters. */
+function scan(sorted: AiCallRecord[], win: number, rule: AiBurstRule) {
+  const ranges = new Map<string, Map<string, number>>(); // product → range → count in window
   let i = 0;
+  let aiCalls = 0;
+  let quoteCalls = 0;
+  let quoteLines = 0;
+  type Best = { i: number; j: number; score: number } | null;
+  const best: { sweep: Best; quotes: Best; calls: Best } = { sweep: null, quotes: null, calls: null };
+  const put = (r: AiCallRecord, d: 1 | -1) => {
+    if (isQuoteKind(r.kind)) {
+      quoteCalls += d;
+      quoteLines += d * r.productIds.length;
+      r.productIds.forEach((p, k) => {
+        const m = ranges.get(p) ?? new Map<string, number>();
+        const b = r.qtyBuckets[k] ?? '';
+        const n = (m.get(b) ?? 0) + d;
+        if (n > 0) m.set(b, n);
+        else m.delete(b);
+        if (m.size) ranges.set(p, m);
+        else ranges.delete(p);
+      });
+    } else aiCalls += d;
+  };
+  const keep = (k: keyof typeof best, j: number, score: number) => {
+    const b = best[k];
+    if (!b || score > b.score) best[k] = { i, j, score };
+  };
   for (let j = 0; j < sorted.length; j++) {
-    while (Date.parse(sorted[j].at) - Date.parse(sorted[i].at) > win) i++;
-    const v = score(sorted.slice(i, j + 1));
-    if (v >= min && (!best || v > best.score)) best = { i, j, score: v };
+    const tj = Date.parse(sorted[j].at);
+    while (tj - Date.parse(sorted[i].at) > win) put(sorted[i++], -1);
+    put(sorted[j], 1);
+    // only the products touched by record j can have reached a new maximum (exact — see the window argument in D-64)
+    let sweep = 0;
+    for (const p of sorted[j].productIds) sweep = Math.max(sweep, ranges.get(p)?.size ?? 0);
+    if (isQuoteKind(sorted[j].kind)) {
+      keep('sweep', j, sweep);
+      keep('quotes', j, Math.max(quoteCalls / rule.quoteCalls, quoteLines / rule.quoteLines));
+    } else keep('calls', j, aiCalls);
   }
   return best;
 }
 
-/** One entry per member who crossed a rule (a quantity sweep outranks plain heavy use), most serious first. */
-export function aiBursts(records: AiCallRecord[], nowIso: string, rule: { windowMinutes: number; calls: number; distinctQty: number; lookbackHours: number } = AI_BURST_RULE): AiBurst[] {
+/** One entry per member who crossed a rule (most serious reason per member), most serious first. */
+export function aiBursts(records: AiCallRecord[], nowIso: string, rule: AiBurstRule = AI_BURST_RULE): AiBurst[] {
   const now = Date.parse(nowIso);
   const since = now - rule.lookbackHours * 3_600_000;
   const win = rule.windowMinutes * 60_000;
@@ -137,28 +176,39 @@ export function aiBursts(records: AiCallRecord[], nowIso: string, rule: { window
   for (const r of records) {
     const t = Date.parse(r.at);
     if (!Number.isFinite(t) || t < since || t > now + 60_000) continue;
-    byMember.set(r.memberId, [...(byMember.get(r.memberId) ?? []), r]);
+    const list = byMember.get(r.memberId);
+    if (list) list.push(r);
+    else byMember.set(r.memberId, [r]);
   }
   const out: AiBurst[] = [];
   for (const [memberId, list] of byMember) {
-    const sorted = [...list].sort((a, b) => a.at.localeCompare(b.at));
-    const sweep = busiest(sorted, win, (w) => new Set(w.flatMap(signatures)).size, rule.distinctQty);
-    const heavy = sweep ? null : busiest(sorted, win, (w) => w.filter((r) => r.kind !== 'quote_analysis').length, rule.calls);
-    const hit = sweep ?? heavy;
-    if (!hit) continue;
+    const sorted = list.sort((a, b) => a.at.localeCompare(b.at));
+    const b = scan(sorted, win, rule);
+    const dayQuotes = sorted.filter((r) => isQuoteKind(r.kind)).length;
+    let hit: { i: number; j: number } | null = null;
+    let reason: AiBurstReason | null = null;
+    if (b.sweep && b.sweep.score >= rule.distinctQty) [hit, reason] = [b.sweep, 'quantity_sweep'];
+    else if (b.quotes && (b.quotes.score >= 1 || dayQuotes >= rule.dayQuoteCalls)) [hit, reason] = [b.quotes, 'many_quotes'];
+    else if (b.calls && b.calls.score >= rule.calls) [hit, reason] = [b.calls, 'many_calls'];
+    if (!hit || !reason) continue;
     const w = sorted.slice(hit.i, hit.j + 1);
+    const per = new Map<string, Set<string>>();
+    for (const r of w) if (isQuoteKind(r.kind)) r.productIds.forEach((p, k) => (per.get(p) ?? per.set(p, new Set()).get(p)!).add(r.qtyBuckets[k] ?? ''));
+    const quotes = w.filter((r) => isQuoteKind(r.kind));
     out.push({
       memberId,
       memberName: w[w.length - 1].memberName,
       role: w[w.length - 1].role,
-      reason: sweep ? 'quantity_sweep' : 'many_calls',
+      reason,
       count: w.length,
       from: w[0].at,
       to: w[w.length - 1].at,
       kinds: [...new Set(w.map((r) => r.kind))],
-      qtyRanges: new Set(w.flatMap(signatures)).size,
+      qtyRanges: Math.max(0, ...[...per.values()].map((x) => x.size)),
       products: new Set(w.flatMap((r) => r.productIds)).size,
+      quoteCalls: reason === 'many_quotes' && dayQuotes >= rule.dayQuoteCalls && quotes.length < rule.quoteCalls ? dayQuotes : quotes.length,
+      quoteLines: quotes.reduce((s, r) => s + r.productIds.length, 0),
     });
   }
-  return out.sort((a, b) => Number(b.reason === 'quantity_sweep') - Number(a.reason === 'quantity_sweep') || b.count - a.count);
+  return out.sort((a, b) => REASON_RANK[b.reason] - REASON_RANK[a.reason] || b.count - a.count);
 }

@@ -247,7 +247,7 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
         const calls = await listAiCalls(db, actor.tenantId, since, 500);
         // warnings are judged on every call of the look-back window, not only on the newest 500 shown
-        const recent = await listAiCalls(db, actor.tenantId, new Date(Date.now() - AI_BURST_RULE.lookbackHours * 3_600_000).toISOString(), 20_000);
+        const recent = await listAiCalls(db, actor.tenantId, new Date(Date.now() - AI_BURST_RULE.lookbackHours * 3_600_000).toISOString(), 200_000, 5_000);
         return { status: 200, body: { ok: true, calls, bursts: aiBursts(recent, now), rule: AI_BURST_RULE } };
       }
       case 'GET export': {

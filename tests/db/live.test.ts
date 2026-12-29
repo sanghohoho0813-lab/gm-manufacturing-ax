@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { ApiUser, SETUP_CODE, cmdId, createTestDb, depsFor, pgAvailable, tokenFor, type TestDb } from './helpers';
 import { handleLive, type LiveDeps } from '@/server/liveApi';
-import { PgRepository, exportTenant, recordAiCall, restoreTenant, type BackupFile } from '@/infrastructure/pg/pgRepository';
+import { PgRepository, exportTenant, listAiCalls, recordAiCall, restoreTenant, type BackupFile } from '@/infrastructure/pg/pgRepository';
 import { migrate } from '@/infrastructure/pg/sql';
 import { stockPositions } from '@/domain/engines/inventory';
 import { addWorkDays, toLocalDate } from '@/domain/calendar';
@@ -386,6 +386,16 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
       await c.query('reset role');
     }
     await c.end();
+    // (re-review R10) one member's flood cannot push another member's evidence out of the warning check
+    const tenant = (await t.db.query<{ id: string }>("select id from app.tenants where slug = 'sme-live'")).rows[0].id;
+    const since = new Date(Date.now() - 3_600_000).toISOString();
+    for (let i = 0; i < 30; i++) await recordAiCall(t.db, tenant, { id: `aic_flood_${i}`, at: new Date(Date.now() - i * 1000).toISOString(), memberId: 'm_flood', memberName: '홍수', role: 'sales', kind: 'quote_analysis', productIds: ['p1'], qtyBuckets: ['1천~2천 미만'], outcome: 'ok' });
+    await recordAiCall(t.db, tenant, { id: 'aic_quiet_1', at: new Date(Date.now() - 600_000).toISOString(), memberId: 'm_quiet', memberName: '조용', role: 'sales', kind: 'quote_analysis', productIds: ['p2'], qtyBuckets: ['1'], outcome: 'ok' });
+    const capped = await listAiCalls(t.db, tenant, since, 10);
+    expect(capped.some((r) => r.memberId === 'm_quiet')).toBe(false); // a plain newest-N cut loses the quiet member
+    const fair = await listAiCalls(t.db, tenant, since, 200_000, 10);
+    expect(fair.filter((r) => r.memberId === 'm_flood')).toHaveLength(10);
+    expect(fair.some((r) => r.memberId === 'm_quiet')).toBe(true);
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {
