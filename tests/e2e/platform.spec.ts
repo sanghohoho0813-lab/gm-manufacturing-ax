@@ -128,11 +128,42 @@ test('consultant demo course walks real routes', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('course-sme').click();
   await expect(page.getByTestId('course-runner')).toBeVisible();
-  for (let i = 0; i < 6; i++) await page.getByTestId('course-next').click();
+  // B-10: step 1 presses the real AI button of the dashboard (rule engine — the note says so)
+  await expect(page.getByTestId('course-try-note')).toContainText('외부 AI 호출 없음');
+  await page.getByTestId('course-try').click();
+  await expect(page.getByTestId('ai-headline')).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (let i = 0; i < 4; i++) await page.getByTestId('course-next').click();
+  // step 5 (production plan): switch to 간편하게 보기 — the decision summary appears on the same screen
+  await expect(page).toHaveURL(/\/ax\/planning/);
+  await expect(page.getByTestId('simple-summary')).toHaveCount(0);
+  await page.getByTestId('course-try').click();
+  await expect(page.getByTestId('simple-summary')).toBeVisible();
+  await expect(page.getByTestId('course-try')).toHaveText(/기본 보기로 되돌리기/);
+  await page.getByTestId('course-next').click();
+  await page.getByTestId('course-next').click();
   await expect(page).toHaveURL(/guide\?tab=roi/);
   await expect(page.getByTestId('roi-total')).toBeVisible();
-  await page.getByTestId('course-exit').click();
+  // ending the course puts the view back as the presenter had it
+  await page.getByTestId('course-done').click();
   await expect(page.getByTestId('course-runner')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gmx:prefs:v1') ?? '{}').view)).toBe('standard');
+});
+
+test('B-10: the GM course offers 간편하게 보기 on the dashboard and the quality AI; a role without the button gets a clear note', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/');
+  await page.getByTestId('course-gm').click();
+  await expect(page.getByTestId('course-runner')).toBeVisible();
+  await page.getByTestId('course-try').click();
+  await expect(page.getByTestId('simple-summary').first()).toBeVisible();
+  for (let i = 0; i < 5; i++) await page.getByTestId('course-next').click();
+  await expect(page).toHaveURL(/\/gm\/ax\/quality/);
+  await page.getByTestId('course-try').click();
+  await expect(page.getByTestId('ai-headline')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('course-exit').click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gmx:prefs:v1') ?? '{}').view)).toBe('standard');
 });
 
 test('@walk every AX and portal route renders without errors, 404 or overflow', async ({ page }) => {
