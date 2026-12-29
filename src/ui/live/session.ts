@@ -9,10 +9,13 @@ import { useEffect, useSyncExternalStore } from 'react';
  * which uses the cookie. The browser never talks to Supabase or the database directly.
  */
 const LEGACY_KEY = 'gmx:live:auth:v1';
+/** Logout in one tab (or device-preview frame) ends the in-memory sign-in of every other tab of this browser. */
+const LOGOUT_CHANNEL = 'gmx:live:auth';
+const LOGOUT_STORAGE_KEY = 'gmx:live:logout';
 
 interface Session {
   accessToken: string;
-  expiresAt: number; // epoch seconds
+  expiresAt: number; // epoch seconds ON THIS BROWSER'S CLOCK (server sends a lifetime, not a time — red team: clock skew)
   email: string;
 }
 
@@ -24,6 +27,52 @@ const listeners = new Set<() => void>();
 function setSession(s: Session | null) {
   mem = s;
   markChecked();
+}
+
+function sessionFrom(j: { accessToken?: string; expiresIn?: number; email?: string }, fallbackEmail: string): Session | null {
+  if (!j.accessToken) return null;
+  const life = typeof j.expiresIn === 'number' && j.expiresIn > 0 ? Math.min(j.expiresIn, 24 * 3600) : 3600;
+  return { accessToken: j.accessToken, expiresAt: Math.floor(Date.now() / 1000) + life, email: j.email || fallbackEmail };
+}
+
+/** Another tab logged out: forget the token here too and leave for the login screen (no stale data on screen). */
+function onLoggedOutElsewhere() {
+  if (!mem && checked) return;
+  setSession(null);
+  const p = window.location.pathname;
+  if (p.startsWith('/live') && !p.startsWith('/live/login')) window.location.assign('/live/login');
+}
+
+let wired = false;
+function wireLogoutSignal() {
+  if (wired || typeof window === 'undefined') return;
+  wired = true;
+  try {
+    const ch = new BroadcastChannel(LOGOUT_CHANNEL);
+    ch.onmessage = (e) => {
+      if (e.data === 'logout') onLoggedOutElsewhere();
+    };
+  } catch {
+    /* old browser: the storage event below still works */
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === LOGOUT_STORAGE_KEY && e.newValue) onLoggedOutElsewhere();
+  });
+}
+
+function announceLogout() {
+  try {
+    const ch = new BroadcastChannel(LOGOUT_CHANNEL);
+    ch.postMessage('logout');
+    ch.close();
+  } catch {
+    /* no BroadcastChannel */
+  }
+  try {
+    window.localStorage.setItem(LOGOUT_STORAGE_KEY, String(Date.now())); // fires 'storage' in the other tabs (no token in it)
+  } catch {
+    /* storage blocked */
+  }
 }
 
 function markChecked() {
@@ -44,7 +93,8 @@ export function authConfigured(): boolean {
   return !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 }
 
-async function authCall(action: 'login' | 'refresh' | 'logout', body?: unknown, bearer?: string | null): Promise<{ status: number; json: { ok?: boolean; accessToken?: string; expiresAt?: number; email?: string; error?: ApiError } }> {
+type AuthJson = { ok?: boolean; accessToken?: string; expiresIn?: number; email?: string; error?: ApiError };
+async function authCall(action: 'login' | 'refresh' | 'logout', body?: unknown, bearer?: string | null): Promise<{ status: number; json: AuthJson }> {
   const res = await fetch(`/api/auth/${action}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-GMX-Auth': '1', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
@@ -52,7 +102,7 @@ async function authCall(action: 'login' | 'refresh' | 'logout', body?: unknown, 
     credentials: 'same-origin',
     cache: 'no-store',
   });
-  return { status: res.status, json: (await res.json().catch(() => ({}))) as { ok?: boolean; accessToken?: string; expiresAt?: number; email?: string; error?: ApiError } };
+  return { status: res.status, json: (await res.json().catch(() => ({}))) as AuthJson };
 }
 
 export async function signIn(email: string, password: string): Promise<void> {
@@ -63,20 +113,31 @@ export async function signIn(email: string, password: string): Promise<void> {
   } catch {
     throw Object.assign(new Error('네트워크 연결을 확인해 주세요.'), { code: 'NETWORK' });
   }
-  if (r.status !== 200 || !r.json.accessToken) throw Object.assign(new Error(r.json.error?.message ?? '로그인하지 못했습니다.'), { code: r.json.error?.code ?? 'LOGIN' });
-  setSession({ accessToken: r.json.accessToken, expiresAt: r.json.expiresAt ?? 0, email: r.json.email ?? email });
+  const s = r.status === 200 ? sessionFrom(r.json, email) : null;
+  if (!s) throw Object.assign(new Error(r.json.error?.message ?? '로그인하지 못했습니다.'), { code: r.json.error?.code ?? 'LOGIN' });
+  wireLogoutSignal();
+  setSession(s);
 }
 
-/** Ends the sign-in on this browser (cookie cleared by the server) and at Supabase (best effort). */
-export async function signOut(): Promise<void> {
+/**
+ * Ends the sign-in on this browser: the server clears the cookie (and ends this sign-in at Supabase), then every
+ * other tab of this browser is told to forget its token. If the server could not be reached the cookie is still
+ * there — we say so and stay signed in, instead of showing "logged out" and silently signing back in on the next
+ * page load (red team).
+ */
+export async function signOut(): Promise<{ ok: true } | { ok: false; message: string }> {
   const token = mem?.accessToken ?? null;
+  let r: Awaited<ReturnType<typeof authCall>> | null = null;
+  try {
+    r = await authCall('logout', {}, token);
+  } catch {
+    r = null;
+  }
+  if (!r || r.status !== 200) return { ok: false, message: '로그아웃하지 못했습니다(서버에 연결하지 못함). 네트워크를 확인하고 다시 눌러 주세요 — 아직 로그인된 상태입니다.' };
   setSession(null);
   dropLegacyToken();
-  try {
-    await authCall('logout', {}, token);
-  } catch {
-    /* the server clears the cookie on the next successful call; memory is already empty */
-  }
+  announceLogout();
+  return { ok: true };
 }
 
 export function currentEmail(): string | null {
@@ -86,9 +147,10 @@ export function currentEmail(): string | null {
 async function refreshNow(): Promise<string | null> {
   try {
     const r = await authCall('refresh');
-    if (r.status === 200 && r.json.accessToken) {
-      setSession({ accessToken: r.json.accessToken, expiresAt: r.json.expiresAt ?? 0, email: r.json.email || mem?.email || '' });
-      return r.json.accessToken;
+    const s = r.status === 200 ? sessionFrom(r.json, mem?.email ?? '') : null;
+    if (s) {
+      setSession(s);
+      return s.accessToken;
     }
     if (r.status === 401) setSession(null);
     else markChecked();
@@ -100,9 +162,10 @@ async function refreshNow(): Promise<string | null> {
 }
 
 /** Valid access token: from memory, else renewed through the cookie (one request at a time). Null = not signed in. */
-export async function accessToken(): Promise<string | null> {
+export async function accessToken(force = false): Promise<string | null> {
   dropLegacyToken();
-  if (mem && mem.expiresAt - 60 > Date.now() / 1000) return mem.accessToken;
+  wireLogoutSignal();
+  if (!force && mem && mem.expiresAt - 60 > Date.now() / 1000) return mem.accessToken;
   if (!inflight) inflight = refreshNow().finally(() => (inflight = null));
   return inflight;
 }
@@ -130,9 +193,20 @@ export interface ApiError {
   details?: Record<string, unknown>;
 }
 
-/** Calls the LIVE server API with the user's token. Network failures become a friendly error. */
+/**
+ * Calls the LIVE server API with the user's token. Network failures become a friendly error. A 401 with a token
+ * in hand (expired early, revoked) renews it once through the cookie and repeats the call — commands are
+ * idempotent by key, so a repeat never saves twice.
+ */
 export async function api<T>(method: 'GET' | 'POST', path: string, body?: unknown, query?: Record<string, string>): Promise<{ status: number; body: T & { ok?: boolean; error?: ApiError } }> {
-  const token = await accessToken();
+  const first = await apiOnce<T>(await accessToken(), method, path, body, query);
+  if (first.status !== 401 || !mem) return first;
+  const renewed = await accessToken(true);
+  if (!renewed) return first;
+  return apiOnce<T>(renewed, method, path, body, query);
+}
+
+async function apiOnce<T>(token: string | null, method: 'GET' | 'POST', path: string, body?: unknown, query?: Record<string, string>): Promise<{ status: number; body: T & { ok?: boolean; error?: ApiError } }> {
   const qs = query ? `?${new URLSearchParams(query).toString()}` : '';
   try {
     const res = await fetch(`/api/live/${path}${qs}`, {

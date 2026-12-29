@@ -189,6 +189,25 @@ describe('re-review R8/R11: evaluations per evaluator; routing decided on full d
     expect(projectFeedbackFocus(ds, 'gm_prj_01')).toEqual([]);
   });
 
+  it('(red team) opposite requests stay apart; the same customer passing under a NEW request clears its old complaint', () => {
+    const ds = seedTypeA(NOW);
+    ds.formulations.zz_f1 = { ...ds.formulations.gm_f430d2, id: 'zz_f1', code: 'ZZ-1', projectId: 'gm_prj_01' };
+    const base = ds.samples.gm_sam_0998;
+    ds.requests.zz_ra = { ...ds.requests.gm_req_1000, id: 'zz_ra', customerId: 'gm_c01', linkedProjectId: null };
+    ds.requests.zz_rb = { ...ds.requests.gm_req_1000, id: 'zz_rb', customerId: 'gm_c07', linkedProjectId: null };
+    ds.samples.zz_sa = { ...base, id: 'zz_sa', code: 'SMP-ZZ-A', requestId: 'zz_ra', customerId: 'gm_c01', formulationId: 'zz_f1', status: 'feedback_received', feedback: 'rejected', aspects: ['cure_slow'], feedbackAt: '2026-11-29T01:00:00.000Z' };
+    ds.samples.zz_sb = { ...base, id: 'zz_sb', code: 'SMP-ZZ-B', requestId: 'zz_rb', customerId: 'gm_c07', formulationId: 'zz_f1', status: 'feedback_received', feedback: 'rejected', aspects: ['cure_fast'], feedbackAt: '2026-11-28T01:00:00.000Z' };
+    const f = projectFeedbackFocus(ds, 'gm_prj_01');
+    expect(f.map((x) => [x.property, x.need, x.samples])).toEqual([
+      ['tackFreeMin', 'lower', ['SMP-ZZ-A']],
+      ['tackFreeMin', 'higher', ['SMP-ZZ-B']],
+    ]);
+    // customer A passes later under a NEW request → only B's complaint remains
+    ds.requests.zz_ra2 = { ...ds.requests.zz_ra, id: 'zz_ra2' };
+    ds.samples.zz_sa2 = { ...ds.samples.zz_sa, id: 'zz_sa2', code: 'SMP-ZZ-A2', requestId: 'zz_ra2', feedback: 'approved', aspects: [], feedbackAt: '2026-11-29T05:00:00.000Z' };
+    expect(projectFeedbackFocus(ds, 'gm_prj_01').map((x) => x.samples)).toEqual([['SMP-ZZ-B']]);
+  });
+
   it('R8: a sample for the same customer’s other request still reaches the project its formulation came from; another customer’s does not', () => {
     const ds = seedTypeA(NOW);
     const base = ds.samples.gm_sam_0998;

@@ -50,7 +50,7 @@ export function OrderDetail({ id }: { id: string }) {
   const prog = shipProgress(ds, o);
   const plan = remainderPlan(ds, o);
   const prepared = shipments.find((s) => s.status === 'prepared');
-  const free = Object.fromEntries(prog.lines.map((l) => [l.productId, Math.max(0, freeStock(eds, l.productId, o.id))]));
+  const free = Object.fromEntries(prog.lines.map((l) => [l.productId, Math.max(0, freeStock(eds, l.productId, o.id, { queue: true }))]));
   const restCovered = prog.lines.every((l) => free[l.productId] >= l.remaining);
   // offered only when some stock is free for it (otherwise the dialog could only say "0")
   const canSplit = ['ready_to_ship', 'partially_shipped', 'in_production'].includes(o.status) && !prepared && prog.remaining > 0 && canRun('shipment.create') && prog.lines.some((l) => free[l.productId] > 0);

@@ -396,6 +396,10 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     const fair = await listAiCalls(t.db, tenant, since, 200_000, 10);
     expect(fair.filter((r) => r.memberId === 'm_flood')).toHaveLength(10);
     expect(fair.some((r) => r.memberId === 'm_quiet')).toBe(true);
+    // (red team) cheap calls made AFTER a sweep cannot push the member's own quote records out of the cap
+    for (let i = 0; i < 20; i++) await recordAiCall(t.db, tenant, { id: `aic_cover_${i}`, at: new Date(Date.now() + 1000 + i).toISOString(), memberId: 'm_flood', memberName: '홍수', role: 'sales', kind: 'dashboard', productIds: [], qtyBuckets: [], outcome: 'ok' });
+    const kept = await listAiCalls(t.db, tenant, since, 200_000, 10);
+    expect(kept.filter((r) => r.memberId === 'm_flood').every((r) => r.kind === 'quote_analysis')).toBe(true);
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {

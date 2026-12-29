@@ -16,14 +16,17 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
   } catch {
     return NextResponse.json({ ok: false, error: { code: 'INVALID_INPUT', message: '요청 형식이 올바르지 않습니다.' } }, { status: 400 });
   }
+  // platform header first, then the hop our own proxy appended (last XFF), then x-real-ip; never the client's own
   const xff = req.headers.get('x-forwarded-for')?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
-  const clientKey = req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip') || xff[xff.length - 1] || 'local';
-  const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '');
+  const clientKey = req.headers.get('x-vercel-forwarded-for') || xff[xff.length - 1] || req.headers.get('x-real-ip') || 'local';
+  // chained proxies: the first value is the one the browser used (red team: "a, b" refused every login)
+  const first = (h: string | null) => h?.split(',')[0]?.trim() || null;
+  const proto = first(req.headers.get('x-forwarded-proto')) ?? req.nextUrl.protocol.replace(':', '');
   const res = await handleAuth(authEnvFromProcess(), {
     action,
     method: req.method,
     origin: req.headers.get('origin'),
-    host: req.headers.get('x-forwarded-host') ?? req.headers.get('host'),
+    host: first(req.headers.get('x-forwarded-host')) ?? req.headers.get('host'),
     https: proto === 'https',
     csrfHeader: req.headers.get(AUTH_HEADER),
     cookieHeader: req.headers.get('cookie'),

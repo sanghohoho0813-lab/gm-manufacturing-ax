@@ -146,4 +146,38 @@ describe('re-review: one reservation table per LOT (lotClaims)', () => {
     const { workOrderId } = await h.ok<{ workOrderId: string }>('sme_u_prod', 'workOrder.create', { productId: s.pid, orderIds: [d.id] });
     expect((await h.ds()).workOrders[workOrderId].allocations).toEqual([{ orderId: d.id, qty: 600 }]);
   });
+
+  it('(red team P1-4) a full shipment cannot take stock an earlier-promised ready order counts on; the earlier one ships first', async () => {
+    const s = twoOrders(500);
+    s.ds.orders[s.b].promisedDate = '2026-12-01'; // B promised before A
+    s.ds.orders[s.a].promisedDate = '2026-12-10';
+    const h = new Harness('demo-sme', [s.ds], NOW);
+    await h.ok('sme_u_mgr', 'inventory.adjust', { itemType: 'product', itemId: s.pid, lotNo: 'ZZ-SPARE', delta: 500, reason: '실사 추가 발견' });
+    await h.ok('sme_u_mgr', 'order.readyFromStock', { orderId: s.b }); // B made ready from the spare 500
+    const lotA = (await h.ds()).workOrders[s.ds.orders[s.a].workOrderIds[0]].lotNo!;
+    await h.ok('sme_u_mgr', 'inventory.adjust', { itemType: 'product', itemId: s.pid, lotNo: lotA, delta: -300, reason: '파손' });
+    const ds = await h.ds();
+    expect(freeStock(ds, s.pid, s.a, { queue: true })).toBe(900);
+    // A's full shipment would need 300 of B's stock → refused, with the amount that can go now
+    const e = await h.fail('sme_u_prod', 'shipment.create', { orderId: s.a });
+    expect(e.code).toBe('FG_SHORTAGE');
+    expect(e.details?.available).toBe(900);
+    // B (earlier promise) ships in full; A can still ship 900 with the customer's consent
+    await h.ok('sme_u_prod', 'shipment.create', { orderId: s.b });
+    await h.ok('sme_u_prod', 'shipment.create', { orderId: s.a, lines: [{ productId: s.pid, qty: 900 }], consent: CONSENT });
+  });
+
+  it('(red team P1-4) two ready orders short of stock do not block each other: the earlier promise ships, the later one keeps its own production', async () => {
+    const s = twoOrders(500);
+    s.ds.orders[s.a].promisedDate = '2026-12-01'; // A (own LOT 1,200) promised first
+    s.ds.orders[s.b].promisedDate = '2026-12-10';
+    const h = new Harness('demo-sme', [s.ds], NOW);
+    await h.ok('sme_u_mgr', 'inventory.adjust', { itemType: 'product', itemId: s.pid, lotNo: 'ZZ-SPARE', delta: 500, reason: '실사 추가 발견' });
+    await h.ok('sme_u_mgr', 'order.readyFromStock', { orderId: s.b });
+    const lotA = (await h.ds()).workOrders[s.ds.orders[s.a].workOrderIds[0]].lotNo!;
+    await h.ok('sme_u_mgr', 'inventory.adjust', { itemType: 'product', itemId: s.pid, lotNo: lotA, delta: -300, reason: '파손' });
+    // A was promised first → it may use the spare stock B was made ready from (B is then short and must re-plan)
+    await h.ok('sme_u_prod', 'shipment.create', { orderId: s.a });
+    expect((await h.fail('sme_u_prod', 'shipment.create', { orderId: s.b })).code).toBe('FG_SHORTAGE');
+  });
 });

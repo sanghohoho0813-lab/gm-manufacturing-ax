@@ -36,7 +36,9 @@ describe('B-04: sign-in through the server, refresh token only in an HttpOnly co
     const { f, calls } = fakeAuth(() => tokens('rt-1'));
     const r = await handleAuth(ENV, req('login', { body: { email: ' A@B.co ', password: 'pw' } }), f);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ ok: true, accessToken: 'at-rt-1', email: 'a@b.co' });
+    // a lifetime, not a server clock time — the browser computes expiry on its own clock (red team: clock skew)
+    expect(r.body).toMatchObject({ ok: true, accessToken: 'at-rt-1', email: 'a@b.co', expiresIn: 3600 });
+    expect(r.body).not.toHaveProperty('expiresAt');
     expect(Object.values(r.body)).not.toContain('rt-1'); // the refresh token is not in the body
     expect(Object.keys(r.body).some((k) => /refresh/i.test(k))).toBe(false);
     expect(r.setCookie).toMatch(/^gmx_rt=rt-1; Path=\/api\/auth; HttpOnly; SameSite=Strict; Max-Age=43200; Secure$/);
@@ -95,7 +97,7 @@ describe('B-04: sign-in through the server, refresh token only in an HttpOnly co
     const r = await handleAuth(ENV, req('logout', { authorization: 'Bearer at-1' }), f);
     expect(r.status).toBe(200);
     expect(r.setCookie).toMatch(/^gmx_rt=; Path=\/api\/auth; HttpOnly; SameSite=Strict; Max-Age=0/);
-    expect(calls[0].url).toBe('http://auth.test/auth/v1/logout');
+    expect(calls[0].url).toBe('http://auth.test/auth/v1/logout?scope=local'); // this sign-in only, not the user's other devices
     expect(calls[0].headers.Authorization).toBe('Bearer at-1');
     const down = fakeAuth(() => new Error('down'));
     const r2 = await handleAuth(ENV, req('logout', { authorization: 'Bearer at-1' }), down.f);
@@ -103,16 +105,37 @@ describe('B-04: sign-in through the server, refresh token only in an HttpOnly co
     expect(r2.setCookie).toContain('Max-Age=0');
   });
 
-  it('password guessing is slowed: 10 tries a minute from one client, 10 per account in 10 minutes', async () => {
+  it('password guessing is slowed: 10 tries a minute from one client; 10 FAILED tries per account and client in 10 minutes', async () => {
     const { f } = fakeAuth(() => ({ status: 400 }));
     const one = { clientKey: 'same-client' };
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) statuses.push((await handleAuth(ENV, req('login', { ...one, body: { email: `u${i}@b.co`, password: 'x' } }), f)).status);
     expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
     expect(statuses[10]).toBe(429);
-    const perAccount: number[] = [];
-    for (let i = 0; i < 11; i++) perAccount.push((await handleAuth(ENV, req('login', { body: { email: 'target@b.co', password: `x${i}` } }), f)).status);
-    expect(perAccount[10]).toBe(429);
+  });
+
+  it('(red team) wrong guesses from other machines cannot lock the owner out; repeated failures from one machine are stopped', async () => {
+    const { f } = fakeAuth((_u, b) => (b.password === 'right-pw' ? tokens('rt-own') : { status: 400 }));
+    // 10 attackers, one wrong guess each, then many more from 10 more machines
+    for (let i = 0; i < 20; i++) expect((await handleAuth(ENV, req('login', { clientKey: `atk-${i}`, body: { email: 'owner@b.co', password: `g${i}` } }), f)).status).toBe(401);
+    // the owner still signs in from the office PC
+    expect((await handleAuth(ENV, req('login', { clientKey: 'office-pc', body: { email: 'owner@b.co', password: 'right-pw' } }), f)).status).toBe(200);
+    // successful sign-ins are not counted as failures
+    for (let i = 0; i < 9; i++) expect((await handleAuth(ENV, req('login', { clientKey: 'office-pc-2', body: { email: 'owner@b.co', password: 'right-pw' } }), f)).status).toBe(200);
+    // one machine that keeps guessing the same account: blocked after 10 failures (2 a minute — not the per-minute limit)
+    const t0 = Date.now();
+    const realNow = Date.now;
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 11; i++) {
+        Date.now = () => t0 + i * 30_000; // 2 a minute: under the per-minute limit, inside the 10-minute window
+        codes.push((await handleAuth(ENV, req('login', { clientKey: 'slow-guesser', body: { email: 'owner2@b.co', password: `w${i}` } }), f)).status);
+      }
+      expect(codes.slice(0, 10).every((c) => c === 401)).toBe(true);
+      expect(codes[10]).toBe(429);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   it('not configured → 503 naming what is missing; plain http (local test) leaves out Secure', async () => {

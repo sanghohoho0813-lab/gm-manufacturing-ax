@@ -97,7 +97,8 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
     };
   }, [snap, surface, now, dispatch]);
 
-  if (error && !snap) return <LiveError error={error} onRetry={load} />;
+  // a 401 means the sign-in ended (logged out elsewhere, expired): the last snapshot is NOT kept on screen (red team)
+  if (error && (!snap || error.status === 401)) return <LiveError error={error} onRetry={load} />;
   if (!value) {
     return (
       <div className="mx-auto max-w-5xl p-8">

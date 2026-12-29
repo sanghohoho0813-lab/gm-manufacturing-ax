@@ -166,8 +166,14 @@ export function ownStock(ds: DataSet, o: Order, productId: string): number {
  * − what other waiting orders' own completed production holds for them (in production, confirmed,
  * partially shipped — red team: an in-production order's finished output was free for anyone).
  */
-export function freeStock(ds: DataSet, productId: string, orderId: string): number {
+export function freeStock(ds: DataSet, productId: string, orderId: string, opts: { queue?: boolean } = {}): number {
   const held = heldLots(ds, productId);
+  // queue (when SHIPPING a ready-to-ship order): among ready-to-ship orders the earlier promise goes first — a
+  // later one keeps only what its own work orders made (red team: a full shipment silently took the stock another,
+  // earlier-promised order was made ready from; without an order, two short orders would block each other)
+  const me = ds.orders[orderId];
+  const queue = !!opts.queue && me?.status === 'ready_to_ship';
+  const ahead = (o: Order) => !queue || o.promisedDate < me.promisedDate || (o.promisedDate === me.promisedDate && o.code < me.code);
   const onHand = shippableBalances(ds, productId).reduce((s, l) => s + l.qty, 0);
   const prepared = Object.values(ds.shipments)
     .filter((sh) => sh.status === 'prepared' && sh.orderId !== orderId)
@@ -176,7 +182,7 @@ export function freeStock(ds: DataSet, productId: string, orderId: string): numb
   let promised = 0;
   for (const o of Object.values(ds.orders)) {
     if (o.id === orderId) continue;
-    if (o.status === 'ready_to_ship') promised += shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
+    if (o.status === 'ready_to_ship') promised += ahead(o) ? shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0 : claimedBy(claims, o.id);
     else if (CLAIMING.includes(o.status)) promised += claimedBy(claims, o.id);
   }
   return onHand - prepared - promised;

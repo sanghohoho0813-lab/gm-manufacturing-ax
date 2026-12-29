@@ -99,7 +99,13 @@ export function aiCallKindOf(raw: unknown): AiCallKind {
  * - many_calls: at least `calls` AI-button calls (quote analysis is counted by the rule above).
  * Computed with a sliding window and running counters: linear in the number of records (re-review R10).
  */
-export const AI_BURST_RULE = { windowMinutes: 10, calls: 12, distinctQty: 6, quoteCalls: 60, quoteLines: 240, dayQuoteCalls: 400, lookbackHours: 24 } as const;
+/**
+ * Fixed warning rules. distinctQty is above what ONE analysis can ask (QUOTE_TIERS_PER_PRODUCT), so an ordinary
+ * volume-tier quote never trips it (red team: a single 6-tier quote was flagged); dayDistinctQty catches a slow
+ * sweep spread over hours (red team: 12 ranges over 30 minutes passed unnoticed).
+ */
+export const QUOTE_TIERS_PER_PRODUCT = 6;
+export const AI_BURST_RULE = { windowMinutes: 10, calls: 12, distinctQty: 7, dayDistinctQty: 10, quoteCalls: 60, quoteLines: 240, dayQuoteCalls: 400, lookbackHours: 24 } as const;
 export type AiBurstRule = { [K in keyof typeof AI_BURST_RULE]: number };
 export type AiBurstReason = 'quantity_sweep' | 'many_quotes' | 'many_calls';
 const REASON_RANK: Record<AiBurstReason, number> = { quantity_sweep: 3, many_quotes: 2, many_calls: 1 };
@@ -120,6 +126,10 @@ export interface AiBurst {
   /** quote analyses / quantity lines in that window */
   quoteCalls: number;
   quoteLines: number;
+  /** the rule that fired looked at the whole look-back (slow sweep / daily count), not one short window */
+  wholeDay: boolean;
+  /** quote analyses in the whole look-back */
+  dayQuoteCalls: number;
 }
 
 const isQuoteKind = (k: AiCallKind) => k === 'quote_analysis' || k === 'quote';
@@ -185,11 +195,23 @@ export function aiBursts(records: AiCallRecord[], nowIso: string, rule: AiBurstR
     const sorted = list.sort((a, b) => a.at.localeCompare(b.at));
     const b = scan(sorted, win, rule);
     const dayQuotes = sorted.filter((r) => isQuoteKind(r.kind)).length;
+    // slow sweep: distinct ranges of ONE product over the whole look-back
+    const dayRanges = new Map<string, Set<string>>();
+    for (const r of sorted) if (isQuoteKind(r.kind)) r.productIds.forEach((p, k) => (dayRanges.get(p) ?? dayRanges.set(p, new Set()).get(p)!).add(r.qtyBuckets[k] ?? ''));
+    let slow: { pid: string; n: number } | null = null;
+    for (const [pid, set] of dayRanges) if (set.size >= rule.dayDistinctQty && (!slow || set.size > slow.n)) slow = { pid, n: set.size };
     let hit: { i: number; j: number } | null = null;
     let reason: AiBurstReason | null = null;
+    let wholeDay = false;
     if (b.sweep && b.sweep.score >= rule.distinctQty) [hit, reason] = [b.sweep, 'quantity_sweep'];
-    else if (b.quotes && (b.quotes.score >= 1 || dayQuotes >= rule.dayQuoteCalls)) [hit, reason] = [b.quotes, 'many_quotes'];
-    else if (b.calls && b.calls.score >= rule.calls) [hit, reason] = [b.calls, 'many_calls'];
+    else if (slow) {
+      const idx = sorted.map((r, k) => (r.productIds.includes(slow!.pid) && isQuoteKind(r.kind) ? k : -1)).filter((k) => k >= 0);
+      [hit, reason, wholeDay] = [{ i: idx[0], j: idx[idx.length - 1] }, 'quantity_sweep', true];
+    } else if (b.quotes && b.quotes.score >= 1) [hit, reason] = [b.quotes, 'many_quotes'];
+    else if (dayQuotes >= rule.dayQuoteCalls) {
+      const idx = sorted.map((r, k) => (isQuoteKind(r.kind) ? k : -1)).filter((k) => k >= 0);
+      [hit, reason, wholeDay] = [{ i: idx[0], j: idx[idx.length - 1] }, 'many_quotes', true];
+    } else if (b.calls && b.calls.score >= rule.calls) [hit, reason] = [b.calls, 'many_calls'];
     if (!hit || !reason) continue;
     const w = sorted.slice(hit.i, hit.j + 1);
     const per = new Map<string, Set<string>>();
@@ -206,8 +228,10 @@ export function aiBursts(records: AiCallRecord[], nowIso: string, rule: AiBurstR
       kinds: [...new Set(w.map((r) => r.kind))],
       qtyRanges: Math.max(0, ...[...per.values()].map((x) => x.size)),
       products: new Set(w.flatMap((r) => r.productIds)).size,
-      quoteCalls: reason === 'many_quotes' && dayQuotes >= rule.dayQuoteCalls && quotes.length < rule.quoteCalls ? dayQuotes : quotes.length,
+      quoteCalls: quotes.length,
       quoteLines: quotes.reduce((s, r) => s + r.productIds.length, 0),
+      wholeDay,
+      dayQuoteCalls: dayQuotes,
     });
   }
   return out.sort((a, b) => REASON_RANK[b.reason] - REASON_RANK[a.reason] || b.count - a.count);

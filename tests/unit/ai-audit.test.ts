@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AI_BURST_RULE, aiBursts, aiCallKindOf, describeAiCall, qtyBucket, type AiCallRecord } from '@/domain/aiAudit';
+import { AI_BURST_RULE, QUOTE_TIERS_PER_PRODUCT, aiBursts, aiCallKindOf, describeAiCall, qtyBucket, type AiCallRecord } from '@/domain/aiAudit';
+import { runAiAction } from '@/domain/ai/actions';
+import { seedTypeB } from '@/seed/typeB';
 
 const NOW = '2026-12-29T06:00:00.000Z';
 const at = (minAgo: number) => new Date(Date.parse(NOW) - minAgo * 60_000).toISOString();
@@ -61,7 +63,7 @@ describe('B-16 AI call audit rules', () => {
     expect(aiBursts(ai.slice(1), NOW)).toEqual([]);
     expect(aiBursts(ai, NOW)[0]).toMatchObject({ memberId: 'm', reason: 'many_calls', count: AI_BURST_RULE.calls });
     // a sweep outranks heavy use and is listed first
-    const sweep = [1, 3, 7, 15, 30, 70].map((q, i) => rec('a', i, q));
+    const sweep = [1, 3, 7, 15, 30, 70, 150].map((q, i) => rec('a', i, q));
     expect(aiBursts([...ai, ...sweep], NOW).map((x) => [x.memberId, x.reason])).toEqual([['a', 'quantity_sweep'], ['m', 'many_calls']]);
   });
 
@@ -90,5 +92,37 @@ describe('B-16 AI call audit rules', () => {
     expect(performance.now() - t).toBeLessThan(1_500);
     expect(b[0]).toMatchObject({ memberId: 'f', reason: 'many_quotes' });
   });
-});
 
+  it('(red team) one ordinary 6-step volume quote is NOT a quantity sweep; two different 6-step sweeps of one product are', () => {
+    const tiers = (memberId: string, minAgo: number, qtys: number[]): AiCallRecord => ({ ...rec(memberId, minAgo), id: `${memberId}-${minAgo}`, productIds: qtys.map(() => 'p1'), qtyBuckets: qtys.map(qtyBucket) });
+    expect(aiBursts([tiers('a', 1, [100, 300, 700, 1_500, 3_000, 7_000])], NOW)).toEqual([]);
+    const b = aiBursts([tiers('a', 3, [1, 3, 7, 15, 30, 70]), tiers('a', 1, [150, 300, 700, 1_500, 3_000, 7_000])], NOW);
+    expect(b[0]).toMatchObject({ reason: 'quantity_sweep', wholeDay: false, qtyRanges: 12 });
+  });
+
+  it('(red team) a SLOW sweep — 12 ranges of one product over 3 hours, never 7 in 10 minutes — is caught over the whole day', () => {
+    const qtys = [1, 3, 7, 15, 30, 70, 150, 300, 700, 1_500, 3_000, 7_000];
+    const slow = qtys.map((q, i) => rec('s', i * 15, q)); // one every 15 minutes
+    const b = aiBursts(slow, NOW);
+    expect(b[0]).toMatchObject({ memberId: 's', reason: 'quantity_sweep', wholeDay: true, qtyRanges: 12 });
+    // ordinary day: one product quoted in a handful of ranges is fine
+    expect(aiBursts(qtys.slice(0, AI_BURST_RULE.dayDistinctQty - 1).map((q, i) => rec('n', i * 15, q)), NOW)).toEqual([]);
+  });
+
+  it('(red team) many lines of one product in one analysis are refused, so a curve cannot be probed point by point', () => {
+    const ds = seedTypeB('2026-11-30T01:00:00.000Z');
+    const pid = Object.keys(ds.products)[0];
+    const actor = { tenantId: 'demo-sme', memberId: 'sme_u_owner', role: 'owner' as const, name: '대표' };
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => ({ productId: pid, qty: 1_000 + i * 37, unitPrice: 5_000 }));
+    const q = Object.values(ds.quotes)[0];
+    const run = (n: number) => () => runAiAction(ds, actor as never, '2026-11-30T01:00:00.000Z', { spot: 'quote', quoteId: q.id, lines: lines(n), promised: null });
+    expect(run(QUOTE_TIERS_PER_PRODUCT + 1)).toThrow(/수량 단계는/);
+    expect(run(QUOTE_TIERS_PER_PRODUCT)).not.toThrow();
+  });
+
+  it('(red team) the daily-count title is labelled as a daily count, not next to a 10-minute line count', () => {
+    const many = Array.from({ length: AI_BURST_RULE.dayQuoteCalls }, (_, i) => rec('d', i * 3, 100));
+    const b = aiBursts(many, NOW);
+    expect(b[0]).toMatchObject({ reason: 'many_quotes', wholeDay: true, dayQuoteCalls: AI_BURST_RULE.dayQuoteCalls });
+  });
+});

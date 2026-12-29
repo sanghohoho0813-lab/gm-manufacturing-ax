@@ -47,7 +47,8 @@ export interface AuthResponse {
 type Fetch = typeof fetch;
 
 const loginByClient = new RateLimiter(10, 60_000);
-const loginByEmail = new RateLimiter(10, 10 * 60_000);
+/** FAILED sign-ins per account and client — someone else's wrong guesses cannot lock the owner out (red team) */
+const failedLogins = new RateLimiter(10, 10 * 60_000);
 const refreshByClient = new RateLimiter(60, 60_000);
 
 export function authEnvFromProcess(env: Record<string, string | undefined> = process.env): AuthEnv | null {
@@ -103,7 +104,9 @@ async function tokenGrant(env: AuthEnv, grant: 'password' | 'refresh_token', bod
 function signedIn(j: TokenJson, https: boolean, fallbackEmail: string): AuthResponse {
   return {
     status: 200,
-    body: { ok: true, accessToken: j.access_token, expiresAt: Math.floor(Date.now() / 1000) + (j.expires_in ?? 3600), email: j.user?.email ?? fallbackEmail },
+    // lifetime, not a clock time: the browser computes expiry on ITS clock (red team: a skewed PC clock either
+    // refreshed on every call or kept sending expired tokens)
+    body: { ok: true, accessToken: j.access_token, expiresIn: j.expires_in ?? 3600, email: j.user?.email ?? fallbackEmail },
     setCookie: refreshCookie(j.refresh_token ?? null, https),
   };
 }
@@ -130,7 +133,8 @@ export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImp
       // (best effort, so a network problem never keeps someone signed in on this browser)
       const bearer = req.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
       if (bearer) {
-        await fetchImpl(`${env.supabaseUrl}/auth/v1/logout`, { method: 'POST', headers: { apikey: env.anonKey, Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(3_000), cache: 'no-store' }).catch(() => undefined);
+        // scope=local: this sign-in only, not the user's other devices
+        await fetchImpl(`${env.supabaseUrl}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: env.anonKey, Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(3_000), cache: 'no-store' }).catch(() => undefined);
       }
       return { status: 200, body: { ok: true }, setCookie: refreshCookie(null, req.https) };
     }
@@ -141,10 +145,14 @@ export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImp
       const password = typeof b.password === 'string' ? b.password : '';
       if (!email || email.length > 254 || !email.includes('@') || !password || password.length > 200) return err(400, 'INVALID_INPUT', '이메일과 비밀번호를 확인해 주세요.');
       loginByClient.check(req.clientKey);
-      loginByEmail.check(email);
+      const failKey = `${email}|${req.clientKey}`;
+      if (failedLogins.blocked(failKey)) return err(429, 'RATE_LIMITED', '로그인 실패가 많아 10분 동안 이 계정 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
       const r = await tokenGrant(env, 'password', { email, password }, fetchImpl);
       if (r.status === 200 && r.json.access_token && r.json.refresh_token) return signedIn(r.json, req.https, email);
-      if (r.status === 400 || r.status === 401 || r.status === 422) return err(401, 'INVALID_LOGIN', '이메일 또는 비밀번호가 올바르지 않습니다.');
+      if (r.status === 400 || r.status === 401 || r.status === 422) {
+        failedLogins.check(failKey);
+        return err(401, 'INVALID_LOGIN', '이메일 또는 비밀번호가 올바르지 않습니다.');
+      }
       if (r.status === 429) return err(429, 'RATE_LIMITED', '로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.');
       return err(502, 'AUTH_UNAVAILABLE', '로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.');
     }

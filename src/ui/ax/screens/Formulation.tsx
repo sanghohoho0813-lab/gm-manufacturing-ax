@@ -45,7 +45,7 @@ export function FormulationScreen() {
   const prj = projectId ? ds.projects[projectId] : null;
   const [custom, setCustom] = useState<{ application: string; targets: Partial<Record<PropertyKey, PropertyRange>>; targetCost: string; tags: string[] }>({ application: '건축', targets: { tensileMPa: { min: 1.2 } }, targetCost: '', tags: [] });
   const req: Requirement = prj
-    ? { application: prj.application, targets: prj.targets, targetCostPerKg: prj.targetCostPerKg, excludedTags: prj.excludedTags, projectId: prj.id, customerFocus: projectFeedbackFocus(ds, prj.id).map((f) => f.property) }
+    ? { application: prj.application, targets: prj.targets, targetCostPerKg: prj.targetCostPerKg, excludedTags: prj.excludedTags, projectId: prj.id, customerFocus: [...new Set(projectFeedbackFocus(ds, prj.id).map((f) => f.property))] }
     : { application: custom.application, targets: custom.targets, targetCostPerKg: custom.targetCost ? Number(custom.targetCost) : null, excludedTags: custom.tags };
   const approved = Object.values(ds.formulations).filter((f) => f.status === 'approved');
   const [baseId, setBaseId] = useState<string>(prj?.baseFormulationId ?? approved[0]?.id ?? '');

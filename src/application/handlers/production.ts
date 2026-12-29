@@ -419,11 +419,10 @@ export const productionHandlers: Record<string, Handler> = {
       // a LOT on quality hold (claim under investigation) is never picked
       const lots = shippableBalances(ds, productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
       const holdNote = heldStock(ds, productId) > 0 ? ` 품질 보류 중인 LOT ${heldStock(ds, productId).toLocaleString('ko-KR')}개는 조사가 끝날 때까지 출하할 수 없습니다.` : '';
-      if (partial || o.status !== 'ready_to_ship') {
-        // a split delivery, or the remainder of one, may only use stock no other waiting order is counting on
-        const free = freeStock(ds, productId, o.id);
-        if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(다른 출하 대기 주문 몫 제외).${holdNote}`, { productId, available: Math.max(0, free) });
-      }
+      // every shipment (full ones too — red team) may only use stock no other order is counting on; among
+      // ready-to-ship orders the earlier promised date goes first
+      const free = freeStock(ds, productId, o.id, { queue: true });
+      if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(납기가 앞선 주문·다른 주문의 생산분 제외).${free > 0 ? ' 고객 동의를 받아 나눠 보낼 수 있습니다.' : ''}${holdNote}`, { productId, available: Math.max(0, free) });
       const out = pickLots(ds, o.id, productId, qty, lots).map((l) => ({ productId, qty: l.qty, lotNo: l.lotNo }));
       for (const l of out) used.set(`${productId}|${l.lotNo}`, (used.get(`${productId}|${l.lotNo}`) ?? 0) + l.qty);
       const remaining = qty - out.reduce((s, l) => s + l.qty, 0);

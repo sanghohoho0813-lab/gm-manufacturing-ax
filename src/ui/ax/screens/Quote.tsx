@@ -1,4 +1,5 @@
 'use client';
+import type { DataSet } from '@/domain/types';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -293,6 +294,12 @@ function DecisionStrip({ decision, editable }: { decision: QuoteDecision; editab
 /** Wait until typing pauses this long before analysing: "1", "10", "100" on the way to 1000 are not questions. */
 const SETTLE_MS = 700;
 type AnalysisStatus = 'ready' | 'loading' | 'busy' | 'invalid' | 'error';
+/** Fingerprint of what a quote analysis reads: products, formulations, materials, work orders, stock movements, settings. */
+function analysisInputsRev(ds: DataSet): string {
+  const maxU = (c: Record<string, { updatedAt: string }>) => Object.values(c).reduce((m, x) => (x.updatedAt > m ? x.updatedAt : m), '');
+  return [maxU(ds.products), maxU(ds.formulations), maxU(ds.materials), maxU(ds.workOrders), Object.keys(ds.workOrders).length, ds.ledger.length, JSON.stringify(ds.settings)].join('|');
+}
+
 function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus; stale: boolean; refresh: () => void } {
   const { mode, engineDs, actor, now, can, ds } = useTenant();
   const norm = lines.map((l) => ({ productId: l.productId, qty: Math.max(1, Math.round(l.qty) || 1), unitPrice: Math.max(0, Math.round(l.unitPrice) || 0) }));
@@ -313,13 +320,16 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
     return () => clearTimeout(t);
   }, [mode, allowed, key, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps
   // the server result is tagged with the inputs it was computed for — a result for OLD inputs is never shown
-  const [remote, setRemote] = useState<{ key: string; rev: number; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
+  const [remote, setRemote] = useState<{ key: string; rev: string; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
+  // only data the analysis reads counts (red team: saving the quote itself, or someone answering a request, showed
+  // "data changed" and invited extra audited calls)
+  const inputsRev = useMemo(() => analysisInputsRev(ds), [ds]);
   const [nonce, setNonce] = useState(0);
   const seq = useRef(0);
   useEffect(() => {
     if (mode !== 'LIVE' || !allowed || !norm.length) return;
     const id = ++seq.current;
-    const rev = ds.meta.revision;
+    const rev = inputsRev;
     const t = setTimeout(async () => {
       try {
         const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
@@ -338,5 +348,5 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
   const refresh = () => setNonce((n) => n + 1);
   if (mode !== 'LIVE') return { analyses: local, status: 'ready', stale: false, refresh };
   if (!remote || remote.key !== key) return { analyses: norm.map(() => null), status: 'loading', stale: false, refresh };
-  return { analyses: remote.analyses, status: remote.status, stale: remote.status === 'ready' && remote.rev !== ds.meta.revision, refresh };
+  return { analyses: remote.analyses, status: remote.status, stale: remote.status === 'ready' && remote.rev !== inputsRev, refresh };
 }

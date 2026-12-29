@@ -168,7 +168,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 <div className="text-[0.84rem] font-bold">다음 시험에서 꼭 다시 잴 물성</div>
                 <ul className="mt-1 space-y-1 text-[0.8rem] text-ink-2">
                   {focus.map((f) => (
-                    <li key={f.property}>
+                    <li key={`${f.property}|${f.need}`}>
                       <b className="text-ink">{f.needLabel}</b> <span className="text-muted">({PROPERTY_META[f.property].label} · {f.samples.join(', ')})</span>
                       {f.categories.length > 0 && <div className="text-[0.74rem] text-muted">영향을 주는 원료 분류(규칙 표): {f.categories.map((c) => CATEGORY_LABEL[c]).join(', ')}</div>}
                     </li>

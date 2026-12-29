@@ -16,7 +16,7 @@ import { useAxHref } from '../common';
 import { LiveAdmin } from '../../live/LiveAdmin';
 import { useFollowUrlTab } from '../../shell/hooks';
 import { useAiCallLog } from '../../data/useAiCallLog';
-import { AI_CALL_KIND_LABEL, AI_CALL_OUTCOME_LABEL, type AiCallRecord } from '@/domain/aiAudit';
+import { QUOTE_TIERS_PER_PRODUCT, AI_CALL_KIND_LABEL, AI_CALL_OUTCOME_LABEL, type AiCallRecord } from '@/domain/aiAudit';
 
 type TabKey = 'display' | 'roles' | 'data' | 'process' | 'rules' | 'ai' | 'assets' | 'audit';
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -281,14 +281,14 @@ function AiCallLogView() {
     <section className="space-y-3" data-testid="ai-calls">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[1.05rem] font-bold">AI·견적 분석 호출 기록 <span className="text-[0.82rem] font-normal text-muted">최근 7일 · {log.calls.length}건</span></h2>
-        <span className="text-[0.76rem] text-muted">경고 기준(고정 규칙, 최근 {log.rule.lookbackHours}시간): 한 사람이 {log.rule.windowMinutes}분 안에 ① 한 제품의 수량 범위 {log.rule.distinctQty}가지 이상 조회 ② 견적 분석 {log.rule.quoteCalls}회 또는 수량 {log.rule.quoteLines}줄 이상(하루 {log.rule.dayQuoteCalls}회 이상 포함) ③ AI 기능 {log.rule.calls}회 이상</span>
+        <span className="text-[0.76rem] text-muted">경고 기준(고정 규칙, 최근 {log.rule.lookbackHours}시간): 한 사람이 ① 한 제품의 수량 범위를 {log.rule.windowMinutes}분 안에 {log.rule.distinctQty}가지 또는 {log.rule.lookbackHours}시간 동안 {log.rule.dayDistinctQty}가지 이상 조회 ② {log.rule.windowMinutes}분 안에 견적 분석 {log.rule.quoteCalls}회 또는 수량 {log.rule.quoteLines}줄 이상, 또는 {log.rule.lookbackHours}시간 동안 {log.rule.dayQuoteCalls}회 이상 ③ {log.rule.windowMinutes}분 안에 AI 기능 {log.rule.calls}회 이상 · 한 번의 분석은 한 제품 수량 단계 {QUOTE_TIERS_PER_PRODUCT}개까지</span>
       </div>
       {log.status === 'loading' && <p className="text-[0.84rem] text-muted">불러오는 중…</p>}
       {log.status === 'error' && <Notice tone="danger" title="호출 기록을 불러오지 못했습니다">잠시 후 다시 열어 주세요. 기록 자체는 서버에 남아 있습니다.</Notice>}
       {log.status === 'forbidden' && <Notice tone="warning" title="대표·관리자만 볼 수 있습니다" />}
       {log.status === 'ready' && (log.bursts.length > 0 ? (
         log.bursts.map((b) => (
-          <Notice key={b.memberId} tone="warning" title={b.reason === 'quantity_sweep' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — ${log.rule.windowMinutes}분 안에 한 제품의 수량 범위 ${b.qtyRanges}가지를 조회` : b.reason === 'many_quotes' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — 견적 분석 ${b.quoteCalls.toLocaleString('ko-KR')}회 · 수량 ${b.quoteLines.toLocaleString('ko-KR')}줄` : `${b.memberName}(${ROLE_LABEL[b.role]}) — AI 기능 ${b.count}회 / ${log.rule.windowMinutes}분 이내`}>
+          <Notice key={b.memberId} tone="warning" title={b.reason === 'quantity_sweep' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — ${b.wholeDay ? `최근 ${log.rule.lookbackHours}시간` : `${log.rule.windowMinutes}분 안에`} 한 제품의 수량 범위 ${b.qtyRanges}가지를 조회` : b.reason === 'many_quotes' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — ${b.wholeDay ? `최근 ${log.rule.lookbackHours}시간 견적 분석 ${b.dayQuoteCalls.toLocaleString('ko-KR')}회` : `${log.rule.windowMinutes}분 안에 견적 분석 ${b.quoteCalls.toLocaleString('ko-KR')}회 · 수량 ${b.quoteLines.toLocaleString('ko-KR')}줄`}` : `${b.memberName}(${ROLE_LABEL[b.role]}) — AI 기능 ${b.count}회 / ${log.rule.windowMinutes}분 이내`}>
             <span data-testid="ai-burst">
               {formatDateTime(b.from)} ~ {formatDateTime(b.to)} · {b.kinds.map((k) => AI_CALL_KIND_LABEL[k]).join(', ')}.{' '}
               {b.reason === 'quantity_sweep'

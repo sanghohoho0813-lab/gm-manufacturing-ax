@@ -1,3 +1,4 @@
+import { QUOTE_TIERS_PER_PRODUCT } from '../aiAudit';
 import type { Actor, DataSet, PropertyKey, PropertyRange, TenantType } from '../types';
 import { DomainError } from '../money';
 import { can } from '../permissions';
@@ -80,7 +81,7 @@ export function quotePrecheck(actor: Actor): void {
 
 function cleanLines(raw: unknown, ds: DataSet): QuoteDraftLine[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20) throw new DomainError('INVALID_INPUT', '견적 품목을 확인해 주세요.');
-  return raw.map((l) => {
+  const lines = raw.map((l) => {
     const x = l as Record<string, unknown>;
     const productId = typeof x?.productId === 'string' ? x.productId : '';
     if (!own(ds.products, productId)) throw new DomainError('NOT_FOUND', '제품을 찾을 수 없습니다.');
@@ -90,6 +91,12 @@ function cleanLines(raw: unknown, ds: DataSet): QuoteDraftLine[] {
     if (!Number.isInteger(unitPrice) || unitPrice < 0 || unitPrice > 100_000_000) throw new DomainError('INVALID_INPUT', '단가를 확인해 주세요.');
     return { productId, qty, unitPrice };
   });
+  // (red team) many lines of ONE product in one call probe the cost curve point by point; a real volume-tier
+  // quote rarely has more than a handful of steps
+  const per = new Map<string, number>();
+  for (const l of lines) per.set(l.productId, (per.get(l.productId) ?? 0) + 1);
+  if ([...per.values()].some((n) => n > QUOTE_TIERS_PER_PRODUCT)) throw new DomainError('INVALID_INPUT', `한 제품의 수량 단계는 ${QUOTE_TIERS_PER_PRODUCT}개까지 분석합니다. 수량 단계를 줄여 주세요.`);
+  return lines;
 }
 
 /** Roles without BOTH material-price and formula access get the recipe-redacted analysis (engine-built). */

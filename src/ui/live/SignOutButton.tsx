@@ -14,15 +14,23 @@ import { signOut } from './session';
 export function SignOutButton({ variant = 'header', testId = 'live-signout', className }: { variant?: 'header' | 'drawer'; testId?: string; className?: string }) {
   const { mode } = useTenant();
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   if (mode !== 'LIVE') return null;
   return (
+    <>
     <button
       type="button"
       disabled={pending}
       onClick={async () => {
         setPending(true);
-        await signOut();
-        window.location.assign('/live/login');
+        setFailed(null);
+        const r = await signOut();
+        if (r.ok) {
+          window.location.assign('/live/login');
+          return;
+        }
+        setPending(false);
+        setFailed(r.message);
       }}
       className={cx(
         'press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised text-ink-2',
@@ -34,5 +42,7 @@ export function SignOutButton({ variant = 'header', testId = 'live-signout', cla
       <LogOut className="h-4 w-4" aria-hidden />
       {pending ? '로그아웃 중…' : '로그아웃'}
     </button>
+    {failed && <span role="alert" className="text-[0.76rem] text-danger" data-testid={`${testId}-failed`}>{failed}</span>}
+    </>
   );
 }

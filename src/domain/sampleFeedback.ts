@@ -98,27 +98,31 @@ export interface FeedbackFocus {
  * a later round that passes (or no longer mentions an issue) clears it — older rounds stay in the history.
  */
 export function projectFeedbackFocus(ds: DataSet, projectId: string): FeedbackFocus[] {
-  // the newest evaluation PER evaluator (request, else customer): one customer's later pass must not erase
-  // another customer's open complaint on a shared internal project (re-review R8)
+  // the newest evaluation PER CUSTOMER: one customer's later pass must not erase another customer's open
+  // complaint on a shared internal project (re-review R8), and the same customer's later pass clears its own
+  // older complaint even when it came under a new request (red team)
   const newest = new Map<string, Sample>();
   for (const s of projectSamples(ds, projectId)) {
     if (s.status !== 'feedback_received') continue;
-    const key = s.requestId ?? `c:${s.customerId}`;
+    const key = s.customerId ? `c:${s.customerId}` : `r:${s.requestId}`;
     const cur = newest.get(key);
     if (!cur || (s.feedbackAt ?? s.createdAt) > (cur.feedbackAt ?? cur.createdAt)) newest.set(key, s);
   }
   const latest = [...newest.values()].sort((a, b) => (b.feedbackAt ?? b.createdAt).localeCompare(a.feedbackAt ?? a.createdAt));
-  const out = new Map<PropertyKey, FeedbackFocus>();
+  // one entry per property AND direction: two customers asking for opposite changes are shown as two items,
+  // each with its own samples (red team: B's "faster" sample was listed under A's "slower")
+  const out = new Map<string, FeedbackFocus>();
   for (const smp of latest) {
     for (const a of smp.aspects ?? []) {
       const m = SAMPLE_ASPECTS[a];
       if (!m?.property || !m.need) continue;
-      const cur = out.get(m.property);
+      const key = `${m.property}|${m.need}`;
+      const cur = out.get(key);
       if (cur) {
         if (!cur.samples.includes(smp.code)) cur.samples.push(smp.code);
-        continue; // the newest evaluator's direction stays first
+        continue;
       }
-      out.set(m.property, {
+      out.set(key, {
         property: m.property,
         need: m.need,
         needLabel: m.needLabel,

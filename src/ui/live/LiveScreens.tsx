@@ -175,7 +175,7 @@ export function LiveSetup() {
           <div className="mt-3"><Notice tone="warning" title="먼저 대표 계정으로 로그인해 주세요">Supabase Auth에 만든 대표 계정으로 <Link className="text-primary underline" href="/live/login">로그인</Link>한 뒤 이 화면으로 돌아오세요.</Notice></div>
         ) : (
           <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-            <div className="text-[0.8rem] text-muted">로그인 계정: {email} <button type="button" className="ml-1 underline" onClick={() => { void signOut().then(() => router.refresh()); }}>로그아웃</button></div>
+            <div className="text-[0.8rem] text-muted">로그인 계정: {email} <button type="button" className="ml-1 underline" onClick={() => { void signOut().then((r) => (r.ok ? router.refresh() : window.alert(r.message))); }}>로그아웃</button></div>
             <ErrorBox error={error} onDismiss={() => setError(null)} />
             <Field label="최초 설정 코드(SETUP_CODE)" htmlFor="sc"><Input id="sc" type="password" value={form.setupCode} onChange={(e) => setForm({ ...form, setupCode: e.target.value })} required /></Field>
             <Field label="회사명" htmlFor="cn"><Input id="cn" value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} required /></Field>

@@ -17,7 +17,7 @@ export interface AuthConfig {
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
 export function authConfigFromEnv(env: Record<string, string | undefined> = process.env): AuthConfig {
-  return { jwtSecret: env.SUPABASE_JWT_SECRET || undefined, supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || undefined, audience: 'authenticated' };
+  return { jwtSecret: env.SUPABASE_JWT_SECRET || undefined, supabaseUrl: env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || undefined, audience: 'authenticated' };
 }
 
 export async function verifyAccessToken(token: string | null | undefined, cfg: AuthConfig): Promise<{ userId: string; email: string | null }> {
@@ -70,5 +70,10 @@ export class RateLimiter {
     }
     h.n += 1;
     if (h.n > this.limit) throw new DomainError('RATE_LIMITED', '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.');
+  }
+  /** Over the limit right now, without counting this call (for "count only failures" limits). */
+  blocked(key: string, now = Date.now()): boolean {
+    const h = this.hits.get(key);
+    return !!h && h.reset > now && h.n >= this.limit;
   }
 }
