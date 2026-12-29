@@ -1,4 +1,5 @@
 import type { Actor, DataSet, Member, Role, TenantType } from '@/domain/types';
+import { derivedFor } from '@/domain/derived';
 import { cleanSyncedPrefs } from '@/config/prefsSync';
 import { DomainError } from '@/domain/money';
 import { projectDataSet } from '@/domain/permissions';
@@ -244,6 +245,8 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         ds.meta.companyName = ms.companyName;
         ds.meta.shortName = ms.companyName;
         const projected = projectDataSet(ds, actor);
+        // B-23: recipe-based results for roles without recipes, computed here on the full data (domain/derived.ts)
+        if (surface === 'ax') projected.meta.derived = derivedFor(ds, actor.role, new Date().toISOString());
         return { status: 200, body: { ok: true, ds: projected, actor, type: ms.type } };
       }
       case 'GET prefs': {

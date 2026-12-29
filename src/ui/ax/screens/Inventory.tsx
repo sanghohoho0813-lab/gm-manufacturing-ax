@@ -10,7 +10,8 @@ import { DataTable } from '../../components/table';
 import { Drawer, Modal, useToast } from '../../components/overlay';
 import { Sparkline } from '../../charts/charts';
 import { Explain, Status, qtyText, useAxHref, useNames } from '../common';
-import { agedStock, averageDailyUsage, inventoryValue, lotBalances, materialTurnover, reorderSuggestions, stockPositions } from '@/domain/engines/inventory';
+import { agedStock, averageDailyUsage, inventoryValue, lotBalances, materialTurnover, stockPositions } from '@/domain/engines/inventory';
+import { reorderFor } from '../../data/plan';
 import { CATEGORY_LABEL } from '@/domain/engines/formulation';
 import { formatKRW, formatKRWCompact } from '@/domain/money';
 import { formatDateTime } from '@/domain/calendar';
@@ -37,7 +38,8 @@ export function InventoryScreen() {
     const fg = stockPositions(eds, 'product');
     const usage: Record<string, number> = {};
     for (const m of Object.values(eds.materials)) usage[m.id] = averageDailyUsage(eds, m.id, now);
-    return { pos, fg, usage, reorder: reorderSuggestions(eds, now), aged: agedStock(eds, now), value: inventoryValue(eds), turnover: materialTurnover(eds, now) };
+    const reorder = reorderFor(eds, now); // B-23: null = this role is not given material demand (LIVE 영업)
+    return { pos, fg, usage, reorder: reorder ?? [], reorderHidden: reorder === null, aged: agedStock(eds, now), value: inventoryValue(eds), turnover: materialTurnover(eds, now) };
   }, [eds, now]);
   // v5.3: the list opens with what can stop production — engine reorder urgency first, then below safety stock, then days of cover
   const reorderOf = new Map(d.reorder.map((r) => [r.materialId, r]));
@@ -66,7 +68,7 @@ export function InventoryScreen() {
       <ErrorBox error={error} onDismiss={clearError} />
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         {showPrice && <Card className="p-4"><div className="text-[0.8rem] text-muted">원재료 재고금액</div><div className="num mt-1 text-[1.4rem] font-bold">{formatKRWCompact(d.value.materials)}</div></Card>}
-        <Card className="p-4"><div className="text-[0.8rem] text-muted">발주 필요(긴급)</div><div className="num mt-1 text-[1.4rem] font-bold text-danger">{d.reorder.filter((r) => r.urgency === 'critical').length}종</div></Card>
+        <Card className="p-4"><div className="text-[0.8rem] text-muted">발주 필요(긴급)</div><div className="num mt-1 text-[1.4rem] font-bold text-danger">{d.reorderHidden ? '—' : `${d.reorder.filter((r) => r.urgency === 'critical').length}종`}</div></Card>
         <Card className="p-4"><div className="text-[0.8rem] text-muted">장기·유효기간 임박</div><div className="num mt-1 text-[1.4rem] font-bold">{d.aged.length}LOT</div></Card>
         <Card className="p-4"><div className="text-[0.8rem] text-muted">원재료 회전율(연환산)</div><div className="num mt-1 text-[1.4rem] font-bold">{d.turnover.turns ?? '—'}회</div><div className="text-[0.72rem] text-muted">최근 90일 출고 기준</div></Card>
       </div>
@@ -116,7 +118,8 @@ export function InventoryScreen() {
       )}
       {tab === 'reorder' && (
         <div className="space-y-3" data-testid="reorder-list">
-          {d.reorder.length === 0 && <Notice tone="success" title="지금 발주가 필요한 원재료가 없습니다." />}
+          {d.reorderHidden && <div data-testid="reorder-hidden"><Notice tone="info" title="발주 추천은 구매 담당 화면에서 계산됩니다.">생산 계획의 원재료 소요는 제품 배합에서 나오므로, 배합을 보지 않는 역할에는 보내지 않습니다. 재고 수량·입고 이력은 이 화면에서 그대로 볼 수 있습니다.</Notice></div>}
+          {!d.reorderHidden && d.reorder.length === 0 && <Notice tone="success" title="지금 발주가 필요한 원재료가 없습니다." />}
           {d.reorder.map((r) => (
             <Card key={r.materialId} className="p-5">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">

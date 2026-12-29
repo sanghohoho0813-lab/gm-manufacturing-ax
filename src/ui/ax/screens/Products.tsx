@@ -19,7 +19,13 @@ export function ProductsScreen() {
   const [sel, setSel] = useState<Product | null>(null);
   const [batch, setBatch] = useState<number>(0);
   const products = Object.values(ds.products);
-  const prod = useMemo(() => Object.fromEntries(products.map((p) => [p.id, producibleQty(eds, p.id)])), [eds, products]);
+  // B-23: in LIVE a role without recipes gets these two figures per product from the server (no material lines)
+  const derived = eds.meta.derived?.products ?? null;
+  const prod = useMemo(
+    () => Object.fromEntries(products.map((p) => [p.id, derived ? derived[p.id]?.producible ?? null : producibleQty(eds, p.id).qty])) as Record<string, number | null>,
+    [eds, products, derived],
+  );
+  const unitCostOf = (id: string): number | null => (derived ? derived[id]?.unitCost ?? null : costBreakdown(eds, id, standardBatchQty(eds, id)).unitCost);
   const cb = useMemo(() => {
     if (!sel || !can('cost.read') || !sel.formulationId) return null;
     try {
@@ -34,7 +40,8 @@ export function ProductsScreen() {
       <PageHeader title={profile.type === 'materials_rnd' ? '소재 제품' : '제품·구성표'} desc={`제품마다 ${profile.terms.formulation}(원재료 비율)과 포장 구성이 연결되어, 원가·생산 가능 수량·소요량이 자동 계산됩니다.`} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {products.map((p) => {
-          const m = can('cost.read') && can('margin.read') && p.formulationId ? marginBp(p.listPrice, costBreakdown(eds, p.id, standardBatchQty(eds, p.id)).unitCost) : null;
+          const uc = can('cost.read') && can('margin.read') && p.formulationId ? unitCostOf(p.id) : null;
+          const m = uc !== null ? marginBp(p.listPrice, uc) : null;
           return (
             <Card key={p.id} interactive className="overflow-hidden" onClick={() => { setSel(p); setBatch(0); }} data-testid={`product-${p.code}`}>
               <ProductVisual code={p.code} packageLabel={p.packageLabel} color={p.color} className="h-36 rounded-none" />
@@ -45,7 +52,7 @@ export function ProductsScreen() {
                 </div>
                 <div className="mt-1 text-[0.78rem] text-muted">{p.packageLabel} · {p.applications.join(' · ')}</div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[0.8rem]">
-                  <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">지금 생산 가능</div><div className="num font-bold">{prod[p.id].qty.toLocaleString('ko-KR')}개</div></div>
+                  <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">지금 생산 가능</div><div className="num font-bold">{prod[p.id] === null ? '—' : `${prod[p.id]!.toLocaleString('ko-KR')}개`}</div></div>
                   {m !== null ? <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">정가 마진</div><div className={`num font-bold ${m < ds.settings.minMarginBp ? 'text-danger' : ''}`}>{bpToPct(m)}</div></div> : <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">상태</div><div className="font-bold">{p.status === 'active' ? '판매 중' : '개발'}</div></div>}
                 </div>
               </div>
@@ -76,6 +83,13 @@ export function ProductsScreen() {
                   </tbody>
                 </table>
                 <p className="mt-1 text-[0.74rem] text-muted">공정 손실 {(f.processLossBp / 100).toFixed(1)}% 반영 {mode === 'DEMO' ? ' · 시연용 가상 배합' : ''}</p>
+              </div>
+            )}
+            {!cb && derived && can('cost.read') && sel?.formulationId && (
+              <div className="rounded-xl bg-canvas p-4 text-[0.86rem]" data-testid="product-server-cost">
+                <div className="text-[0.76rem] text-muted">표준 단위 원가(서버 계산 · 표준 생산 수량 기준)</div>
+                <div className="num mt-1 text-[1.3rem] font-bold">{derived[sel.id]?.unitCost != null ? `${formatKRW(derived[sel.id]!.unitCost!)} / 개` : '—'}</div>
+                <p className="mt-1 text-[0.76rem] text-muted">원재료별 구성과 수량별 원가는 배합을 보는 역할(대표·관리자·연구·생산)의 화면에서 볼 수 있습니다. 견적의 원가 분석은 견적 화면에서 그대로 쓸 수 있습니다.</p>
               </div>
             )}
             {cb && (

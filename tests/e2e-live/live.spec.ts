@@ -307,18 +307,58 @@ test('(6회차 독립 검토) a member suspended while their screen is open lose
   }
 });
 
-test('(6회차 회귀 발견) LIVE sales: screens that need the recipe say so instead of crashing or showing made-up numbers', async ({ page }) => {
+test('(B-23) LIVE roles without recipes (영업·구매): dashboard, products, planning, stock and today’s AX work from results the server computed — and the browser never receives a recipe', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  const snaps: { ds: { formulations: Record<string, { lines: unknown[] }>; products: Record<string, { name: string }>; meta: { derived?: { products: Record<string, { producible: number | null; unitCost: number | null }>; reorder: unknown[] | null; schedule: unknown } | null } } }[] = [];
+  page.on('response', async (r) => {
+    if (/\/api\/live\/snapshot/.test(r.url()) && r.ok()) snaps.push(await r.json().catch(() => null));
+  });
+  const visit = async () => {
+    for (const path of ['/live/ax', '/live/ax/products', '/live/ax/planning', '/live/ax/inventory', '/live/ax/coach', '/live/ax/requests']) {
+      await page.goto(path);
+      await expect(page.locator('main h1')).toBeVisible();
+      await expect(page.getByTestId('recipe-hidden-notice')).toHaveCount(0);
+      await expect(page.getByText('이 화면을 표시하는 중 문제가 생겼습니다')).toHaveCount(0);
+    }
+  };
   await as(page, 'sales');
-  for (const path of ['/live/ax', '/live/ax/products']) {
-    await page.goto(path);
-    await expect(page.getByTestId('recipe-hidden-notice')).toBeVisible();
-    await expect(page.getByText('이 화면을 표시하는 중 문제가 생겼습니다')).toHaveCount(0);
+  await visit();
+  // what reached the browser: no recipe lines anywhere, but the server's results are there
+  const snap = snaps.filter(Boolean).at(-1)!;
+  expect(Object.values(snap.ds.formulations).every((f) => f.lines.length === 0)).toBe(true);
+  const derived = snap.ds.meta.derived!;
+  expect(derived.schedule).toBeTruthy();
+  expect(derived.reorder).toBeNull(); // 영업 is not given material demand
+  const pid = Object.keys(snap.ds.products).find((id) => snap.ds.products[id].name === '검증 실란트')!;
+  expect(typeof derived.products[pid].producible).toBe('number');
+  expect(derived.products[pid].unitCost).toBeGreaterThan(0); // 영업 reads costs: the total only
+  // the screens show the server's figures, and say plainly what is not calculated for this role (never a 0)
+  await page.goto('/live/ax/products');
+  await expect(page.getByText('지금 생산 가능').first()).toBeVisible();
+  await expect(page.getByText('정가 마진').first()).toBeVisible();
+  await page.goto('/live/ax/inventory?tab=reorder');
+  await expect(page.getByTestId('reorder-hidden')).toBeVisible();
+
+  // the same member as 구매: material demand and reorder suggestions now come from the server
+  const c = new pg.Client({ connectionString: LIVE_DB });
+  await c.connect();
+  try {
+    await c.query("update app.members set role = 'purchasing' where member_id = 'm_sales'");
+    await c.query("update app.tenants set revision = revision + 1 where slug = 'live-co'");
+    snaps.length = 0;
+    await visit();
+    const s2 = snaps.filter(Boolean).at(-1)!;
+    expect(Array.isArray(s2.ds.meta.derived!.reorder)).toBe(true);
+    expect(Object.values(s2.ds.meta.derived!.products).every((x) => x.unitCost === null)).toBe(true); // 구매 does not read product costs
+    expect(Object.values(s2.ds.formulations).every((f) => f.lines.length === 0)).toBe(true);
+    await page.goto('/live/ax/inventory?tab=reorder');
+    await expect(page.getByTestId('reorder-list')).toBeVisible();
+    await expect(page.getByTestId('reorder-hidden')).toHaveCount(0);
+  } finally {
+    await c.query("update app.members set role = 'sales' where member_id = 'm_sales'");
+    await c.query("update app.tenants set revision = revision + 1 where slug = 'live-co'");
+    await c.end();
   }
-  // screens that do not need the recipe keep working for sales
-  await page.goto('/live/ax/requests');
-  await expect(page.locator('main h1')).toBeVisible();
-  await expect(page.getByTestId('recipe-hidden-notice')).toHaveCount(0);
-  expect(errors.filter((e) => !e.includes('배합 구성 원료가 없습니다'))).toEqual([]);
+  expect(errors).toEqual([]);
 });

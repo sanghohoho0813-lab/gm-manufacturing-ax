@@ -798,6 +798,8 @@ export interface TenantMeta {
   seededAt: ISODateTime | null;
   lastUpdatedAt: ISODateTime;
   revision: number;
+  /** (B-23, LIVE only) results the server computed for a role that is not given recipes — see domain/derived.ts */
+  derived?: import('./derived').DerivedPlan | null;
 }
 
 /** Everything a tenant owns. Collections are keyed by id. */

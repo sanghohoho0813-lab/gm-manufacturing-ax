@@ -9,7 +9,8 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock, HelpCircle, Minus, Refr
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, ErrorBox, Field, Notice, PageHeader, Section, Segmented, Textarea } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
-import { coachCandidates, coachReview, inRoleScope, missionsForRole, progressOf } from '@/domain/coach';
+import { coachFor } from '../../data/plan';
+import { coachReview, inRoleScope, missionsForRole, progressOf } from '@/domain/coach';
 import { EFFECT_VERDICT_LABEL, adoptedRecommendations, recommendationEffect, type EffectVerdict } from '@/domain/coachEffect';
 import { ROLE_LABEL } from '@/domain/permissions';
 import { Explain, Status, useAxHref } from '../common';
@@ -27,7 +28,7 @@ export function CoachScreen() {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [dismiss, setDismiss] = useState<Recommendation | null>(null);
   const [reason, setReason] = useState('');
-  const candidates = useMemo(() => coachCandidates(eds, now), [eds, now]);
+  const candidates = useMemo(() => coachFor(eds, now), [eds, now]); // B-23: from the server for LIVE roles without recipes
   const mine = useMemo(() => missionsForRole(candidates, actor.role, 3), [candidates, actor.role]);
   const recs = useMemo(() => Object.values(ds.recommendations).sort((a, b) => b.exposedAt.localeCompare(a.exposedAt)), [ds.recommendations]);
   const byKey = useMemo(() => new Map(recs.map((r) => [r.key, r])), [recs]);

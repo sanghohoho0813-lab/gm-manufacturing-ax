@@ -11,7 +11,8 @@ import { DataTable } from '../../components/table';
 import { useToast } from '../../components/overlay';
 import { HBar } from '../../charts/charts';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
-import { buildSchedule, lateRisks, rescheduleImpact, executableSteps, type StepLoad } from '@/domain/engines/scheduling';
+import { rescheduleImpact, executableSteps, type StepLoad } from '@/domain/engines/scheduling';
+import { planFor, unlessRecipeHidden } from '../../data/plan';
 import { mergeSuggestions, unplannedOrderLines } from '@/domain/engines/batching';
 import { formatKRW } from '@/domain/money';
 import { formatLocalDate } from '@/domain/calendar';
@@ -42,8 +43,9 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
   const [showDone, setShowDone] = useState(false);
   const [sim, setSim] = useState<{ woId: string; priority: number } | null>(null);
   const d = useMemo(() => {
-    const sched = buildSchedule(eds, now);
-    return { sched, risks: lateRisks(eds, now, sched), merges: mergeSuggestions(eds, now), unplanned: unplannedOrderLines(eds) };
+    // B-23: in LIVE a role without recipes gets the schedule from the server; merge economics need the recipe → null
+    const { sched, risks } = planFor(eds, now);
+    return { sched, risks, merges: unlessRecipeHidden(eds, () => mergeSuggestions(eds, now)), unplanned: unplannedOrderLines(eds) };
   }, [eds, now]);
   const impact = useMemo(() => (sim ? rescheduleImpact(eds, now, { [sim.woId]: { priority: sim.priority } }) : null), [eds, now, sim]);
   const steps = executableSteps(ds);
@@ -158,7 +160,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
             {Object.keys(d.unplanned).length === 0 ? <Notice tone="success" title="모든 확정 주문에 작업지시가 있습니다." /> : (
               <div className="grid gap-4 lg:grid-cols-2">
                 {Object.entries(d.unplanned).map(([productId, lines]) => {
-                  const merge = d.merges.find((m) => m.productId === productId);
+                  const merge = d.merges?.find((m) => m.productId === productId);
                   return (
                     <Card key={productId} className="p-5" data-testid={`unplanned-${productId}`}>
                       <div className="flex items-start justify-between gap-2">
@@ -176,6 +178,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                           </li>
                         ))}
                       </ul>
+                      {!d.merges && can('cost.read') && <p className="mt-3 text-[0.78rem] text-muted" data-testid="merge-hidden">통합 생산 경제성은 배합을 보는 역할(대표·관리자·생산)의 화면에서 계산됩니다.</p>}
                       {merge && can('cost.read') && (
                         <div className="mt-3">
                           <Explain method="OPTIMIZATION" title="통합 생산 경제성" inputs={{ '셋업 절감': formatKRW(merge.setupSavings), '보관 비용': formatKRW(merge.holdingCost), '순 절감': formatKRW(merge.netBenefit), '단위원가(개별)': formatKRW(merge.unitCostSeparate), '단위원가(통합)': formatKRW(merge.unitCostMerged), '통합 시 출하': merge.mergedShipDate ?? '-' }} reasons={merge.reasons} defaultOpen={merge.recommended} />

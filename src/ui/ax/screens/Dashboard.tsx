@@ -10,10 +10,11 @@ import { useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, CountUp, DemoBadge, Kpi, Notice, PageHeader, Section } from '../../components/ui';
 import { BarChart, HBar } from '../../charts/charts';
 import { AxLink, DemoNote, Status, useAxHref, useNames } from '../common';
-import { coachCandidates, missionsForRole } from '@/domain/coach';
-import { lateRisks, buildSchedule, executableSteps } from '@/domain/engines/scheduling';
+import { missionsForRole } from '@/domain/coach';
+import { coachFor, planFor, reorderFor, unlessRecipeHidden } from '../../data/plan';
+import { executableSteps } from '@/domain/engines/scheduling';
 import type { Inspection, WorkOrder } from '@/domain/types';
-import { reorderSuggestions, agedStock, monthlyVolumes, stockPositions, averageDailyUsage } from '@/domain/engines/inventory';
+import { agedStock, monthlyVolumes, stockPositions, averageDailyUsage } from '@/domain/engines/inventory';
 import { costOfPoorQuality, defectPareto } from '@/domain/engines/quality';
 import { customerInsights, monthlyRevenue } from '@/domain/engines/crm';
 import { productProfitability } from '@/domain/engines/variance';
@@ -37,9 +38,10 @@ export function Dashboard() {
   const today = toLocalDate(now);
   const openClaims = useMemo(() => activeClaims(ds), [ds]);
   const d = useMemo(() => {
-    const sched = buildSchedule(eds, now);
-    const risks = lateRisks(eds, now, sched);
-    const reorder = reorderSuggestions(eds, now);
+    // B-23: in LIVE a role without recipes gets these from the server (planFor/reorderFor/coachFor)
+    const { sched, risks } = planFor(eds, now);
+    const reorderOrNull = reorderFor(eds, now);
+    const reorder = reorderOrNull ?? [];
     const pos = stockPositions(eds, 'material');
     const excess = Object.values(eds.materials)
       .map((m) => {
@@ -55,9 +57,9 @@ export function Dashboard() {
     const cust = customerInsights(eds, now);
     const rev = monthlyRevenue(eds, now, 6);
     const prof = can('cost.read') ? productProfitability(eds) : [];
-    const impact = can('cost.read') ? priceImpact(eds, {}, monthlyVolumes(eds, now)) : [];
+    const impact = can('cost.read') ? unlessRecipeHidden(eds, () => priceImpact(eds, {}, monthlyVolumes(eds, now))) : [];
     const recentChanges = Object.values(eds.priceChanges).filter((c) => diffDays(today, c.effectiveDate) <= 60).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
-    const missions = missionsForRole(coachCandidates(eds, now), actor.role, 3);
+    const missions = missionsForRole(coachFor(eds, now), actor.role, 3);
     const thisMonth = rev[rev.length - 1];
     const activeOrders = Object.values(eds.orders).filter((o) => ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'partially_shipped', 'shipped'].includes(o.status));
     const waitingReq = Object.values(eds.requests).filter((r) => r.status === 'submitted').length;
@@ -66,7 +68,7 @@ export function Dashboard() {
     const pendingIns = Object.values(eds.inspections).filter((i) => i.status === 'pending');
     // failed inspections still hold their work order until 재작업·폐기·특채 is decided
     const failedIns = Object.values(eds.inspections).filter((i) => i.status === 'failed');
-    return { sched, risks, reorder, excess, aged, copq, pareto, cust, rev, prof, impact, recentChanges, missions, thisMonth, activeOrders, waitingReq, pendingQuotes, activeWo, pendingIns, failedIns };
+    return { sched, risks, reorder, reorderHidden: reorderOrNull === null, excess, aged, copq, pareto, cust, rev, prof, impact, recentChanges, missions, thisMonth, activeOrders, waitingReq, pendingQuotes, activeWo, pendingIns, failedIns };
   }, [eds, now, today, can, actor.role]);
 
   const projects = Object.values(ds.projects);
@@ -182,7 +184,7 @@ export function Dashboard() {
         )}
         <Kpi label="진행 중 주문" value={<CountUp value={d.activeOrders.length} />} sub={`작업지시 ${d.activeWo.length}건 진행`} icon={<Factory className="h-4 w-4 text-g-ops" />} onClick={() => router.push(href('planning'))} testId="kpi-active-orders" />
         <Kpi label="납기 위험" value={<CountUp value={d.risks.length} format={(v) => `${Math.round(v)}건`} />} sub={d.risks[0] ? `최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음'} tone={d.risks.length ? 'danger' : 'success'} icon={<AlertTriangle className="h-4 w-4 text-danger" />} onClick={() => router.push(href('planning'))} testId="kpi-late" />
-        <Kpi label="원재료 부족" value={<CountUp value={critical.length} format={(v) => `${Math.round(v)}종`} />} sub={`발주 검토 ${d.reorder.length}종`} tone={critical.length ? 'warning' : 'success'} icon={<Boxes className="h-4 w-4 text-warning" />} onClick={() => router.push(href('inventory'))} testId="kpi-shortage" />
+        <Kpi label="원재료 부족" value={d.reorderHidden ? '—' : <CountUp value={critical.length} format={(v) => `${Math.round(v)}종`} />} sub={d.reorderHidden ? '자재 소요는 구매 담당 화면에서 계산' : `발주 검토 ${d.reorder.length}종`} tone={d.reorderHidden ? undefined : critical.length ? 'warning' : 'success'} icon={<Boxes className="h-4 w-4 text-warning" />} onClick={() => router.push(href('inventory'))} testId="kpi-shortage" />
         {seesLoss ? (
           <Kpi label="불량·재작업 손실(30일)" value={<CountUp value={d.copq.total} format={(v) => formatKRWCompact(v)} />} sub={d.pareto[0] ? `주원인: ${d.pareto[0].cause}` : '기록 없음'} icon={<TrendingDown className="h-4 w-4 text-danger" />} onClick={() => router.push(href('quality'))} testId="kpi-copq" />
         ) : (
@@ -267,7 +269,8 @@ export function Dashboard() {
               </ul>
               <div className="text-[0.76rem] text-muted">현재 단가 기준 제품별 월 원가 영향(최근 3개월 평균 출하량)</div>
               <ul className="mt-1 space-y-1 text-[0.82rem]">
-                {(can('margin.read') ? d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)) : [...d.impact].sort((a, b) => b.unitCostAfter - a.unitCostAfter)).slice(0, 3).map((r) => (
+                {d.impact === null && <li className="text-muted" data-testid="impact-hidden">제품별 원가 영향은 배합을 보는 역할(대표·관리자)의 화면에서 계산됩니다.</li>}
+                {d.impact && (can('margin.read') ? d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)) : [...d.impact].sort((a, b) => b.unitCostAfter - a.unitCostAfter)).slice(0, 3).map((r) => (
                   <li key={r.productId} className="flex justify-between gap-2">
                     <span className="truncate">{r.productName}</span>
                     {can('margin.read') ? <span className="num">정가 기준 마진 {bpToPct(r.marginAfterBp)}</span> : <span className="num">단위원가 {formatKRW(r.unitCostAfter)}</span>}
@@ -300,7 +303,8 @@ export function Dashboard() {
                 <Badge tone={a.reason === 'aged' ? 'neutral' : 'warning'}>{a.reason === 'expired' ? '유효기간 경과' : a.reason === 'expiring' ? `유효 ${a.expiresInDays}일 남음` : '장기재고'}</Badge>
               </div>
             ))}
-            {!critical.length && !d.excess.length && !d.aged.length && <p className="text-muted">특이 재고가 없습니다.</p>}
+            {d.reorderHidden && <p className="text-muted" data-testid="reorder-hidden">원재료 부족·발주 수량은 구매 담당 화면에서 계산됩니다(배합 비공개 역할).</p>}
+            {!d.reorderHidden && !critical.length && !d.excess.length && !d.aged.length && <p className="text-muted">특이 재고가 없습니다.</p>}
           </div>
         </Card>
 
