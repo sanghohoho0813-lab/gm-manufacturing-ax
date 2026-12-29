@@ -5,11 +5,12 @@ import { AiButton } from '../AiAssist';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CheckCircle2, Clock, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Clock, HelpCircle, Minus, RefreshCw, Sparkles } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, ErrorBox, Field, Notice, PageHeader, Section, Segmented, Textarea } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { coachCandidates, coachReview, missionsForRole, progressOf } from '@/domain/coach';
+import { EFFECT_VERDICT_LABEL, adoptedRecommendations, recommendationEffect, type EffectVerdict } from '@/domain/coachEffect';
 import { ROLE_LABEL } from '@/domain/permissions';
 import { Explain, Status, useAxHref } from '../common';
 import type { Recommendation } from '@/domain/types';
@@ -189,6 +190,10 @@ export function CoachScreen() {
         </div>
       </Section>
 
+      <Section className="mt-8" title="채택 후 효과 확인" desc="채택한 추천이 다루던 지표를 채택 전 N일과 채택 후 N일로 비교합니다. 비교일 뿐 추천 때문이라고 단정하지 않습니다(주문량·인원·계절 등 다른 요인 가능).">
+        <EffectList />
+      </Section>
+
       <Modal
         open={!!dismiss}
         onClose={() => setDismiss(null)}
@@ -218,6 +223,49 @@ export function CoachScreen() {
         </Field>
       </Modal>
       </ViewSplit>
+    </div>
+  );
+}
+
+const EFFECT_ICON: Record<EffectVerdict, typeof CheckCircle2> = { improved: CheckCircle2, worsened: AlertTriangle, same: Minus, waiting: Clock, insufficient: HelpCircle, no_metric: HelpCircle };
+const EFFECT_TONE: Record<EffectVerdict, 'success' | 'danger' | 'neutral' | 'info'> = { improved: 'success', worsened: 'danger', same: 'neutral', waiting: 'info', insufficient: 'neutral', no_metric: 'neutral' };
+
+/** B-06: before/after of each adopted recommendation at 7 and 14 days (fixed rules; demo data is labelled). */
+function EffectList() {
+  const { now, mode, engineDs: eds } = useTenant();
+  const list = useMemo(() => adoptedRecommendations(eds, now).slice(0, 12), [eds, now]);
+  if (!list.length) return <Card className="p-4 text-[0.84rem] text-muted" data-testid="effect-empty">최근 60일 안에 채택한 추천이 없습니다.</Card>;
+  return (
+    <div className="space-y-2" data-testid="effect-list">
+      {mode === 'DEMO' && <p className="text-[0.76rem] text-muted" data-testid="effect-demo-note">시연용 가상 데이터로 계산한 비교입니다 — 실제 성과가 아닙니다.</p>}
+      {list.map((r) => {
+        const e7 = recommendationEffect(eds, r, now, 7);
+        const e14 = recommendationEffect(eds, r, now, 14);
+        return (
+          <Card key={r.id} className="p-4" data-testid={`effect-${r.type}`}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="min-w-0 text-[0.9rem] font-medium">{r.title}</div>
+              <div className="text-[0.74rem] text-muted">채택 {formatDateTime(r.adoptedAt)}</div>
+            </div>
+            <div className="mt-1 text-[0.8rem] text-ink-2">{e14.metric}{e14.betterWhen === 'lower' ? ' · 낮을수록 좋음' : e14.betterWhen === 'higher' ? ' · 많을수록 좋음' : ''}</div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {[e7, e14].filter((e, i) => i === 1 || e.verdict !== 'no_metric').map((e) => {
+                const Icon = EFFECT_ICON[e.verdict];
+                return (
+                  <div key={e.days} className="rounded-xl border border-line bg-canvas p-3 text-[0.8rem]" data-testid={`effect-${r.type}-${e.days}`}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{e.verdict === 'no_metric' ? '측정' : `전후 ${e.days}일`}</span>
+                      <Badge tone={EFFECT_TONE[e.verdict]} icon={<Icon className="h-3.5 w-3.5" aria-hidden />}>{EFFECT_VERDICT_LABEL[e.verdict]}</Badge>
+                    </div>
+                    {(e.before || e.after) && <div className="num mt-1">{e.before ?? '—'} → {e.after ?? '—'}</div>}
+                    {e.note && <div className="mt-0.5 text-[0.74rem] text-muted">{e.note}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        );
+      })}
     </div>
   );
 }

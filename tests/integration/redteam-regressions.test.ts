@@ -147,7 +147,8 @@ describe('red-team regressions', () => {
     const h = mk();
     await h.ok('sme_u_owner', 'recommendation.refresh', {});
     const ds = await h.ds();
-    const rec = Object.values(ds.recommendations).find((r) => r.type === 'reorder');
+    const rec = Object.values(ds.recommendations).find((r) => r.type === 'reorder' && r.status === 'exposed'); // a fresh one (the seed also holds past, finished ones)
+    expect(rec).toBeDefined();
     if (rec) expect((await h.fail('sme_u_qc', 'recommendation.adopt', { recommendationId: rec.id })).code).toBe('FORBIDDEN');
     const t = Object.values(ds.tasks).find((x) => x.kind === 'approval' && x.status === 'open');
     if (t) expect((await h.fail('sme_u_prod', 'task.complete', { taskId: t.id })).code).toBe('FORBIDDEN');

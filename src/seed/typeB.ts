@@ -7,7 +7,7 @@ import { addDays } from '@/domain/calendar';
 /** TYPE B — fictional SME sealant/adhesive manufacturer (연매출 10~30억 가정). All data is DEMO. */
 
 // v2 (2026.12): finished demo orders are produced with a loss allowance, so a ready order really has its full quantity (B-03)
-export const SME_SEED_VERSION = 'sme-2026.12-v3';
+export const SME_SEED_VERSION = 'sme-2026.12-v4';
 
 export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
   const profile = TENANT_PROFILES.sme;
@@ -172,6 +172,21 @@ export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
     if (sh) {
       const cl = b.add('claims', { code: b.code('CLM', b.dateAgo(1)), customerId: sh.customerId, orderId: sh.orderId, shipmentId: sh.id, productId: sh.lines[0].productId, lotNo: sh.lines[0].lotNo, qty: 24, reason: 'cure', description: '욕실 시공 후 이틀이 지나도 일부 구간이 끈적입니다. (시연용 가상 문의)', reportSource: null, status: 'open', lotHold: false, returnedQty: 0, returnedAt: null, handlerId: null, startedAt: null, closedAt: null, cause: null, finding: '', customerMessage: '', restockQty: 0, scrapQty: 0, remedy: null, creditAmount: 0, replacementOrderId: null, lotAction: null, cost: null }, b.daysAgo(1, 11), 'sme_cu_c04');
       b.add('tasks', { title: `품질 클레임 조사: ${cl.code} — LOT ${cl.lotNo}`, kind: 'quality', assigneeRole: 'quality', assigneeId: null, refType: 'claim', refId: cl.id, dueAt: null, status: 'open', completedAt: null }, b.daysAgo(1, 11));
+    }
+  }
+
+  // (B-06) recommendations adopted in the past, so the before/after effect check has something to compare —
+  // fictional demo records (no real adoption); all adopted more than 14 days ago (outside the 7/14-day funnel)
+  {
+    const step = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
+    const past: { type: string; title: string; subjectType: string; subjectId: string; role: string; route: string; ago: number }[] = [
+      { type: 'reorder', title: '실리콘 폴리머(PDMS) 발주 (안전재고 미만 예상)', subjectType: 'material', subjectId: 'sme_m01', role: 'purchasing', route: '/ax/inventory', ago: 18 },
+      { type: 'request_backlog', title: '접수 대기 요청 처리', subjectType: 'request', subjectId: '', role: 'sales', route: '/ax/requests', ago: 30 },
+      { type: 'inspection', title: '품질검사 대기 처리', subjectType: 'inspection', subjectId: '', role: 'quality', route: '/ax/quality', ago: 22 },
+      ...(step ? [{ type: 'condition', title: `${step.name} 온도 조건 점검`, subjectType: 'step', subjectId: step.id, role: 'production', route: '/ax/quality', ago: 35 }] : []),
+    ];
+    for (const r of past) {
+      b.add('recommendations', { key: `${r.type}:past:${r.ago}`, type: r.type, title: r.title, reason: '시연용 가상 기록 — 과거에 채택한 추천', expectedEffect: '채택 전후 지표 비교 시연', method: 'RULE', inputs: {}, role: r.role as never, route: r.route, subjectType: r.subjectType, subjectId: r.subjectId, priority: 50, status: 'result_recorded', exposedAt: b.daysAgo(r.ago, 8), adoptedAt: b.daysAgo(r.ago, 9), executedAt: b.daysAgo(r.ago, 15), resultAt: b.daysAgo(r.ago - 14, 10), actionRef: null, dismissReason: null, resultNote: '시연용 가상 결과 메모' }, b.daysAgo(r.ago, 8));
     }
   }
   fixInspectionLabels(b);
