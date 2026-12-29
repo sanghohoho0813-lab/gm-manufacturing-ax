@@ -15,6 +15,8 @@ import { formatDateTime } from '@/domain/calendar';
 import { useAxHref } from '../common';
 import { LiveAdmin } from '../../live/LiveAdmin';
 import { useFollowUrlTab } from '../../shell/hooks';
+import { useAiCallLog } from '../../data/useAiCallLog';
+import { AI_CALL_KIND_LABEL, AI_CALL_OUTCOME_LABEL, type AiCallRecord } from '@/domain/aiAudit';
 
 type TabKey = 'display' | 'roles' | 'data' | 'process' | 'rules' | 'ai' | 'assets' | 'audit';
 const ROLES: Role[] = ['owner', 'manager', 'sales', 'researcher', 'production', 'quality', 'purchasing', 'customer'];
@@ -224,7 +226,8 @@ export function SettingsScreen() {
               </tbody>
             </table>
           </div>
-          <p className="text-[0.78rem] text-muted">AI는 금전·계약·생산·안전에 관한 결정을 스스로 실행하지 않으며, 모든 실행은 담당자가 버튼으로 승인한 명령으로만 기록됩니다.</p>
+          <p className="text-[0.78rem] text-muted">AI는 금전·계약·생산·안전에 관한 결정을 스스로 실행하지 않으며, 모든 실행은 담당자가 버튼으로 승인한 명령으로만 기록됩니다. AI 버튼과 견적 원가·납기 분석 호출은 누가·언제·어떤 기능·수량 범위로 실행했는지 기록되며 대표·관리자가 아래에서 확인합니다.</p>
+          {can('audit.read') && <AiCallLogView />}
         </div>
       )}
       {tab === 'assets' && (
@@ -263,5 +266,51 @@ export function SettingsScreen() {
         <Notice tone="warning" title={`${profile.companyName} 시연 데이터만 초기화됩니다`}>다른 기업 유형의 데이터는 영향을 받지 않습니다.</Notice>
       </Modal>
     </div>
+  );
+}
+
+/**
+ * B-16: who ran which AI function or quote analysis, when, about which products and quantity range.
+ * Bursts (many calls in a short window by one member) are flagged by a fixed rule, not by an AI.
+ */
+function AiCallLogView() {
+  const { ds } = useTenant();
+  const log = useAiCallLog(true);
+  const productName = (id: string) => ds.products[id]?.name ?? id;
+  return (
+    <section className="space-y-3" data-testid="ai-calls">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-[1.05rem] font-bold">AI·견적 분석 호출 기록 <span className="text-[0.82rem] font-normal text-muted">최근 7일 · {log.calls.length}건</span></h2>
+        <span className="text-[0.76rem] text-muted">경고 기준: 한 사람이 {log.rule.windowMinutes}분 안에 {log.rule.calls}회 이상(최근 {log.rule.lookbackHours}시간, 고정 규칙)</span>
+      </div>
+      {log.status === 'loading' && <p className="text-[0.84rem] text-muted">불러오는 중…</p>}
+      {log.status === 'error' && <Notice tone="danger" title="호출 기록을 불러오지 못했습니다">잠시 후 다시 열어 주세요. 기록 자체는 서버에 남아 있습니다.</Notice>}
+      {log.status === 'forbidden' && <Notice tone="warning" title="대표·관리자만 볼 수 있습니다" />}
+      {log.status === 'ready' && (log.bursts.length > 0 ? (
+        log.bursts.map((b) => (
+          <Notice key={b.memberId} tone="warning" title={`${b.memberName}(${ROLE_LABEL[b.role]}) — ${b.count}회 / ${log.rule.windowMinutes}분 이내`}>
+            <span data-testid="ai-burst">{formatDateTime(b.from)} ~ {formatDateTime(b.to)} · {b.kinds.map((k) => AI_CALL_KIND_LABEL[k]).join(', ')}{b.qtyRanges > 0 && ` · 제품·수량 범위 조합 ${b.qtyRanges}가지`}. 짧은 시간에 호출이 많습니다 — 수량을 바꿔 가며 원료 사용량을 추정하는 용도일 수 있으니 업무 목적을 확인해 보세요. 기록만 하고 자동으로 막지는 않습니다(분당 호출 한도는 별도).</span>
+          </Notice>
+        ))
+      ) : (
+        <p className="text-[0.84rem] text-ink-2" data-testid="ai-burst-none">최근 {log.rule.lookbackHours}시간 동안 경고 기준을 넘은 구성원이 없습니다.</p>
+      ))}
+      {log.status === 'ready' && (
+        <DataTable<AiCallRecord>
+          testId="ai-calls-table"
+          rows={log.calls}
+          rowKey={(c) => c.id}
+          search={(c) => `${c.memberName} ${AI_CALL_KIND_LABEL[c.kind]} ${c.productIds.map(productName).join(' ')}`}
+          columns={[
+            { key: 't', header: '시각', primary: true, cell: (c) => formatDateTime(c.at) },
+            { key: 'w', header: '구성원', cell: (c) => `${c.memberName} · ${ROLE_LABEL[c.role]}` },
+            { key: 'k', header: '기능', cell: (c) => AI_CALL_KIND_LABEL[c.kind] },
+            { key: 'p', header: '제품 · 수량 범위', cell: (c) => (c.productIds.length ? c.productIds.map((id, i) => { const q = c.qtyBuckets[i] ?? '확인 불가'; return `${productName(id)} · ${q === '확인 불가' ? q : `${q}개`}`; }).join(', ') : '—') },
+            { key: 'o', header: '결과', cell: (c) => <Badge tone={c.outcome === 'ok' ? 'neutral' : c.outcome === 'denied' || c.outcome === 'limited' ? 'warning' : 'danger'}>{AI_CALL_OUTCOME_LABEL[c.outcome]}</Badge> },
+          ]}
+          empty={{ title: '아직 호출 기록이 없습니다', desc: 'AI 버튼이나 견적 화면의 원가·납기 분석을 실행하면 여기에 남습니다.' }}
+        />
+      )}
+    </section>
   );
 }

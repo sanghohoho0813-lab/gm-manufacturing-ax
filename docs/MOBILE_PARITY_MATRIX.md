@@ -51,6 +51,7 @@
 | (6회차) 분할 출하 준비(고객 동의 기록) | 주문 상세 출하 영역 `split-open`, 부족분 안내 `split-open-notice` → 창(`split-qty`·`split-method`·`split-contact`·`split-confirm`) | 같은 본문 버튼·같은 창 | 동의 없이는 준비 불가(명령 계층). mobile 테스트 `B-03 on a phone` |
 | (6회차) 잔량 출하 준비 / 출하 처리 | 머리글 `ship-rest` / `order-ship` | 아래 고정 버튼 막대(같은 버튼) | 재고가 남은 수량을 못 덮으면 `(재고 부족)`으로 비활성 |
 | (6회차) 출하 진행 'n / N개 · 남은 n개' | 출하 영역 `ship-progress`, 분할 표시·동의 기록 `split-consent` | 같음 | 포털 주문 상세 `portal-split-note`(내부 메모·기록자 비공개) |
+| (6회차) AI·견적 분석 호출 기록·경고(대표·관리자) | 설정 › AI 상태 `ai-calls`(표), 경고 `ai-burst` | 왼쪽 메뉴 › 설정 › AI 상태 — 같은 내용이 카드 목록으로 | mobile 테스트 `B-16 on a phone`(왼쪽 메뉴 경유) |
 | 원가·손익 탭 | 탭(`?tab=` 주소에 남음) | 같은 탭(가로 스크롤) | 매출·마진 권한 없는 역할(연구원)은 두 화면 모두 안내문, 마진 열 없음 |
 | 시연 코스 카드 ↔ 아래 고정 버튼 막대 | 왼쪽 아래 카드 | 카드·알림이 막대 **위**에 뜸(`--mobile-actions-h` 실측), 막대 버튼 44px | mobile "red team v5.3: the demo-course card…" |
 

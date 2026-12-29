@@ -1,0 +1,45 @@
+'use client';
+
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { AI_BURST_RULE, aiBursts, type AiBurst, type AiCallRecord } from '@/domain/aiAudit';
+import { useTenant } from './TenantProvider';
+import { api } from '../live/session';
+import { AI_AUDIT_EVENT, EMPTY_AI_CALLS, readDemoAiCalls } from './aiAuditStore';
+
+function subscribe(cb: () => void): () => void {
+  window.addEventListener(AI_AUDIT_EVENT, cb);
+  window.addEventListener('storage', cb);
+  return () => {
+    window.removeEventListener(AI_AUDIT_EVENT, cb);
+    window.removeEventListener('storage', cb);
+  };
+}
+
+export type AiCallLog = { status: 'ready' | 'loading' | 'error' | 'forbidden'; calls: AiCallRecord[]; bursts: AiBurst[]; rule: typeof AI_BURST_RULE };
+
+/** Newest first, with the burst warnings (same rule in DEMO and LIVE). */
+export function useAiCallLog(enabled: boolean): AiCallLog {
+  const { mode, ds } = useTenant();
+  const tenantId = ds.meta.tenantId;
+  const demo = useSyncExternalStore(subscribe, () => (mode === 'DEMO' ? readDemoAiCalls(tenantId) : EMPTY_AI_CALLS), () => EMPTY_AI_CALLS);
+  const [live, setLive] = useState<AiCallLog | null>(null);
+  useEffect(() => {
+    if (mode !== 'LIVE' || !enabled) return;
+    let alive = true;
+    setLive(null);
+    api<{ calls: AiCallRecord[]; bursts: AiBurst[] }>('GET', 'audit/ai', undefined, { tenant: ds.meta.slug })
+      .then((r) => {
+        if (!alive) return;
+        if (r.status === 200 && r.body.ok) setLive({ status: 'ready', calls: r.body.calls, bursts: r.body.bursts, rule: AI_BURST_RULE });
+        else setLive({ status: r.status === 403 ? 'forbidden' : 'error', calls: [], bursts: [], rule: AI_BURST_RULE });
+      })
+      .catch(() => alive && setLive({ status: 'error', calls: [], bursts: [], rule: AI_BURST_RULE }));
+    return () => {
+      alive = false;
+    };
+  }, [mode, enabled, ds.meta.slug, ds.meta.revision]);
+  if (mode === 'LIVE') return live ?? { status: 'loading', calls: [], bursts: [], rule: AI_BURST_RULE };
+  const since = Date.now() - 7 * 86_400_000;
+  const calls = [...demo].filter((c) => Date.parse(c.at) >= since).reverse();
+  return { status: 'ready', calls, bursts: aiBursts(calls, new Date().toISOString()), rule: AI_BURST_RULE };
+}

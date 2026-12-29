@@ -13,6 +13,7 @@ import { quoteDecision, type QuoteDecision } from '../quoteDecision';
 
 import type { QuoteLineAnalysis } from '@/domain/engines/quoteAnalysis';
 import { quoteAnalysisFor } from '@/domain/ai/actions';
+import { recordDemoAiCall } from '../../data/aiAuditStore';
 import { api } from '../../live/session';
 import { bpToPct, formatKRW, marginBp } from '@/domain/money';
 import { formatDateTime, formatLocalDate } from '@/domain/calendar';
@@ -295,6 +296,12 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
       return norm.map(() => null);
     }
   }, [mode, allowed, engineDs, actor, now, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // B-16: DEMO records the analysis call like the server does, once the inputs settle (same 350 ms debounce)
+  useEffect(() => {
+    if (mode === 'LIVE' || !allowed || !norm.length) return;
+    const t = setTimeout(() => recordDemoAiCall(actor, 'quote_analysis', { lines: norm }, local.every((x) => x === null) ? 'invalid' : 'ok'), 350);
+    return () => clearTimeout(t);
+  }, [mode, allowed, key, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps
   // the server result is tagged with the inputs it was computed for — a result for OLD inputs is never shown
   const [remote, setRemote] = useState<{ key: string; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
   const seq = useRef(0);

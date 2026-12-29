@@ -4,6 +4,7 @@ import { applyChangeSet } from '@/application/repository';
 import type { ChangeSet } from '@/application/tx';
 import { DomainError } from '@/domain/money';
 import { seedTypeA, GM_SEED_VERSION } from '@/seed/typeA';
+import { clearDemoAiCalls } from './aiAuditStore';
 import { seedTypeB, SME_SEED_VERSION } from '@/seed/typeB';
 
 /**
@@ -97,6 +98,7 @@ export class LocalDemoStore {
 
   /** Demo reset: re-seed THIS tenant only. */
   reset(): DataSet {
+    clearDemoAiCalls(this.def.tenantId); // the demo AI call log belongs to this demo data set
     const ds = this.def.seed(new Date().toISOString());
     this.current = ds;
     this.writeRaw(ds);

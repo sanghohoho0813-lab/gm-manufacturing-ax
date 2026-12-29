@@ -574,3 +574,25 @@ test('B-03 on a phone: split delivery with recorded consent is reachable and usa
   await noHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });
+
+test('B-16 on a phone: the owner reaches the AI call log from the left menu (설정 → AI 상태) and it fits the screen', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.getByTestId('ai-dashboard').first().tap();
+  await expect(page.getByTestId('ai-headline')).toBeVisible(); // the result is in → the call is recorded
+  await page.keyboard.press('Escape');
+  // the same left menu as the PC sidebar → 설정 → the 'AI 상태' tab
+  await page.getByTestId('mobile-menu').tap();
+  const settings = page.locator('[data-testid="mobile-drawer"] [data-nav-item]').last();
+  await settings.scrollIntoViewIfNeeded();
+  await settings.tap();
+  await expect(page).toHaveURL(/\/sme\/ax\/settings$/);
+  await page.getByRole('tab', { name: 'AI 상태' }).tap();
+  const log = page.getByTestId('ai-calls');
+  await expect(log).toBeVisible();
+  await expect(log).toContainText('AI 경영 브리핑');
+  await expect(page.getByTestId('ai-burst-none')).toBeVisible();
+  await noHorizontalOverflow(page);
+  expect(errors).toEqual([]);
+});

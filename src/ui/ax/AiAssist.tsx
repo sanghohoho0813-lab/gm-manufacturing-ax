@@ -9,6 +9,8 @@ import { aiSpot, type AiSpotId } from '@/config/aiSpots';
 import { briefingAsText, type Briefing } from '@/domain/ai/briefings';
 import { aiAllowed, runAiAction, type AiRequest } from '@/domain/ai/actions';
 import { useTenant } from '../data/TenantProvider';
+import { outcomeOf, recordDemoAiCall } from '../data/aiAuditStore';
+import { aiCallKindOf } from '@/domain/aiAudit';
 import { api } from '../live/session';
 import { formatDateTime } from '@/domain/calendar';
 import { useAxHref } from './common';
@@ -53,7 +55,14 @@ export function AiButton({ spot, request, onInsert, insertLabel, size = 'md', cl
       } else {
         // DEMO adapter: the same dispatcher over the browser's isolated demo data
         await new Promise((res) => setTimeout(res, 300));
-        result = runAiAction(engineDs, actor, new Date().toISOString(), req);
+        // B-16: the demo records each call like the server does (who, when, which function, quantity range)
+        try {
+          result = runAiAction(engineDs, actor, new Date().toISOString(), req);
+        } catch (e) {
+          recordDemoAiCall(actor, aiCallKindOf(req), req, outcomeOf(e));
+          throw e;
+        }
+        recordDemoAiCall(actor, aiCallKindOf(req), req, 'ok');
       }
       if (id === seq.current) setB(result);
     } catch (e) {
@@ -96,7 +105,7 @@ export function AiButton({ spot, request, onInsert, insertLabel, size = 'md', cl
           )}
           {error && <p className="rounded-xl bg-danger/10 p-3 text-[0.86rem] text-danger">{error}</p>}
           {!busy && b && <BriefingView b={b} onInsert={onInsert} insertLabel={insertLabel} onClose={() => setOpen(false)} />}
-          <p className="text-[0.72rem] text-muted">사람이 결정할 것: {def.humanDecides}. AI는 금액·계약·생산·안전에 관한 실행을 스스로 하지 않습니다.</p>
+          <p className="text-[0.72rem] text-muted">사람이 결정할 것: {def.humanDecides}. AI는 금액·계약·생산·안전에 관한 실행을 스스로 하지 않습니다. 호출은 누가·언제·어떤 기능으로 실행했는지 기록되어 대표·관리자가 볼 수 있습니다.</p>
         </div>
       </Drawer>
     </>

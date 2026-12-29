@@ -39,7 +39,7 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
   it('migrations are re-runnable and the empty database has no data', async () => {
     await migrate(t.db); // second run must not fail or duplicate
     const v = await t.db.query<{ version: string }>('select version from app.schema_migrations order by version');
-    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment']);
+    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls']);
     for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands']) {
       expect((await t.db.query(`select 1 from app.${table}`)).rowCount).toBe(0);
     }
@@ -343,6 +343,46 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     const coach = await prod.req('POST', 'ai', { tenant: 'sme-live', request: { spot: 'coach' } });
     expect(coach.status).toBe(200);
     expect(JSON.stringify(coach.body)).not.toMatch(/\d[\d,.]*\s*(원|만원|억|천원)/);
+  });
+
+  it('B-16 AI call audit: every AI / quote-analysis call is recorded (also refusals), bursts are flagged, the log is append-only and owner/manager-only', async () => {
+    const before = (await t.db.query<{ n: number }>('select count(*)::int as n from app.ai_calls')).rows[0].n;
+    // the previous test's calls are already recorded, refusals included
+    expect(before).toBeGreaterThan(5);
+    const denied = await t.db.query<{ n: number }>("select count(*)::int as n from app.ai_calls where outcome = 'denied'");
+    expect(denied.rows[0].n).toBeGreaterThanOrEqual(4);
+    // a sales user tries many quantities in a short time
+    for (let i = 0; i < 13; i++) {
+      const r = await sales.req('POST', 'analyze/quote', { tenant: 'sme-live', lines: [{ productId: ids.product, qty: 137 + i * 977, unitPrice: 4200 }], requestedDate: null });
+      expect(r.status).toBe(200);
+    }
+    const rows = await t.db.query<{ member_id: string; kind: string; qty_buckets: string[]; product_ids: string[] }>("select member_id, kind, qty_buckets, product_ids from app.ai_calls where kind = 'quote_analysis' order by at desc limit 13");
+    expect(rows.rows).toHaveLength(13);
+    expect(rows.rows.every((r) => r.product_ids[0] === ids.product)).toBe(true);
+    // ranges only: the exact quantities never reach the log
+    const flat = JSON.stringify(rows.rows);
+    for (let i = 0; i < 13; i++) expect(flat).not.toContain(String(137 + i * 977));
+    // owner sees the log and the burst warning for that member; sales and customers do not get the log
+    const log = await owner.req('GET', 'audit/ai', null, { tenant: 'sme-live' });
+    expect(log.status).toBe(200);
+    const body = log.body as unknown as { calls: { memberId: string; kind: string }[]; bursts: { memberId: string; count: number; kinds: string[] }[] };
+    expect(body.calls.length).toBeGreaterThanOrEqual(before + 13);
+    const salesBurst = body.bursts.find((b) => b.memberId === rows.rows[0].member_id);
+    expect(salesBurst?.count).toBeGreaterThanOrEqual(13);
+    expect(salesBurst?.kinds).toContain('quote_analysis');
+    expect((await sales.req('GET', 'audit/ai', null, { tenant: 'sme-live' })).status).toBe(403);
+    expect((await custA.req('GET', 'audit/ai', null, { tenant: 'sme-live' })).status).toBe(403);
+    // append-only and unreachable with the public database roles
+    await expect(t.db.query("update app.ai_calls set outcome = 'ok'")).rejects.toThrow(/APPEND_ONLY/);
+    await expect(t.db.query('delete from app.ai_calls')).rejects.toThrow(/APPEND_ONLY/);
+    const c = new pg.Client({ connectionString: t.url });
+    await c.connect();
+    for (const role of ['anon', 'authenticated']) {
+      await c.query(`set role ${role}`);
+      await expect(c.query('select * from app.ai_calls')).rejects.toThrow(/permission denied/);
+      await c.query('reset role');
+    }
+    await c.end();
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {

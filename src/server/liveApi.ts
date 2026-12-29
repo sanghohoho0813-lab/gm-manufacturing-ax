@@ -4,7 +4,9 @@ import { projectDataSet } from '@/domain/permissions';
 import { executeCommand } from '@/application/execute';
 import { aiPrecheck, quoteAnalysisFor, quotePrecheck, runAiAction, type AiRequest } from '@/domain/ai/actions';
 import { newId } from '@/application/tx';
-import { PgRepository, addMember, createFirstTenant, exportTenant, restoreTenant, setMemberStatus, type BackupFile } from '@/infrastructure/pg/pgRepository';
+import { PgRepository, addMember, createFirstTenant, exportTenant, listAiCalls, recordAiCall, restoreTenant, setMemberStatus, type BackupFile } from '@/infrastructure/pg/pgRepository';
+import { AI_BURST_RULE, aiBursts, aiCallKindOf, describeAiCall, type AiCallKind, type AiCallOutcome } from '@/domain/aiAudit';
+import { can } from '@/domain/permissions';
 import type { SqlClient } from '@/infrastructure/pg/sql';
 import { RateLimiter, safeEqual, verifyAccessToken, type AuthConfig } from '@/infrastructure/auth';
 
@@ -104,6 +106,37 @@ async function resolve(deps: LiveDeps, req: ApiRequest, tenantSlug?: string): Pr
   return { db, ms, actor: { userId: ms.memberId, role: ms.role, tenantId: ms.tenantId, customerId: ms.customerId, name: ms.name } };
 }
 
+function outcomeOf(e: unknown): AiCallOutcome {
+  if (!(e instanceof DomainError)) return 'error';
+  if (e.code === 'FORBIDDEN') return 'denied';
+  if (e.code === 'RATE_LIMITED') return 'limited';
+  if (e.code === 'INVALID_INPUT' || e.code === 'NOT_FOUND') return 'invalid';
+  return 'error';
+}
+
+/**
+ * B-16: run an AI / quote-analysis call and record it (who, when, what, quantity range, outcome) —
+ * also when it is refused or rate-limited. No record → no result: if the record cannot be written,
+ * the call fails instead of running unaudited.
+ */
+async function audited<T>(db: SqlClient, actor: Actor, kind: AiCallKind, raw: unknown, run: () => Promise<T>): Promise<T> {
+  const what = describeAiCall(kind, raw);
+  const rec = (outcome: AiCallOutcome) => recordAiCall(db, actor.tenantId, { id: newId('aic'), at: new Date().toISOString(), memberId: actor.userId, memberName: actor.name, role: actor.role, kind, ...what, outcome });
+  let result: T;
+  try {
+    result = await run();
+  } catch (e) {
+    try {
+      await rec(outcomeOf(e));
+    } catch (auditErr) {
+      console.error('[live-api] ai audit write failed', auditErr);
+    }
+    throw e;
+  }
+  await rec('ok');
+  return result;
+}
+
 export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiResponse> {
   try {
     const route = `${req.method} ${req.path.join('/')}`;
@@ -175,20 +208,36 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         readLimiter.check(req.clientKey);
         const b = (req.body ?? {}) as Record<string, unknown>;
         const { db, actor, ms } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
-        aiLimiter.check(`ai:${actor.tenantId}:${actor.userId}`);
-        aiPrecheck(b.request, actor, ms.type); // refuse before loading any company data
-        const ds = await new PgRepository(db).load(actor.tenantId);
-        return { status: 200, body: { ok: true, briefing: runAiAction(ds, actor, new Date().toISOString(), b.request as AiRequest) } };
+        const briefing = await audited(db, actor, aiCallKindOf(b.request), b.request, async () => {
+          aiLimiter.check(`ai:${actor.tenantId}:${actor.userId}`);
+          aiPrecheck(b.request, actor, ms.type); // refuse before loading any company data
+          const ds = await new PgRepository(db).load(actor.tenantId);
+          return runAiAction(ds, actor, new Date().toISOString(), b.request as AiRequest);
+        });
+        return { status: 200, body: { ok: true, briefing } };
       }
       case 'POST analyze/quote': {
         // quote analysis for roles that may not see material prices or recipes (e.g. sales)
         readLimiter.check(req.clientKey);
         const b = (req.body ?? {}) as Record<string, unknown>;
         const { db, actor } = await resolve(deps, req, typeof b.tenant === 'string' ? b.tenant : undefined);
-        aiLimiter.check(`ai:${actor.tenantId}:${actor.userId}`);
-        quotePrecheck(actor); // refuse before loading any company data
-        const ds = await new PgRepository(db).load(actor.tenantId);
-        return { status: 200, body: { ok: true, analyses: quoteAnalysisFor(ds, actor, new Date().toISOString(), { lines: b.lines, requestedDate: b.requestedDate ?? null }) } };
+        const analyses = await audited(db, actor, 'quote_analysis', b, async () => {
+          aiLimiter.check(`ai:${actor.tenantId}:${actor.userId}`);
+          quotePrecheck(actor); // refuse before loading any company data
+          const ds = await new PgRepository(db).load(actor.tenantId);
+          return quoteAnalysisFor(ds, actor, new Date().toISOString(), { lines: b.lines, requestedDate: b.requestedDate ?? null });
+        });
+        return { status: 200, body: { ok: true, analyses } };
+      }
+      case 'GET audit/ai': {
+        // B-16: owners and managers review AI / quote-analysis calls and the burst warnings
+        readLimiter.check(req.clientKey);
+        const { db, actor } = await resolve(deps, req, req.query.tenant);
+        if (!can(actor.role, 'audit.read')) throw new DomainError('FORBIDDEN', 'AI 호출 기록은 대표·관리자만 볼 수 있습니다.');
+        const now = new Date().toISOString();
+        const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+        const calls = await listAiCalls(db, actor.tenantId, since, 500);
+        return { status: 200, body: { ok: true, calls, bursts: aiBursts(calls, now), rule: AI_BURST_RULE } };
       }
       case 'GET export': {
         readLimiter.check(req.clientKey);

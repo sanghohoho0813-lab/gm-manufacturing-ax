@@ -39,6 +39,8 @@ Supabase SQL Editor에서 아래 파일을 **번호 순서대로** 실행합니�
 | 2 | `supabase/migrations/002_indexes_integrity.sql` | 인덱스, 상태값 검증, 버전 증가 강제, 생산 게이트, append-only, 재고·LOT 음수 금지(커밋 시) |
 | 3 | `supabase/migrations/003_rls.sql` | RLS 활성 + anon/authenticated 권한 회수(브라우저 키로는 아무것도 못 읽음) |
 | 4 | `supabase/migrations/004_no_seed.sql` | 운영에는 시연 데이터를 넣지 않음(기록만) |
+| 5 | `supabase/migrations/005_partial_shipment.sql` | (6회차) 주문 상태 `partially_shipped`(분할 출하) 허용 — 상태 검증 함수 교체 |
+| 6 | `supabase/migrations/006_ai_calls.sql` | (6회차) AI·견적 분석 호출 기록 표 `app.ai_calls`(추가만 가능, RLS·권한 회수) |
 
 확인: SQL Editor에서 `select * from app.schema_migrations;` → 4행.
 

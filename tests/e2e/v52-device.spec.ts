@@ -95,8 +95,9 @@ test('Q22: desktop gear opens the shared settings; the AX settings screen render
   const drawer = await page.locator('[data-testid="screen-settings"] [role="radio"], [data-testid="screen-settings"] [role="tab"]').count();
   await page.keyboard.press('Escape');
   await page.goto('/sme/ax/settings');
-  const route = await page.locator('[data-testid="screen-settings"] [role="radio"], [data-testid="screen-settings"] [role="tab"]').count();
-  expect(route).toBe(drawer);
+  // the same number of options once the screen has rendered (the device options mount after the shell)
+  expect(drawer).toBeGreaterThanOrEqual(18);
+  await expect(page.locator('[data-testid="screen-settings"] [role="radio"], [data-testid="screen-settings"] [role="tab"]')).toHaveCount(drawer);
 });
 
 test('red team P1: Back walks through history in a preview (no ping-pong between host and frame)', async ({ page }) => {
