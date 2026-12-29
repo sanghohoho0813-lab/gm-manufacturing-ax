@@ -3,7 +3,7 @@ import { reorderSuggestions } from './engines/inventory';
 import { lateRisks, buildSchedule } from './engines/scheduling';
 import { mergeSuggestions } from './engines/batching';
 import { customerInsights } from './engines/crm';
-import { conditionVariance } from './engines/quality';
+import { conditionFocus } from './engines/quality';
 import { priceImpact } from './engines/costing';
 import { monthlyVolumes } from './engines/inventory';
 import { diffDays, hoursBetween, toLocalDate } from './calendar';
@@ -170,23 +170,23 @@ export function coachCandidates(ds: DataSet, nowIso: string): CoachCandidate[] {
   }
 
   // 7. Process condition hot-spot
-  const mixStep = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
-  if (mixStep) {
-    const cv = safe(() => conditionVariance(ds, mixStep.id, 'temperatureC', [20, 25, 30, 35, 40]), null);
-    const high = cv?.bins.find((b) => b.flag === 'high');
+  const focus = safe(() => conditionFocus(ds), null);
+  if (focus) {
+    const cv = focus.cv;
+    const high = cv.bins.find((b) => b.flag === 'high');
     if (high) {
       out.push({
-        key: `condition:${mixStep.id}:temperatureC:${high.label}`,
+        key: `condition:${focus.stepId}:${focus.key}:${high.label}`,
         type: 'condition',
-        title: `${mixStep.name} 온도 ${high.label}°C 구간 점검`,
-        reason: cv!.finding,
+        title: `${focus.stepName} ${focus.key === 'temperatureC' ? '온도' : focus.label} ${high.label}${focus.unit} 구간 점검`,
+        reason: cv.finding,
         expectedEffect: '해당 구간 작업을 표준 조건으로 옮기면 불량 손실을 줄일 수 있는지 확인합니다.',
         method: 'STATISTICAL',
-        inputs: { 구간불량률: `${((high.rateBp ?? 0) / 100).toFixed(1)}%`, 전체불량률: `${((cv!.overallRateBp ?? 0) / 100).toFixed(1)}%`, 배치수: high.batches },
+        inputs: { 구간불량률: `${((high.rateBp ?? 0) / 100).toFixed(1)}%`, 전체불량률: `${((cv.overallRateBp ?? 0) / 100).toFixed(1)}%`, 배치수: high.batches },
         role: 'quality',
         route: '/ax/quality',
         subjectType: 'step',
-        subjectId: mixStep.id,
+        subjectId: focus.stepId,
         priority: 72,
       });
     }

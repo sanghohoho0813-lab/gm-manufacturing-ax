@@ -83,7 +83,12 @@ export function WorkOrderScreen({ id }: { id: string }) {
       )}
       {!simple && (
         <ProgressSteps
-          steps={steps.map((s) => ({ key: s.id, label: s.name }))}
+          steps={
+            // B-12: a work order finished under an earlier process layout keeps showing the steps it really went through
+            wo.status === 'completed' && valid.some((r) => !steps.some((st) => st.id === r.stepId))
+              ? [...new Map(valid.map((r) => [r.stepId, r.stepName])).entries()].map(([key, label]) => ({ key, label }))
+              : steps.map((s) => ({ key: s.id, label: s.name }))
+          }
           current={wo.status === 'planned' ? -1 : wo.currentStepIndex}
           done={wo.status === 'completed'}
           label="공정 진행"

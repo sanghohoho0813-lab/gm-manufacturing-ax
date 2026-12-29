@@ -1,3 +1,4 @@
+import { defaultProcessSteps } from './processTemplates';
 import type { ProcessStepConfig, TenantSettings, TenantType } from '@/domain/types';
 
 /**
@@ -79,15 +80,7 @@ export interface TenantProfile {
   disclosure: string;
 }
 
-const baseSteps = (scale: number): ProcessStepConfig[] => [
-  { id: 'receive', name: '원재료 입고', kind: 'receiving', capacityPerDay: 0, costPerUnit: 0, setupCost: 0, conditionKeys: [], enabled: true },
-  { id: 'weigh', name: '계량·준비', kind: 'material_issue', capacityPerDay: 6000 * scale, costPerUnit: 14, setupCost: 20000, conditionKeys: [], enabled: true },
-  { id: 'mix', name: '배합·가공', kind: 'process', capacityPerDay: 3000 * scale, costPerUnit: 58, setupCost: 120000, conditionKeys: ['temperatureC', 'mixingMin', 'vacuumKPa'], enabled: true },
-  { id: 'fill', name: '충진·조립', kind: 'process', capacityPerDay: 2400 * scale, costPerUnit: 44, setupCost: 60000, conditionKeys: ['fillSpeed'], enabled: true },
-  { id: 'qc', name: '품질검사', kind: 'inspection', capacityPerDay: 3 + scale, costPerUnit: 9, setupCost: 0, conditionKeys: [], enabled: true },
-  { id: 'pack', name: '포장', kind: 'packing', capacityPerDay: 4000 * scale, costPerUnit: 24, setupCost: 10000, conditionKeys: [], enabled: true },
-  { id: 'ship', name: '출하', kind: 'shipping', capacityPerDay: 0, costPerUnit: 0, setupCost: 0, conditionKeys: [], enabled: true },
-];
+const baseSteps = (scale: number): ProcessStepConfig[] => defaultProcessSteps(scale);
 
 export function defaultSettings(type: TenantType): TenantSettings {
   const isA = type === 'materials_rnd';

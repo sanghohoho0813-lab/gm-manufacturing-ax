@@ -11,7 +11,7 @@ import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, Notice, PageHe
 import { Modal, useToast } from '../../components/overlay';
 import { BarChart, HBar } from '../../charts/charts';
 import { AxLink, Explain, Status, useNames } from '../common';
-import { conditionVariance, costOfPoorQuality, defectByProduct, defectByStep, defectPareto, firstPassYield, traceLot } from '@/domain/engines/quality';
+import { conditionFocus, costOfPoorQuality, defectByProduct, defectByStep, defectPareto, firstPassYield, traceLot } from '@/domain/engines/quality';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { addDays, toLocalDate } from '@/domain/calendar';
 import { bpToPct, formatKRW } from '@/domain/money';
@@ -50,15 +50,15 @@ export function QualityScreen() {
     const f = id ? ds.inspections[id] : undefined;
     if (f?.status === 'failed' && mayDispose) setDisp((cur) => cur ?? { ins: f, disposition: 'rework', qty: String(ds.workOrders[f.workOrderId]?.qty ?? ''), reason: '', step: executableSteps(ds).filter((s) => s.kind === 'process').slice(-1)[0]?.id ?? '' });
   }, [sp, ds.inspections, mayRecord]); // eslint-disable-line react-hooks/exhaustive-deps
-  const mixStep = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
   const a = useMemo(() => ({
     byProduct: defectByProduct(eds, addDays(today, -89), today),
     byStep: defectByStep(eds, addDays(today, -89), today),
     pareto: defectPareto(eds, addDays(today, -89), today),
     copq: costOfPoorQuality(eds, addDays(today, -29), today),
     fpy: firstPassYield(eds, addDays(today, -89), today),
-    cond: mixStep ? conditionVariance(eds, mixStep.id, 'temperatureC', [20, 25, 30, 35, 40]) : null,
-  }), [eds, today, mixStep]);
+    focus: conditionFocus(eds),
+  }), [eds, today]);
+  const cond = a.focus?.cv ?? null;
   const trace = lot ? traceLot(eds, lot.trim()) : null;
   const processSteps = executableSteps(ds).filter((s) => s.kind === 'process');
 
@@ -108,12 +108,12 @@ export function QualityScreen() {
             <CardHeader title="불량 원인 파레토(90일)" />
             <div className="px-5 pb-5 pt-3"><HBar items={a.pareto.map((p) => ({ label: p.cause, value: p.qty, tone: 'warning', right: `${p.qty.toLocaleString('ko-KR')}개 · 누적 ${bpToPct(p.cumulativeBp, 0)}` }))} /></div>
           </Card>
-          {a.cond && (
+          {cond && a.focus && (
             <Card className="xl:col-span-2" data-testid="condition-card">
-              <CardHeader title={`${mixStep?.name} 온도 구간별 불량률`} sub="표본(배치) 3건 미만 구간은 판단 보류 · 전체 평균의 1.5배 이상이면 점검 신호" />
+              <CardHeader title={`${a.focus.stepName} ${a.focus.label} 구간별 불량률`} sub="표본(배치) 3건 미만 구간은 판단 보류 · 전체 평균의 1.5배 이상이면 점검 신호" />
               <div className="px-5 pb-5 pt-3">
-                <BarChart ariaLabel="온도 구간별 불량률" data={a.cond.bins.map((b) => ({ label: `${b.label}°C · ${b.batches}배치`, value: (b.rateBp ?? 0) / 100, tone: b.flag === 'high' ? 'danger' : b.flag === 'insufficient' ? 'muted' : 'primary' }))} format={(v) => `${v.toFixed(1)}%`} height={150} />
-                <Notice tone={a.cond.bins.some((b) => b.flag === 'high') ? 'warning' : 'info'} title={a.cond.finding}>전체 평균 불량률 {bpToPct(a.cond.overallRateBp)} · 원인 확정이 아니라 점검이 필요한 구간을 알려주는 통계 신호입니다.</Notice>
+                <BarChart ariaLabel={`${a.focus.label} 구간별 불량률`} data={cond.bins.map((b) => ({ label: `${b.label}${a.focus!.unit} · ${b.batches}배치`, value: (b.rateBp ?? 0) / 100, tone: b.flag === 'high' ? 'danger' : b.flag === 'insufficient' ? 'muted' : 'primary' }))} format={(v) => `${v.toFixed(1)}%`} height={150} />
+                <Notice tone={cond.bins.some((b) => b.flag === 'high') ? 'warning' : 'info'} title={cond.finding}>전체 평균 불량률 {bpToPct(cond.overallRateBp)} · 원인 확정이 아니라 점검이 필요한 구간을 알려주는 통계 신호입니다.</Notice>
               </div>
             </Card>
           )}

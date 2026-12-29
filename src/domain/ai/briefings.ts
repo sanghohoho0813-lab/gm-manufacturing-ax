@@ -12,7 +12,7 @@ const formatKRWCompact = fmtCompact;
 import { buildSchedule, lateRisks } from '../engines/scheduling';
 import { mergeSuggestions } from '../engines/batching';
 import { agedStock, reorderSuggestions, shortagesFor, stockPositions } from '../engines/inventory';
-import { conditionVariance, costOfPoorQuality, defectPareto } from '../engines/quality';
+import { conditionFocus, costOfPoorQuality, defectPareto } from '../engines/quality';
 import { customerInsights, quoteConversion } from '../engines/crm';
 import { coachCandidates, missionsForRole, type CoachCandidate } from '../coach';
 import { redactMoneyText } from '../permissions';
@@ -206,27 +206,28 @@ export function qualityBriefing(ds: DataSet, nowIso: string, opts: { money?: boo
   const from = addDays(today, -29);
   const pareto = defectPareto(ds, from, today);
   const copq = costOfPoorQuality(ds, from, today);
-  const mix = ds.settings.processSteps.find((s) => s.enabled && s.kind === 'process' && s.conditionKeys.includes('temperatureC'));
-  const cond = mix ? conditionVariance(ds, mix.id, 'temperatureC', [20, 25, 30, 35, 40]) : null;
+  const focus = conditionFocus(ds);
+  const cond = focus?.cv ?? null;
+  const condName = focus ? focus.label : '';
   const flagged = cond?.bins.find((b) => b.flag === 'high');
   const pendingIns = Object.values(ds.inspections).filter((i) => i.status === 'pending' || i.status === 'failed');
   const top = pareto[0];
   const points: Briefing['points'] = [];
   if (top) points.push({ text: `불량 1위 원인: ${top.cause} ${top.qty.toLocaleString('ko-KR')}개 (전체의 ${bpToPct(top.shareBp)})${pareto[1] ? ` · 2위 ${pareto[1].cause} ${bpToPct(pareto[1].shareBp)}` : ''}`, tone: 'warning' });
-  if (flagged && cond) points.push({ text: `조건 신호: 배합 온도 ${flagged.label} 구간 불량률 ${bpToPct(flagged.rateBp)} — 전체 평균 ${bpToPct(cond.overallRateBp)}의 1.5배 이상 (배치 ${flagged.batches}건, 인과관계는 미확정)`, tone: 'danger' });
-  else if (cond) points.push({ text: `배합 온도 구간별 불량률에 뚜렷한 차이 없음(표본 3배치 미만 구간은 판단 보류)` });
+  if (flagged && cond) points.push({ text: `조건 신호: ${condName} ${flagged.label}${focus?.unit ?? ''} 구간 불량률 ${bpToPct(flagged.rateBp)} — 전체 평균 ${bpToPct(cond.overallRateBp)}의 1.5배 이상 (배치 ${flagged.batches}건, 인과관계는 미확정)`, tone: 'danger' });
+  else if (cond) points.push({ text: `${condName} 구간별 불량률에 뚜렷한 차이 없음(표본 3배치 미만 구간은 판단 보류)` });
   if (opts.money !== false) points.push({ text: `최근 30일 품질 손실 ${formatKRWCompact(copq.total)} — 재작업 ${formatKRWCompact(copq.reworkCost)}, 폐기·공정불량 ${formatKRWCompact(copq.scrapCost)}${copq.cancelledBatchCost ? `, 취소 배치 ${formatKRWCompact(copq.cancelledBatchCost)}` : ''}` });
   else if (copq.reworkUnits || copq.scrapUnits) points.push({ text: `최근 30일 재작업 ${copq.reworkUnits.toLocaleString('ko-KR')}개 · 폐기·공정불량 ${copq.scrapUnits.toLocaleString('ko-KR')}개 (손실 금액은 권한상 표시 안 함)` });
   if (pendingIns.length) points.push({ text: `판정·처리 대기 검사 ${pendingIns.length}건 — 대기 중에는 포장·출하가 멈춥니다`, tone: 'warning' });
-  const focus = flagged ? `배합 온도 ${flagged.label} 구간 관리 기준 재확인` : top ? `“${top.cause}” 발생 공정 점검` : null;
+  const nextFocus = flagged ? `${condName} ${flagged.label}${focus?.unit ?? ''} 구간 관리 기준 재확인` : top ? `“${top.cause}” 발생 공정 점검` : null;
   return {
     ...base('quality', 'AI 품질 브리핑', nowIso, '파레토 + 조건 구간 통계(표본 수 병기) — 외부 AI 미연결'),
-    headline: focus ? `이번 주 품질 과제 1개: ${focus}` : '최근 30일 기록된 불량이 없습니다.',
+    headline: nextFocus ? `이번 주 품질 과제 1개: ${nextFocus}` : '최근 30일 기록된 불량이 없습니다.',
     points,
     decisions: ['원인 판정(현장 확인 후)', '작업 표준·조건 변경 여부', '대기 검사 처리 순서'],
     actions: [{ label: '불량 원인 분석', to: 'quality' }],
-    draft: focus ? { label: '현장 점검표', text: [`[이번 주 품질 점검] ${focus}`, `1. ${top ? `${top.cause} 발생 LOT의 공정 조건 기록 확인` : '공정 조건 기록 확인'}`, `2. ${flagged ? `배합 온도 ${flagged.label} 구간 작업 시 온도 기록 주기 단축` : '설비·원료 LOT 변경 이력 확인'}`, '3. 재발 시 검사 표본 확대, 결과는 공정 실적 메모에 기록', '※ 위 신호는 통계적 경향이며 원인 판정은 품질 담당이 합니다.'].join('\n') } : undefined,
-    basis: ['공정 실적 불량 수량·원인(30일)', '공정 조건(배합 온도) 구간별 불량률', '검사 처리 기록'],
+    draft: nextFocus ? { label: '현장 점검표', text: [`[이번 주 품질 점검] ${nextFocus}`, `1. ${top ? `${top.cause} 발생 LOT의 공정 조건 기록 확인` : '공정 조건 기록 확인'}`, `2. ${flagged ? `배합 온도 ${flagged.label} 구간 작업 시 온도 기록 주기 단축` : '설비·원료 LOT 변경 이력 확인'}`, '3. 재발 시 검사 표본 확대, 결과는 공정 실적 메모에 기록', '※ 위 신호는 통계적 경향이며 원인 판정은 품질 담당이 합니다.'].join('\n') } : undefined,
+    basis: ['공정 실적 불량 수량·원인(30일)', `공정 조건(${condName || '기록된 조건'}) 구간별 불량률`, '검사 처리 기록'],
   };
 }
 

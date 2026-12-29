@@ -2,6 +2,7 @@ import type { DataSet, LocalDate } from '../types';
 import { toLocalDate } from '../calendar';
 import { roundHalfUp } from '../money';
 import { costBreakdown } from './costing';
+import { CONDITION_META } from '../conditions';
 
 /**
  * Quality analytics (STATISTICAL — descriptive statistics with explicit sample sizes).
@@ -136,6 +137,42 @@ export function conditionVariance(ds: DataSet, stepId: string, conditionKey: str
       ? '일부 구간은 표본(배치)이 부족해 판단을 보류합니다.'
       : '구간별 불량률 차이가 기준(1.5배) 미만입니다.';
   return { stepId, conditionKey, overallRateBp: overall, bins, finding };
+}
+
+/**
+ * B-12: which recorded process condition the quality analysis looks at. The temperature of a mixing step stays the
+ * default (fixed bands 20~40°C, unchanged); with other process templates (assembly torque, CNC spindle speed, mould
+ * temperature …) the condition with the most records is used and its bands are 4 equal ranges over the recorded values.
+ */
+export interface ConditionFocus { stepId: string; stepName: string; key: string; label: string; unit: string; cv: ConditionVariance }
+
+function niceStep(raw: number): number {
+  const p = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= raw) return m * p;
+  return 10 * p;
+}
+
+export function conditionFocus(ds: DataSet): ConditionFocus | null {
+  const steps = ds.settings.processSteps.filter((s) => s.enabled && s.kind === 'process' && s.conditionKeys.length);
+  const meta = (key: string) => ({ label: CONDITION_META[key]?.label ?? key, unit: CONDITION_META[key]?.unit ?? '' });
+  const temp = steps.find((s) => s.conditionKeys.includes('temperatureC'));
+  if (temp) return { stepId: temp.id, stepName: temp.name, key: 'temperatureC', ...meta('temperatureC'), cv: conditionVariance(ds, temp.id, 'temperatureC', [20, 25, 30, 35, 40]) };
+  const recs = validRecords(ds);
+  let best: { stepId: string; stepName: string; key: string; values: number[] } | null = null;
+  for (const s of steps)
+    for (const k of s.conditionKeys) {
+      const values = recs.filter((r) => r.stepId === s.id && typeof r.conditions[k] === 'number').map((r) => r.conditions[k]);
+      if (!best || values.length > best.values.length) best = { stepId: s.id, stepName: s.name, key: k, values };
+    }
+  if (!best || best.values.length < 2) return null;
+  const min = Math.min(...best.values);
+  const max = Math.max(...best.values);
+  if (max === min) return null;
+  const step = niceStep((max - min) / 4);
+  const start = Math.floor(min / step) * step;
+  const edges = [start];
+  while (edges[edges.length - 1] < max) edges.push(Math.round((edges[edges.length - 1] + step) * 1000) / 1000);
+  return { stepId: best.stepId, stepName: best.stepName, key: best.key, ...meta(best.key), cv: conditionVariance(ds, best.stepId, best.key, edges) };
 }
 
 export interface PoorQualityCost {

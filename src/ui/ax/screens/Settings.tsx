@@ -1,10 +1,11 @@
 'use client';
 
+import { PROCESS_TEMPLATES } from '@/config/processTemplates';
 import { ScreenSettingsPanel } from '../../shell/ScreenSettings';
 import { AI_SPOTS } from '@/config/aiSpots';
 import { useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, Download, Upload } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, DemoBadge, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Select, Tabs, cx } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
@@ -171,6 +172,11 @@ export function SettingsScreen() {
         <Card className="p-5">
           <div className="mb-1 font-bold">제조 공정 (다른 업종에 맞게 이름·순서·능력·비용 변경)</div>
           <p className="mb-4 text-[0.8rem] text-muted">작업 공정 순서: 자재 투입(계량) → 가공(1개 이상) → 품질검사(1개) → 포장. 진행 중인 작업지시가 있으면 순서·구성 변경은 막히고 이름·능력·비용만 바꿀 수 있습니다.</p>
+          <ProcessTemplatePicker
+            scale={ds.meta.type === 'materials_rnd' ? 6 : 1}
+            running={Object.values(ds.workOrders).filter((w) => ['released', 'in_progress', 'qc_hold'].includes(w.status)).length}
+            onPick={(next) => setSteps(next)}
+          />
           <div className="relative overflow-x-auto">
             <table className="w-full min-w-[820px] text-[0.84rem]" data-testid="process-editor">
               <thead className="text-left text-[0.74rem] text-muted"><tr><th className="py-1">순서</th><th>공정 이름</th><th>유형</th><th className="text-right">일 처리능력</th><th className="text-right">단위 가공비</th><th className="text-right">셋업비</th><th className="text-center">사용</th></tr></thead>
@@ -321,5 +327,32 @@ function AiCallLogView() {
         />
       )}
     </section>
+  );
+}
+
+/** B-12: fill the editor with an industry layout; nothing is saved until 저장 (same validation as a manual edit). */
+function ProcessTemplatePicker({ scale, running, onPick }: { scale: number; running: number; onPick: (steps: ProcessStepConfig[]) => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <div className="mb-4 rounded-xl border border-line bg-canvas p-3" data-testid="process-templates">
+      <div className="text-[0.84rem] font-semibold">업종 공정 템플릿으로 채우기</div>
+      <p className="mt-0.5 text-[0.76rem] text-muted">아래 표에만 채워지고 <b>저장을 눌러야 적용</b>됩니다. 능력·비용은 출발점(가상 예시)이니 회사 실제 값으로 바꿔 주세요. 제품별 원재료 구성(배합·부품표)은 바뀌지 않습니다.{running > 0 && ` 지금 진행 중인 작업지시 ${running}건이 있어 공정 구성이 다른 템플릿은 저장되지 않습니다(완료·취소 후 적용).`}</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {PROCESS_TEMPLATES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => { onPick(t.steps(scale)); setPicked(t.id); }}
+            aria-pressed={picked === t.id}
+            className={`press min-h-[44px] rounded-xl border p-3 text-left ${picked === t.id ? 'border-primary bg-primary/10' : 'border-line bg-raised hover:bg-canvas'}`}
+            data-testid={`process-template-${t.id}`}
+          >
+            <div className="flex items-center gap-1.5 text-[0.84rem] font-semibold">{picked === t.id && <CheckCircle2 className="h-4 w-4 text-primary" aria-hidden />}{t.name}</div>
+            <div className="mt-0.5 text-[0.74rem] text-muted">{t.desc}</div>
+          </button>
+        ))}
+      </div>
+      {picked && <p className="mt-2 text-[0.78rem] text-ink-2" data-testid="process-template-picked">“{PROCESS_TEMPLATES.find((t) => t.id === picked)?.name}” 공정을 표에 채웠습니다 — 확인 후 저장하세요.</p>}
+    </div>
   );
 }

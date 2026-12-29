@@ -62,6 +62,7 @@
 | (6회차 B-03) AX: 고객 클레임 조사·처리 | 품질 화면 `고객 클레임` 탭 `claims-panel` → `claim-sheet`(추적·보류·반품 입고·처리 결정), 대시보드 `dashboard-claims` | 왼쪽 메뉴 → 품질 → 같은 탭·같은 시트(보류 줄 전체 44px) | mobile `B-03 on a phone` |
 | (6회차 B-03) AX: 고객 클레임 대신 기록 | 주문 상세 출하 줄 `claim-record-SH-…`(전달 방법·고객 담당자 필수) | 같은 줄 버튼(세로 배치) | E2E `B-03 claims: staff record` |
 | (6회차 B-06) AX: 채택 후 효과 확인 | 오늘의 AX `effect-list`(추천별 전후 7·14일 카드) | 왼쪽 메뉴 → 오늘의 AX → 같은 카드(한 열) | E2E `B-06` · mobile `B-06 on a phone` |
+| (6회차 B-12) AX: 공정 템플릿 | 설정 → 공정 설정 `process-templates`(4종 카드) | 왼쪽 메뉴 → 설정 → 공정 설정 → 같은 카드(44px, 한 열/두 열) | E2E `B-12` · mobile `B-12 on a phone` |
 | (6회차 B-04) LIVE 로그아웃 | AX 머리글 `live-signout`, 포털 머리글 `portal-signout`(lg 이상) | 왼쪽 메뉴 상단 `drawer-signout`(AX·포털) | LIVE E2E `B-04 LIVE…`(PC 머리글 + Pixel 7 왼쪽 메뉴) — DEMO에는 없음(로그인 없음) |
 | (6회차 악마판사) 준비된 출하 되돌리기 / 남은 수량 예정일 | 출하 목록 `ship-unprepare` → `unprepare-sheet`(`unprepare-reason`·`unprepare-confirm`), 분할 창 `split-rest-date` | 같음 | mobile 테스트 `B-03 follow-up on a phone` |
 | (6회차 악마판사) 재고 부족 거절 → 일부 먼저 출하 | 오류 아래 `split-open-error` | 같음(본문) | E2E `B-03 split delivery` |
