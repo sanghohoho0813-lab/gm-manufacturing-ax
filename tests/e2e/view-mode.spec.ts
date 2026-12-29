@@ -210,3 +210,17 @@ test('CSP nonce (B-04): every page response carries its own script nonce and no 
   expect(r.pwned, 'injected handler must not run').toBeUndefined();
   expect(r.blocked, 'the browser reports the blocked handler').toBe(1);
 });
+
+test('CSP floor (red team round 6): responses outside the page middleware still forbid inline scripts; a document prefetch gets the nonce policy', async ({ request }) => {
+  const policyOf = (h: Record<string, string>) => h['content-security-policy'] ?? '';
+  const directive = (p: string, name: string) => p.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+  for (const path of ['/api/nothing-here', '/assets/nothing-here.png']) {
+    const p = policyOf((await request.get(path)).headers());
+    expect(directive(p, 'script-src'), path).toBe("script-src 'self'");
+    expect(directive(p, 'default-src'), path).toBe("default-src 'self'");
+    expect(directive(p, 'connect-src'), path).toBe("connect-src 'self'");
+    expect(directive(p, 'script-src'), path).not.toContain('unsafe-inline');
+  }
+  const pre = (await request.get('/sme/ax', { headers: { Purpose: 'prefetch' } })).headers()['content-security-policy'] ?? '';
+  expect(pre).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{16,}' 'strict-dynamic'/);
+});

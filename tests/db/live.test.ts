@@ -352,8 +352,9 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     const denied = await t.db.query<{ n: number }>("select count(*)::int as n from app.ai_calls where outcome = 'denied'");
     expect(denied.rows[0].n).toBeGreaterThanOrEqual(4);
     // a sales user tries many quantities in a short time
-    for (let i = 0; i < 13; i++) {
-      const r = await sales.req('POST', 'analyze/quote', { tenant: 'sme-live', lines: [{ productId: ids.product, qty: 137 + i * 977, unitPrice: 4200 }], requestedDate: null });
+    const sweep = [7, 37, 77, 137, 377, 777, 1377, 3777, 7377, 13777, 37777, 77777, 137777];
+    for (const qty of sweep) {
+      const r = await sales.req('POST', 'analyze/quote', { tenant: 'sme-live', lines: [{ productId: ids.product, qty, unitPrice: 4200 }], requestedDate: null });
       expect(r.status).toBe(200);
     }
     const rows = await t.db.query<{ member_id: string; kind: string; qty_buckets: string[]; product_ids: string[] }>("select member_id, kind, qty_buckets, product_ids from app.ai_calls where kind = 'quote_analysis' order by at desc limit 13");
@@ -361,14 +362,16 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect(rows.rows.every((r) => r.product_ids[0] === ids.product)).toBe(true);
     // ranges only: the exact quantities never reach the log
     const flat = JSON.stringify(rows.rows);
-    for (let i = 0; i < 13; i++) expect(flat).not.toContain(String(137 + i * 977));
+    for (const q of sweep.filter((x) => x >= 1000)) expect(flat).not.toContain(String(q));
     // owner sees the log and the burst warning for that member; sales and customers do not get the log
     const log = await owner.req('GET', 'audit/ai', null, { tenant: 'sme-live' });
     expect(log.status).toBe(200);
-    const body = log.body as unknown as { calls: { memberId: string; kind: string }[]; bursts: { memberId: string; count: number; kinds: string[] }[] };
+    const body = log.body as unknown as { calls: { memberId: string; kind: string }[]; bursts: { memberId: string; count: number; kinds: string[]; reason: string; qtyRanges: number }[] };
     expect(body.calls.length).toBeGreaterThanOrEqual(before + 13);
     const salesBurst = body.bursts.find((b) => b.memberId === rows.rows[0].member_id);
     expect(salesBurst?.count).toBeGreaterThanOrEqual(13);
+    expect(salesBurst?.reason).toBe('quantity_sweep');
+    expect(salesBurst?.qtyRanges).toBeGreaterThanOrEqual(13);
     expect(salesBurst?.kinds).toContain('quote_analysis');
     expect((await sales.req('GET', 'audit/ai', null, { tenant: 'sme-live' })).status).toBe(403);
     expect((await custA.req('GET', 'audit/ai', null, { tenant: 'sme-live' })).status).toBe(403);

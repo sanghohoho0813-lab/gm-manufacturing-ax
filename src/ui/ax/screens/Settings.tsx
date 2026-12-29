@@ -281,15 +281,21 @@ function AiCallLogView() {
     <section className="space-y-3" data-testid="ai-calls">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[1.05rem] font-bold">AI·견적 분석 호출 기록 <span className="text-[0.82rem] font-normal text-muted">최근 7일 · {log.calls.length}건</span></h2>
-        <span className="text-[0.76rem] text-muted">경고 기준: 한 사람이 {log.rule.windowMinutes}분 안에 {log.rule.calls}회 이상(최근 {log.rule.lookbackHours}시간, 고정 규칙)</span>
+        <span className="text-[0.76rem] text-muted">경고 기준(고정 규칙, 최근 {log.rule.lookbackHours}시간): 한 사람이 {log.rule.windowMinutes}분 안에 서로 다른 제품·수량 범위 {log.rule.distinctQty}가지 이상 조회, 또는 AI 기능 {log.rule.calls}회 이상</span>
       </div>
       {log.status === 'loading' && <p className="text-[0.84rem] text-muted">불러오는 중…</p>}
       {log.status === 'error' && <Notice tone="danger" title="호출 기록을 불러오지 못했습니다">잠시 후 다시 열어 주세요. 기록 자체는 서버에 남아 있습니다.</Notice>}
       {log.status === 'forbidden' && <Notice tone="warning" title="대표·관리자만 볼 수 있습니다" />}
       {log.status === 'ready' && (log.bursts.length > 0 ? (
         log.bursts.map((b) => (
-          <Notice key={b.memberId} tone="warning" title={`${b.memberName}(${ROLE_LABEL[b.role]}) — ${b.count}회 / ${log.rule.windowMinutes}분 이내`}>
-            <span data-testid="ai-burst">{formatDateTime(b.from)} ~ {formatDateTime(b.to)} · {b.kinds.map((k) => AI_CALL_KIND_LABEL[k]).join(', ')}{b.qtyRanges > 0 && ` · 제품·수량 범위 조합 ${b.qtyRanges}가지`}. 짧은 시간에 호출이 많습니다 — 수량을 바꿔 가며 원료 사용량을 추정하는 용도일 수 있으니 업무 목적을 확인해 보세요. 기록만 하고 자동으로 막지는 않습니다(분당 호출 한도는 별도).</span>
+          <Notice key={b.memberId} tone="warning" title={b.reason === 'quantity_sweep' ? `${b.memberName}(${ROLE_LABEL[b.role]}) — ${log.rule.windowMinutes}분 안에 제품·수량 범위 ${b.qtyRanges}가지를 조회` : `${b.memberName}(${ROLE_LABEL[b.role]}) — AI 기능 ${b.count}회 / ${log.rule.windowMinutes}분 이내`}>
+            <span data-testid="ai-burst">
+              {formatDateTime(b.from)} ~ {formatDateTime(b.to)} · {b.kinds.map((k) => AI_CALL_KIND_LABEL[k]).join(', ')}.{' '}
+              {b.reason === 'quantity_sweep'
+                ? '여러 수량으로 원가 분석을 바꿔 가며 조회했습니다 — 원료 사용량을 추정하는 용도일 수도 있으니 업무 목적(여러 견적 비교 등)을 확인해 보세요.'
+                : 'AI 기능 호출이 많습니다 — 정상 업무일 수 있습니다. 필요하면 사용 목적을 확인해 보세요.'}{' '}
+              기록만 하고 자동으로 막지는 않습니다(분당 호출 한도는 별도).
+            </span>
           </Notice>
         ))
       ) : (

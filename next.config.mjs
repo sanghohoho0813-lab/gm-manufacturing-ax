@@ -21,6 +21,13 @@ const buildSha = (() => {
  * framing, no <base> hijack. Two CSP headers intersect, so on pages the stricter middleware policy rules.
  */
 const baseCsp = ["frame-ancestors 'self'", "object-src 'none'", "base-uri 'self'"].join('; ');
+/**
+ * Responses the middleware never sees (API, static files and anything 404 under those paths — Next serves its
+ * HTML not-found page there): a full policy with NO inline scripts. Pages are not given this one, because a
+ * second policy without their nonce would block their own bootstrap (two CSP headers intersect).
+ * (red team round 6: these responses had no script/connect policy at all.)
+ */
+const strictCsp = ["default-src 'self'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"].join('; ');
 
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -38,7 +45,15 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    // later entries override earlier ones for the same header key on matching paths
+    const strict = [{ key: 'Content-Security-Policy', value: strictCsp }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      { source: '/api/:path*', headers: strict },
+      { source: '/assets/:path*', headers: strict },
+      { source: '/_next/:path*', headers: strict },
+      { source: '/favicon.svg', headers: strict },
+    ];
   },
 };
 

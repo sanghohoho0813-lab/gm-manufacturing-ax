@@ -255,7 +255,7 @@ export async function recordAiCall(db: SqlClient, tenantId: string, r: AiCallRec
 export async function listAiCalls(db: SqlClient, tenantId: string, sinceIso: string, limit = 500): Promise<AiCallRecord[]> {
   const res = await db.query<{ id: string; at: Date | string; member_id: string; member_name: string; role: AiCallRecord['role']; kind: AiCallRecord['kind']; product_ids: string[]; qty_buckets: string[]; outcome: AiCallRecord['outcome'] }>(
     'select id, at, member_id, member_name, role, kind, product_ids, qty_buckets, outcome from app.ai_calls where tenant_id = $1 and at >= $2 order by at desc limit $3',
-    [tenantId, sinceIso, Math.min(Math.max(1, limit), 2000)],
+    [tenantId, sinceIso, Math.min(Math.max(1, limit), 20_000)],
   );
   return res.rows.map((x) => ({ id: x.id, at: new Date(x.at).toISOString(), memberId: x.member_id, memberName: x.member_name, role: x.role, kind: x.kind, productIds: x.product_ids ?? [], qtyBuckets: x.qty_buckets ?? [], outcome: x.outcome }));
 }

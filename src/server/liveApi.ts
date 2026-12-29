@@ -119,6 +119,8 @@ function outcomeOf(e: unknown): AiCallOutcome {
  * also when it is refused or rate-limited. No record → no result: if the record cannot be written,
  * the call fails instead of running unaudited.
  */
+const lastLimitedLog = new Map<string, number>();
+
 async function audited<T>(db: SqlClient, actor: Actor, kind: AiCallKind, raw: unknown, run: () => Promise<T>): Promise<T> {
   const what = describeAiCall(kind, raw);
   const rec = (outcome: AiCallOutcome) => recordAiCall(db, actor.tenantId, { id: newId('aic'), at: new Date().toISOString(), memberId: actor.userId, memberName: actor.name, role: actor.role, kind, ...what, outcome });
@@ -126,10 +128,17 @@ async function audited<T>(db: SqlClient, actor: Actor, kind: AiCallKind, raw: un
   try {
     result = await run();
   } catch (e) {
-    try {
-      await rec(outcomeOf(e));
-    } catch (auditErr) {
-      console.error('[live-api] ai audit write failed', auditErr);
+    // a client hammering the rate limit is logged once a minute per member, not once per refused request
+    const outcome = outcomeOf(e);
+    const k = `${actor.tenantId}|${actor.userId}`;
+    const repeatLimited = outcome === 'limited' && Date.now() - (lastLimitedLog.get(k) ?? 0) < 60_000;
+    if (!repeatLimited) {
+      if (outcome === 'limited') lastLimitedLog.set(k, Date.now());
+      try {
+        await rec(outcome);
+      } catch (auditErr) {
+        console.error('[live-api] ai audit write failed', auditErr);
+      }
     }
     throw e;
   }
@@ -237,7 +246,9 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         const now = new Date().toISOString();
         const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
         const calls = await listAiCalls(db, actor.tenantId, since, 500);
-        return { status: 200, body: { ok: true, calls, bursts: aiBursts(calls, now), rule: AI_BURST_RULE } };
+        // warnings are judged on every call of the look-back window, not only on the newest 500 shown
+        const recent = await listAiCalls(db, actor.tenantId, new Date(Date.now() - AI_BURST_RULE.lookbackHours * 3_600_000).toISOString(), 20_000);
+        return { status: 200, body: { ok: true, calls, bursts: aiBursts(recent, now), rule: AI_BURST_RULE } };
       }
       case 'GET export': {
         readLimiter.check(req.clientKey);

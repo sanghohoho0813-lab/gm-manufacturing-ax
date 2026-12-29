@@ -19,16 +19,17 @@ test('B-16: AI and quote-analysis calls are recorded; a burst is flagged for the
   await expect(log).toBeVisible();
   await expect(log).toContainText('AI 경영 브리핑');
   await expect(page.getByTestId('ai-burst-none')).toBeVisible();
-  // simulate a member who ran the quote analysis 14 times in 7 minutes (as the server would record it)
+  // simulate a member who tried 8 different quantity ranges of one product in 4 minutes (as the server would record it)
   await page.evaluate(() => {
     const now = Date.now();
-    const calls = Array.from({ length: 14 }, (_, i) => ({ id: `aic_t${i}`, at: new Date(now - (14 - i) * 30_000).toISOString(), memberId: 'sme_u_sales', memberName: '시연 영업', role: 'sales', kind: 'quote_analysis', productIds: ['sme_pr100'], qtyBuckets: [i % 2 ? '100~999' : '1천~1만 미만'], outcome: 'ok' }));
+    const ranges = ['1', '2~4', '5~9', '10~19', '20~49', '50~99', '100~199', '200~499'];
+    const calls = ranges.map((q, i) => ({ id: `aic_t${i}`, at: new Date(now - (8 - i) * 30_000).toISOString(), memberId: 'sme_u_sales', memberName: '시연 영업', role: 'sales', kind: 'quote_analysis', productIds: ['sme_pr100'], qtyBuckets: [q], outcome: 'ok' }));
     const key = 'gmx:aiaudit:v1:demo-sme';
     localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key) ?? '[]'), ...calls]));
   });
   await page.reload();
   await expect(page.getByTestId('ai-burst')).toBeVisible();
-  await expect(page.getByTestId('ai-calls')).toContainText('14회 / 10분 이내');
+  await expect(page.getByTestId('ai-calls')).toContainText('10분 안에 제품·수량 범위 8가지를 조회');
   await expect(page.getByTestId('ai-calls')).toContainText('견적 원가·납기 분석');
   // sales may open the AI tab (what each button does) but not the call log
   await setRole(page, 'sme_u_sales');
