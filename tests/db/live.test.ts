@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { ApiUser, SETUP_CODE, cmdId, createTestDb, depsFor, pgAvailable, tokenFor, type TestDb } from './helpers';
 import { handleLive, type LiveDeps } from '@/server/liveApi';
-import { PgRepository, exportTenant, restoreTenant, type BackupFile } from '@/infrastructure/pg/pgRepository';
+import { PgRepository, exportTenant, recordAiCall, restoreTenant, type BackupFile } from '@/infrastructure/pg/pgRepository';
 import { migrate } from '@/infrastructure/pg/sql';
 import { stockPositions } from '@/domain/engines/inventory';
 import { addWorkDays, toLocalDate } from '@/domain/calendar';
@@ -39,7 +39,7 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
   it('migrations are re-runnable and the empty database has no data', async () => {
     await migrate(t.db); // second run must not fail or duplicate
     const v = await t.db.query<{ version: string }>('select version from app.schema_migrations order by version');
-    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls']);
+    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key']);
     for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands']) {
       expect((await t.db.query(`select 1 from app.${table}`)).rowCount).toBe(0);
     }
@@ -435,6 +435,9 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
 
   it('backup → restore into a NEW tenant reproduces the data; corrupted backups change nothing; tenants stay isolated', async () => {
     const tenant = (await t.db.query<{ id: string }>("select id from app.tenants where slug = 'sme-live'")).rows[0].id;
+    // (red team round 6) the AI call audit is part of the company's records: it travels with the backup
+    await recordAiCall(t.db, tenant, { id: 'aic_backup_probe', at: new Date().toISOString(), memberId: 'm_x', memberName: '백업 확인', role: 'sales', kind: 'quote_analysis', productIds: ['p1'], qtyBuckets: ['100~199'], outcome: 'ok' });
+    const aiBefore = (await t.db.query<{ n: number }>('select count(*)::int as n from app.ai_calls where tenant_id = $1', [tenant])).rows[0].n;
     const exp = await owner.req('GET', 'export', null, { tenant: 'sme-live' });
     expect(exp.status).toBe(200);
     const backup = exp.body as BackupFile;
@@ -442,11 +445,16 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     // corrupted file: nothing is created
     const before = (await t.db.query('select count(*)::int as n from app.tenants')).rows[0].n;
     await expect(restoreTenant(t.db, { ...backup, records: backup.records.slice(1) }, 'broken-restore')).rejects.toThrow(/손상|INVALID/);
+    await expect(restoreTenant(t.db, { ...backup, aiCalls: [] }, 'broken-restore2')).rejects.toThrow(/손상|INVALID/);
     expect((await t.db.query('select count(*)::int as n from app.tenants')).rows[0].n).toBe(before);
     // restore requires the admin setup code
     expect((await owner.req('POST', 'restore', { backup, newSlug: 'restored-co', setupCode: 'nope-nope-nope' })).status).toBe(403);
     expect((await owner.req('POST', 'restore', { backup, newSlug: 'restored-co', setupCode: SETUP_CODE })).status).toBe(201);
     const restoredId = (await t.db.query<{ id: string }>("select id from app.tenants where slug = 'restored-co'")).rows[0].id;
+    expect(backup.aiCalls?.length).toBe(aiBefore);
+    // same ids under a new company: keyed per company (migration 007), so no collision with the original rows
+    expect((await t.db.query<{ n: number }>('select count(*)::int as n from app.ai_calls where tenant_id = $1', [restoredId])).rows[0].n).toBe(aiBefore);
+    expect((await t.db.query<{ n: number }>("select count(*)::int as n from app.ai_calls where id = 'aic_backup_probe'")).rows[0].n).toBe(2);
     const repo = new PgRepository(t.db);
     const a = await repo.load(tenant);
     const b = await repo.load(restoredId);

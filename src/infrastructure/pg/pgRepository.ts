@@ -194,7 +194,9 @@ export interface BackupFile {
   audit: Record<string, unknown>[];
   commands: Record<string, unknown>[];
   counters: Record<string, unknown>[];
-  checksum: { records: number; ledger: number; onHandSum: string };
+  /** B-16 call audit (added in round 6; older backups have none). */
+  aiCalls?: Record<string, unknown>[];
+  checksum: { records: number; ledger: number; onHandSum: string; aiCalls?: number };
 }
 
 export async function exportTenant(db: SqlClient, tenantId: string): Promise<BackupFile> {
@@ -203,6 +205,7 @@ export async function exportTenant(db: SqlClient, tenantId: string): Promise<Bac
   const q = (sql: string) => db.query<Record<string, unknown>>(sql, [tenantId]).then((r) => r.rows.map(({ tenant_id: _t, ...rest }) => rest));
   const records = (await db.query<{ collection: string; data: unknown; created_at: Date; updated_at: Date }>('select collection, data, created_at, updated_at from app.records where tenant_id = $1 order by collection, id', [tenantId])).rows;
   const ledger = await q('select * from app.ledger where tenant_id = $1 order by occurred_at, id');
+  const aiCalls = await q('select * from app.ai_calls where tenant_id = $1 order by at, id');
   return {
     format: 'gmx-live-backup',
     version: 1,
@@ -215,7 +218,8 @@ export async function exportTenant(db: SqlClient, tenantId: string): Promise<Bac
     audit: await q('select * from app.audit_log where tenant_id = $1'),
     commands: await q('select * from app.commands where tenant_id = $1'),
     counters: await q('select * from app.counters where tenant_id = $1'),
-    checksum: { records: records.length, ledger: ledger.length, onHandSum: String(ledger.reduce((s, l) => s + BigInt(String(l.on_hand_delta)), 0n)) },
+    aiCalls,
+    checksum: { records: records.length, ledger: ledger.length, onHandSum: String(ledger.reduce((s, l) => s + BigInt(String(l.on_hand_delta)), 0n)), aiCalls: aiCalls.length },
   };
 }
 
@@ -223,6 +227,7 @@ export async function exportTenant(db: SqlClient, tenantId: string): Promise<Bac
 export async function restoreTenant(db: SqlClient, backup: BackupFile, newSlug: string): Promise<string> {
   if (backup.format !== 'gmx-live-backup' || backup.version !== 1) throw new DomainError('INVALID_BACKUP', '백업 파일 형식이 올바르지 않습니다.');
   if (backup.records.length !== backup.checksum.records || backup.ledger.length !== backup.checksum.ledger) throw new DomainError('INVALID_BACKUP', '백업 파일이 손상되었습니다(건수 불일치).');
+  if (backup.checksum.aiCalls !== undefined && (backup.aiCalls?.length ?? 0) !== backup.checksum.aiCalls) throw new DomainError('INVALID_BACKUP', '백업 파일이 손상되었습니다(AI 호출 기록 건수 불일치).');
   return db.transaction(async (tx) => {
     const t = await tx.query<{ id: string }>('insert into app.tenants (slug, type, company_name, settings) values ($1,$2,$3,$4) returning id', [newSlug, backup.tenant.type, backup.tenant.companyName, JSON.stringify(backup.tenant.settings)]);
     const id = t.rows[0].id;
@@ -237,6 +242,7 @@ export async function restoreTenant(db: SqlClient, backup: BackupFile, newSlug: 
     for (const a of backup.audit) await tx.query('insert into app.audit_log (tenant_id, id, at, actor_id, command_id, command_type, entity_type, entity_id, data) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, a.id, a.at, a.actor_id, a.command_id, a.command_type, a.entity_type, a.entity_id, JSON.stringify(a.data)]);
     for (const c of backup.commands) await tx.query('insert into app.commands (tenant_id, command_id, type, payload_hash, actor_id, at, result) values ($1,$2,$3,$4,$5,$6,$7)', [id, c.command_id, c.type, c.payload_hash, c.actor_id, c.at, JSON.stringify(c.result ?? null)]);
     for (const c of backup.counters) await tx.query('insert into app.counters (tenant_id, key, value) values ($1,$2,$3)', [id, c.key, c.value]);
+    for (const c of backup.aiCalls ?? []) await tx.query('insert into app.ai_calls (tenant_id, id, at, member_id, member_name, role, kind, product_ids, qty_buckets, outcome) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, c.id, c.at, c.member_id, c.member_name, c.role, c.kind, c.product_ids, c.qty_buckets, c.outcome]);
     const sum = await tx.query<{ s: string }>('select coalesce(sum(on_hand_delta),0)::text as s from app.ledger where tenant_id = $1', [id]);
     if (sum.rows[0].s !== backup.checksum.onHandSum) throw new DomainError('INVALID_BACKUP', '복원 후 재고 합계가 백업과 다릅니다.');
     return id;
