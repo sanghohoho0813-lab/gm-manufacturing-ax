@@ -58,9 +58,8 @@ export const config = {
   matcher: [
     {
       source: '/((?!api/|_next/static|_next/image|assets/|favicon\\.svg).*)',
-      // only Next's own RSC prefetch (a fetch, never a document) is skipped; a browser document prefetch
-      // (`Purpose: prefetch`) can become the page the user sees, so it gets the nonce policy too
-      missing: [{ type: 'header', key: 'next-router-prefetch' }],
+      // every request gets the nonce policy, prefetches included (re-review: a request with the prefetch header
+      // but not a real RSC fetch skipped the middleware and got an HTML error page under the base policy)
     },
   ],
 };

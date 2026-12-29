@@ -59,9 +59,13 @@ export function sampleProjectId(ds: DataSet, s: Sample): string | null {
   if (r?.linkedProjectId && ds.projects[r.linkedProjectId]) return r.linkedProjectId;
   const forRequest = s.requestId ? Object.values(ds.projects).find((p) => p.requestId === s.requestId) : undefined;
   if (forRequest) return forRequest.id;
+  // otherwise the project the sample's formulation came from — only if it is internal or for this same customer
+  // (re-review R8: a project made for this customer's other request is theirs too)
   const fp = s.formulationId ? ds.formulations[s.formulationId]?.projectId : null;
-  const internal = fp ? ds.projects[fp] : undefined;
-  return internal && !internal.requestId && (!internal.customerId || internal.customerId === s.customerId) ? internal.id : null;
+  const prj = fp ? ds.projects[fp] : undefined;
+  if (!prj) return null;
+  const owner = prj.customerId ?? (prj.requestId ? ds.requests[prj.requestId]?.customerId ?? null : null);
+  return !owner || owner === s.customerId ? prj.id : null;
 }
 
 /** True when a researcher will actually receive this evaluation (the sample's project is still open). */
@@ -94,21 +98,34 @@ export interface FeedbackFocus {
  * a later round that passes (or no longer mentions an issue) clears it — older rounds stay in the history.
  */
 export function projectFeedbackFocus(ds: DataSet, projectId: string): FeedbackFocus[] {
-  const latest = projectSamples(ds, projectId)
-    .filter((s) => s.status === 'feedback_received')
-    .sort((a, b) => (b.feedbackAt ?? b.createdAt).localeCompare(a.feedbackAt ?? a.createdAt))[0];
-  if (!latest) return [];
+  // the newest evaluation PER evaluator (request, else customer): one customer's later pass must not erase
+  // another customer's open complaint on a shared internal project (re-review R8)
+  const newest = new Map<string, Sample>();
+  for (const s of projectSamples(ds, projectId)) {
+    if (s.status !== 'feedback_received') continue;
+    const key = s.requestId ?? `c:${s.customerId}`;
+    const cur = newest.get(key);
+    if (!cur || (s.feedbackAt ?? s.createdAt) > (cur.feedbackAt ?? cur.createdAt)) newest.set(key, s);
+  }
+  const latest = [...newest.values()].sort((a, b) => (b.feedbackAt ?? b.createdAt).localeCompare(a.feedbackAt ?? a.createdAt));
   const out = new Map<PropertyKey, FeedbackFocus>();
-  for (const a of latest.aspects ?? []) {
-    const m = SAMPLE_ASPECTS[a];
-    if (!m?.property || !m.need || out.has(m.property)) continue;
-    out.set(m.property, {
-      property: m.property,
-      need: m.need,
-      needLabel: m.needLabel,
-      samples: [latest.code],
-      categories: (Object.entries(CATEGORY_IMPACT) as [MaterialCategory, PropertyKey[]][]).filter(([, ps]) => ps.includes(m.property!)).map(([c]) => c),
-    });
+  for (const smp of latest) {
+    for (const a of smp.aspects ?? []) {
+      const m = SAMPLE_ASPECTS[a];
+      if (!m?.property || !m.need) continue;
+      const cur = out.get(m.property);
+      if (cur) {
+        if (!cur.samples.includes(smp.code)) cur.samples.push(smp.code);
+        continue; // the newest evaluator's direction stays first
+      }
+      out.set(m.property, {
+        property: m.property,
+        need: m.need,
+        needLabel: m.needLabel,
+        samples: [smp.code],
+        categories: (Object.entries(CATEGORY_IMPACT) as [MaterialCategory, PropertyKey[]][]).filter(([, ps]) => ps.includes(m.property!)).map(([c]) => c),
+      });
+    }
   }
   return [...out.values()];
 }

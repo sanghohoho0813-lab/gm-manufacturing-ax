@@ -49,7 +49,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
   }, [q?.id, q?.version, actor.role, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps -- re-seed from the role-projected record when the role changes
   const request = q?.requestId ? ds.requests[q.requestId] : null;
   // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
-  const { analyses, status: analysisStatus } = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
+  const { analyses, status: analysisStatus, stale: analysisStale, refresh: refreshAnalysis } = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
   if (!q) return <Notice tone="warning" title="견적을 찾을 수 없습니다." />;
   const editable = q.status === 'draft' && canRun('quote.update');
   const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote || custNote !== q.customerNote;
@@ -103,6 +103,14 @@ export function QuoteWorkbench({ id }: { id: string }) {
         }
       />
       <ErrorBox error={error && error.code !== 'DUE_CONFLICT' ? error : null} onDismiss={clearError} />
+      {analysisStale && (
+        // LIVE: the analysis is not re-run on every data refresh (each run is an audited server call) — say so instead
+        <div className="mb-4">
+          <Notice tone="info" title="계산 뒤에 자료가 바뀌었습니다" action={<Button size="sm" variant="secondary" onClick={refreshAnalysis} data-testid="quote-analysis-refresh">원가·납기 다시 계산</Button>}>
+            단가·재고·일정이 바뀌었을 수 있습니다. 아래 원가·납기는 이전 자료 기준입니다(저장하는 견적은 서버가 최신 자료로 다시 계산).
+          </Notice>
+        </div>
+      )}
       {decision && <DecisionStrip decision={decision} editable={editable} />}
       {q.rejectNote && q.status === 'draft' && <div className="mb-4"><Notice tone="warning" title="대표 반려 의견">{q.rejectNote}</Notice></div>}
       {q.approvalReason && q.status === 'pending_approval' && <div className="mb-4"><Notice tone="warning" title="승인이 필요한 이유">{q.approvalReason}</Notice></div>}
@@ -285,7 +293,7 @@ function DecisionStrip({ decision, editable }: { decision: QuoteDecision; editab
 /** Wait until typing pauses this long before analysing: "1", "10", "100" on the way to 1000 are not questions. */
 const SETTLE_MS = 700;
 type AnalysisStatus = 'ready' | 'loading' | 'busy' | 'invalid' | 'error';
-function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } {
+function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus; stale: boolean; refresh: () => void } {
   const { mode, engineDs, actor, now, can, ds } = useTenant();
   const norm = lines.map((l) => ({ productId: l.productId, qty: Math.max(1, Math.round(l.qty) || 1), unitPrice: Math.max(0, Math.round(l.unitPrice) || 0) }));
   const key = JSON.stringify([norm, requestedDate]);
@@ -305,26 +313,30 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
     return () => clearTimeout(t);
   }, [mode, allowed, key, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps
   // the server result is tagged with the inputs it was computed for — a result for OLD inputs is never shown
-  const [remote, setRemote] = useState<{ key: string; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
+  const [remote, setRemote] = useState<{ key: string; rev: number; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
+  const [nonce, setNonce] = useState(0);
   const seq = useRef(0);
   useEffect(() => {
     if (mode !== 'LIVE' || !allowed || !norm.length) return;
     const id = ++seq.current;
+    const rev = ds.meta.revision;
     const t = setTimeout(async () => {
       try {
         const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
         if (id !== seq.current) return;
-        if (r.status === 200 && r.body.ok) setRemote({ key, analyses: r.body.analyses, status: 'ready' });
-        else setRemote({ key, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : r.status === 400 ? 'invalid' : 'error' });
+        if (r.status === 200 && r.body.ok) setRemote({ key, rev, analyses: r.body.analyses, status: 'ready' });
+        else setRemote({ key, rev, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : r.status === 400 ? 'invalid' : 'error' });
       } catch {
-        if (id === seq.current) setRemote({ key, analyses: norm.map(() => null), status: 'error' });
+        if (id === seq.current) setRemote({ key, rev, analyses: norm.map(() => null), status: 'error' });
       }
     }, SETTLE_MS);
     return () => clearTimeout(t);
     // not re-run on every data refresh (ds.meta.revision): each run is an audited server call, and a page left
-    // open would log calls nobody made (red team round 6); the analysis re-runs when the inputs change
-  }, [mode, allowed, key, ds.meta.slug]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (mode !== 'LIVE') return { analyses: local, status: 'ready' };
-  if (!remote || remote.key !== key) return { analyses: norm.map(() => null), status: 'loading' };
-  return { analyses: remote.analyses, status: remote.status };
+    // open would log calls nobody made (red team round 6); the analysis re-runs when the inputs change, and the
+    // screen says when the data changed since (re-review) with a button to re-run on purpose
+  }, [mode, allowed, key, ds.meta.slug, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  const refresh = () => setNonce((n) => n + 1);
+  if (mode !== 'LIVE') return { analyses: local, status: 'ready', stale: false, refresh };
+  if (!remote || remote.key !== key) return { analyses: norm.map(() => null), status: 'loading', stale: false, refresh };
+  return { analyses: remote.analyses, status: remote.status, stale: remote.status === 'ready' && remote.rev !== ds.meta.revision, refresh };
 }

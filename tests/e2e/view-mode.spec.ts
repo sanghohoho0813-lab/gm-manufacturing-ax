@@ -223,4 +223,21 @@ test('CSP floor (red team round 6): responses outside the page middleware still 
   }
   const pre = (await request.get('/sme/ax', { headers: { Purpose: 'prefetch' } })).headers()['content-security-policy'] ?? '';
   expect(pre).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{16,}' 'strict-dynamic'/);
+  // (re-review) a request carrying Next's prefetch header is no longer skipped by the page policy
+  const rsc = (await request.get('/sme/ax', { headers: { 'next-router-prefetch': '1' } })).headers()['content-security-policy'] ?? '';
+  expect(rsc).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{16,}' 'strict-dynamic'/);
+});
+
+test('(re-review) a missing /api or /assets address answers a plain 404 (not a blank HTML page); real files still load', async ({ request }) => {
+  const api = await request.get('/api/nothing-here');
+  expect(api.status()).toBe(404);
+  expect(await api.json()).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  expect((await request.post('/api/nothing-here', { data: {} })).status()).toBe(404);
+  const asset = await request.get('/assets/nothing-here.png');
+  expect(asset.status()).toBe(404);
+  expect(asset.headers()['content-type']).toContain('text/plain');
+  expect(await asset.text()).toContain('찾을 수 없습니다');
+  expect((await request.get('/assets/sme/products/ns-100.webp')).status()).toBe(200);
+  // the DEMO build keeps the LIVE API switched off (still its own 404, not the catch-all)
+  expect(((await (await request.get('/api/live/snapshot')).json()) as { error: { message: string } }).error.message).toContain('DEMO');
 });

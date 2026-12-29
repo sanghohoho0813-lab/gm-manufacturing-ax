@@ -172,3 +172,44 @@ describe('(red team) an evaluation given by phone/e-mail is recorded by staff �
     expect(aspectsFor(b, fake)).not.toContain('heat_transfer');
   });
 });
+
+describe('re-review R8/R11: evaluations per evaluator; routing decided on full data', () => {
+  it('R8: on a shared internal project, one customer’s later pass does not erase another customer’s complaint', () => {
+    const ds = seedTypeA(NOW);
+    ds.formulations.zz_f1 = { ...ds.formulations.gm_f430d2, id: 'zz_f1', code: 'ZZ-1', projectId: 'gm_prj_01' };
+    const base = ds.samples.gm_sam_0998;
+    ds.requests.zz_ra = { ...ds.requests.gm_req_1000, id: 'zz_ra', customerId: 'gm_c01', linkedProjectId: null };
+    ds.requests.zz_rb = { ...ds.requests.gm_req_1000, id: 'zz_rb', customerId: 'gm_c07', linkedProjectId: null };
+    ds.samples.zz_sa = { ...base, id: 'zz_sa', code: 'SMP-ZZ-A', requestId: 'zz_ra', customerId: 'gm_c01', formulationId: 'zz_f1', status: 'feedback_received', feedback: 'rejected', aspects: ['adhesion_weak'], feedbackAt: '2026-11-28T01:00:00.000Z' };
+    ds.samples.zz_sb = { ...base, id: 'zz_sb', code: 'SMP-ZZ-B', requestId: 'zz_rb', customerId: 'gm_c07', formulationId: 'zz_f1', status: 'feedback_received', feedback: 'approved', aspects: [], feedbackAt: '2026-11-29T01:00:00.000Z' };
+    expect(projectSamples(ds, 'gm_prj_01').map((s) => s.id).sort()).toEqual(['zz_sa', 'zz_sb']);
+    expect(projectFeedbackFocus(ds, 'gm_prj_01').map((f) => f.property)).toEqual(['adhesionMPa']);
+    // the same customer passing later does clear it
+    ds.samples.zz_sc = { ...ds.samples.zz_sa, id: 'zz_sc', code: 'SMP-ZZ-C', feedback: 'approved', aspects: [], feedbackAt: '2026-11-29T02:00:00.000Z' };
+    expect(projectFeedbackFocus(ds, 'gm_prj_01')).toEqual([]);
+  });
+
+  it('R8: a sample for the same customer’s other request still reaches the project its formulation came from; another customer’s does not', () => {
+    const ds = seedTypeA(NOW);
+    const base = ds.samples.gm_sam_0998;
+    ds.requests.zz_req = { ...ds.requests.gm_req_0995, id: 'zz_req', linkedProjectId: null };
+    const same = { ...base, id: 'zz_s1', requestId: 'zz_req', customerId: 'gm_c07', formulationId: 'gm_f430d2' };
+    ds.requests.zz_r1 = { ...ds.requests.gm_req_1000, id: 'zz_r1', customerId: 'gm_c01', linkedProjectId: null };
+    const other = { ...base, id: 'zz_s2', requestId: 'zz_r1', customerId: 'gm_c01', formulationId: 'gm_f430d2' };
+    expect(sampleProjectId(ds, same)).toBe('gm_prj_02');
+    expect(sampleProjectId(ds, other)).toBeNull();
+  });
+
+  it('R11: the portal is told on full data whether a researcher receives the evaluation (it cannot see projects)', () => {
+    const ds = seedTypeA(NOW);
+    ds.requests.zz_r = { ...ds.requests.gm_req_1000, id: 'zz_r', customerId: 'gm_c07', linkedProjectId: null };
+    ds.samples.zz_s = { ...ds.samples.gm_sam_0998, id: 'zz_s', code: 'SMP-ZZ', status: 'shipped', feedback: null, aspects: [], feedbackAt: null, requestId: 'zz_r', formulationId: 'gm_f430d2' };
+    const view = projectDataSet(ds, actorFor(ds, 'gm_cu_c07'), NOW);
+    expect(view.samples.zz_s.formulationId).toBeNull();
+    expect(sampleGoesToResearch(view, view.samples.zz_s)).toBe(false); // what the portal alone would conclude
+    expect(view.samples.zz_s.portalHints).toEqual({ toResearch: sampleGoesToResearch(ds, ds.samples.zz_s), aspects: aspectsFor(ds, ds.samples.zz_s) });
+    expect(view.samples.zz_s.portalHints!.toResearch).toBe(true);
+    // other customers' samples are not in the view at all
+    expect(projectDataSet(ds, actorFor(ds, 'gm_cu_c01'), NOW).samples.zz_s).toBeUndefined();
+  });
+});

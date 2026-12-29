@@ -1,6 +1,7 @@
 import type { Actor, CostDetail, DataSet, Recommendation, Role } from './types';
 import { DomainError } from './money';
 import { lateRisks } from './engines/scheduling';
+import { aspectsFor, sampleGoesToResearch } from './sampleFeedback';
 
 /**
  * Permission matrix (default deny). Used by the command layer on every command, by the server
@@ -163,6 +164,13 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     for (const o of Object.values(out.orders)) {
       const r = risks.find((x) => x.orderId === o.id);
       o.customerNotice = r ? { expectedShip: r.projectedShip, lateDays: r.lateDays } : null;
+    }
+    // (re-review R11) who receives a sample evaluation and which choices fit are decided on FULL data (projects and
+    // formulations are not in the customer's view) — only the result leaves, so portal and server always agree
+    for (const smp of Object.values(out.samples)) {
+      if (smp.customerId !== actor.customerId) continue;
+      const full = ds.samples[smp.id];
+      smp.portalHints = { toResearch: sampleGoesToResearch(ds, full), aspects: aspectsFor(ds, full) };
     }
     return projectForCustomer(out, actor);
   }

@@ -512,6 +512,8 @@ export interface Sample extends BaseEntity {
   feedbackNote: string;
   /** (B-11) what the customer found lacking, in fixed plain-language choices (src/domain/sampleFeedback.ts). */
   aspects?: SampleAspect[];
+  /** Customer projection only: computed on full data (R11) — whether a researcher receives the evaluation, and which choices fit this sample. */
+  portalHints?: { toResearch: boolean; aspects: SampleAspect[] };
   feedbackAt?: ISODateTime | null;
   /** Set when staff recorded an evaluation the customer gave by phone/e-mail/visit (not through the portal). */
   feedbackSource?: { method: 'phone' | 'email' | 'visit' | 'messenger'; contact: string; recordedBy: string; recordedAt: ISODateTime } | null;
