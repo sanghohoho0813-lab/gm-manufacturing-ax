@@ -27,64 +27,86 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [error, setError] = useState<{ status: number; code: string; message: string } | null>(null);
   const [now, setNow] = useState(() => new Date().toISOString());
-  const loading = useRef(false);
-  const again = useRef(false);
-  // B-19: the revision of the last snapshot (staff only — customers get 0 and keep the plain periodic reload)
+  // B-19 (re-review): one load at a time; a caller that needs data at least as new as "now" bumps `want`, and the
+  // running load goes round once more — so a command's own change is on screen before its promise resolves, and a
+  // plain check during a load just waits for it (no second full download on page open + focus)
+  const inflight = useRef<Promise<void> | null>(null);
+  const want = useRef(0);
+  // the revision of the last snapshot, and whether this account uses the cheap check (staff) or reloads (customers)
   const seen = useRef<number | null>(null);
+  const cheap = useRef(false);
+  // the company this instance shows, as the SERVER resolved it (the stored choice can be empty in a fresh tab)
+  const company = useRef<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (loading.current) {
-      again.current = true; // a change arrived while loading: load once more afterwards instead of dropping it
-      return;
-    }
-    loading.current = true;
-    try {
-      do {
-        again.current = false;
-        const r = await api<Snapshot>('GET', 'snapshot', undefined, { surface, ...(tenant ? { tenant } : {}) });
-        if (r.status === 200 && r.body.ok) {
-          setSnap({ ds: r.body.ds, actor: r.body.actor, type: r.body.type });
-          seen.current = r.body.actor.role === 'customer' ? null : r.body.ds.meta.revision;
-          setError(null);
-        } else {
-          seen.current = null;
-          setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '데이터를 불러오지 못했습니다.' });
+  const load = useCallback((): Promise<void> => {
+    want.current += 1;
+    if (inflight.current) return inflight.current;
+    const run = (async () => {
+      try {
+        let done = -1;
+        while (done < want.current) {
+          done = want.current;
+          const r = await api<Snapshot>('GET', 'snapshot', undefined, { surface, ...(tenant ? { tenant } : {}) });
+          if (r.status === 200 && r.body.ok) {
+            setSnap({ ds: r.body.ds, actor: r.body.actor, type: r.body.type });
+            cheap.current = r.body.actor.role !== 'customer';
+            seen.current = cheap.current ? r.body.ds.meta.revision : null;
+            company.current = r.body.ds.meta.tenantId;
+            setError(null);
+          } else {
+            // the last good snapshot and its revision stay (a failed load is not "changed")
+            setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '데이터를 불러오지 못했습니다.' });
+          }
         }
-      } while (again.current);
-    } finally {
-      loading.current = false;
-      setNow(new Date().toISOString());
-    }
+      } finally {
+        inflight.current = null;
+        setNow(new Date().toISOString());
+      }
+    })();
+    inflight.current = run;
+    return run;
   }, [surface, tenant]);
 
   /** B-19: ask the server whether anything changed (a few bytes) and fetch the snapshot only then. */
-  const check = useCallback(async () => {
-    if (seen.current === null) return load();
+  const check = useCallback(async (): Promise<void> => {
+    if (inflight.current) await inflight.current; // a load is already bringing the latest data
+    if (!cheap.current || seen.current === null) return load(); // customers, or nothing loaded yet
     const r = await api<{ revision: number }>('GET', 'revision', undefined, tenant ? { tenant } : {});
-    if (r.status === 200 && r.body.ok && r.body.revision === seen.current) {
+    if (r.status === 200 && r.body.ok) {
+      if (r.body.revision !== seen.current) return load();
+      setError(null);
       setNow(new Date().toISOString()); // nothing changed: time-based views (waiting hours, due dates) still move on
       return;
     }
-    return load(); // changed, or the check failed (signed out, server error): the full load shows the real state
+    // signed out or no longer allowed: the full load shows that state. Network trouble, a busy or failing server:
+    // keep the last data with the warning and try again at the next check — never escalate to a full download
+    if (r.status === 401 || r.status === 403) return load();
+    setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '변경 여부를 확인하지 못했습니다.' });
   }, [load, tenant]);
 
   // B-19: every app instance in this browser (PC + phone previews are separate instances, other tabs too) hears
   // about a change made here at once — no 30-second wait for the outer screen
   const channel = useRef<BroadcastChannel | null>(null);
-  const changeKey = tenant ?? 'default';
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel('gmx-live-changes');
     channel.current = ch;
-    ch.onmessage = (e: MessageEvent<{ tenant?: string }>) => {
-      if (e.data?.tenant === changeKey) void check();
+    ch.onmessage = (e: MessageEvent<{ company?: string }>) => {
+      if (company.current && e.data?.company === company.current) void check();
     };
     return () => {
       ch.close();
       channel.current = null;
     };
-  }, [changeKey, check]);
-  const announce = useCallback(() => channel.current?.postMessage({ tenant: changeKey }), [changeKey]);
+  }, [check]);
+  const announce = useCallback(() => {
+    if (company.current) channel.current?.postMessage({ company: company.current });
+  }, []);
+  /** After a write made outside `dispatch` (member management): show it here and tell the other instances. */
+  const refresh = useCallback(async () => {
+    await load();
+    announce();
+  }, [load, announce]);
 
   useEffect(() => {
     void load();
@@ -165,8 +187,9 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
       replaceAll: () => undefined,
       rawForExport: () => snap.ds,
       files,
+      refresh,
     };
-  }, [snap, surface, now, dispatch, files]);
+  }, [snap, surface, now, dispatch, files, refresh]);
 
   // a 401 means the sign-in ended (logged out elsewhere, expired): the last snapshot is NOT kept on screen (red team)
   if (error && (!snap || error.status === 401)) return <LiveError error={error} onRetry={load} />;

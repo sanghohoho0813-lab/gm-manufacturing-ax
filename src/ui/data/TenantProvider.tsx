@@ -44,6 +44,8 @@ export interface TenantCtx {
   rawForExport: () => DataSet;
   /** B-02: request files (DEMO: this browser · LIVE: server). */
   files: FilesPort;
+  /** LIVE: reload after a write made outside `dispatch` (e.g. member management) and tell the other open screens. */
+  refresh?: () => Promise<void>;
 }
 
 const Ctx = createContext<TenantCtx | null>(null);

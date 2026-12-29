@@ -74,3 +74,19 @@ export function checkAttachment(name: string, bytes: Uint8Array): { name: string
 export const hasContent = (f: FileRef) => typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256);
 
 export const FILE_ID = /^f_[a-f0-9]{32}$/;
+
+/** A file the customer can see: its own uploads and staff files shared on purpose. */
+export function customerVisible(f: Pick<FileRef, 'uploadedBy' | 'shared'>): boolean {
+  return f.uploadedBy !== 'staff' || f.shared === true;
+}
+
+/**
+ * (re-review) The per-request limit applies to each audience separately: up to N files the customer can see and up
+ * to N internal staff files — so a customer that filled its share never blocks staff's internal review notes, and
+ * an internal file never counts against (or reveals itself to) the customer.
+ */
+export function attachmentCounts(files: readonly Pick<FileRef, 'uploadedBy' | 'shared'>[]): { visible: number; internal: number } {
+  let visible = 0;
+  for (const f of files) if (customerVisible(f)) visible++;
+  return { visible, internal: files.length - visible };
+}

@@ -183,3 +183,12 @@ export function heldOwnStockByOrder(ds: DataSet, productId: string): Map<string,
   }
   return out;
 }
+
+/**
+ * Units of a claim the customer did not send back (recorded at close). A short delivery ('quantity') has nothing to
+ * return — 0 even if extra units came back. The screen asks for confirmation exactly when this is > 0 after a PARTIAL
+ * return; screen and command use this one rule (re-review: they disagreed for 'quantity' claims).
+ */
+export function unreturnedFor(c: Pick<Claim, 'reason' | 'qty' | 'returnedQty'>): number {
+  return c.reason === 'quantity' ? 0 : Math.max(0, c.qty - c.returnedQty);
+}

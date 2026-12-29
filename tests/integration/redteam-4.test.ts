@@ -5,6 +5,8 @@ import { projectDataSet } from '@/domain/permissions';
 import { workOrderActual } from '@/domain/engines/variance';
 import { sniffAttachment } from '@/domain/attachments';
 import { recommendationEffect } from '@/domain/coachEffect';
+import { attachmentCounts } from '@/domain/attachments';
+import { unreturnedFor } from '@/domain/claims';
 import type { DataSet, Recommendation } from '@/domain/types';
 import { Harness, actorFor } from './helpers';
 import { LOT_A, NOW as CLAIM_NOW, PID, fixture } from './redteam-claims2.test';
@@ -49,6 +51,22 @@ describe('round 6 re-review regressions', () => {
     expect(projectDataSet(ds, actorFor(ds, 'sme_cu_c03'), NOW).requests[requestId].attachments.map((a) => a.name)).toEqual(['파일-6.pdf']);
     // staff count everything: the request is full for them
     expect((await h.fail('sme_u_sales', 'request.attach', f(7))).code).toBe('LIMIT');
+    // (RT-K) the limit is per audience: 5 internal files do not block a file shared with the customer
+    await h.ok('sme_u_sales', 'request.attach', { ...f(8), shared: true });
+    const after = await h.ds();
+    expect(attachmentCounts(after.requests[requestId].attachments)).toEqual({ visible: 2, internal: 5 });
+  });
+
+  it('RT-K: a short-delivery claim with extras sent back closes without the "rest not coming back" step (screen = command)', async () => {
+    const h = new Harness('demo-sme', [fixture()], CLAIM_NOW);
+    const q = (await h.ok<{ claimId: string }>('sme_cu_c04', 'claim.create', { shipmentId: 'zz_sh', productId: PID, lotNo: LOT_A, qty: 4, reason: 'quantity', description: '수량 확인 부탁드립니다' })).claimId;
+    await h.ok('sme_u_qc', 'claim.start', { claimId: q, lotHold: false });
+    await h.ok('sme_u_prod', 'claim.receiveReturn', { claimId: q, qty: 1 });
+    const c = (await h.ds()).claims[q];
+    expect(unreturnedFor(c)).toBe(0); // the screen asks for the confirmation only when this is > 0
+    await h.ok('sme_u_qc', 'claim.close', { claimId: q, cause: 'not_found', finding: '출하 수량 확인 결과 정상', customerMessage: '수량을 다시 확인했습니다.', restockQty: 1, scrapQty: 0, remedy: 'none' });
+    expect((await h.ds()).claims[q].unreturnedQty).toBe(0);
+    expect(unreturnedFor({ reason: 'appearance', qty: 4, returnedQty: 1 })).toBe(3);
   });
 
   it('P2-4: a claim closed with nothing returned records the units not sent back; a short delivery has none', async () => {

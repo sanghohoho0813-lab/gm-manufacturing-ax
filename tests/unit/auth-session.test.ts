@@ -105,13 +105,27 @@ describe('B-04: sign-in through the server, refresh token only in an HttpOnly co
     expect(r2.setCookie).toContain('Max-Age=0');
   });
 
-  it('password guessing is slowed: 10 tries a minute from one client; 10 FAILED tries per account and client in 10 minutes', async () => {
+  it('password guessing is slowed: 30 FAILED tries per client in 10 minutes over all accounts (was up to 100 under 10-a-minute); 10 per account', async () => {
     const { f } = fakeAuth(() => ({ status: 400 }));
     const one = { clientKey: 'same-client' };
     const statuses: number[] = [];
-    for (let i = 0; i < 11; i++) statuses.push((await handleAuth(ENV, req('login', { ...one, body: { email: `u${i}@b.co`, password: 'x' } }), f)).status);
-    expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
-    expect(statuses[10]).toBe(429);
+    for (let i = 0; i < 31; i++) statuses.push((await handleAuth(ENV, req('login', { ...one, body: { email: `u${i}@b.co`, password: 'x' } }), f)).status);
+    expect(statuses.slice(0, 30).every((s) => s === 401)).toBe(true);
+    expect(statuses[30]).toBe(429);
+  });
+
+  it('(RT-K) shift start behind one plant address: 25 people sign in within a minute; only a flood (61st a minute) is refused', async () => {
+    const { f } = fakeAuth((_u, b) => (b.password === 'ok' ? tokens('rt-shift') : { status: 400 }));
+    const plant = { clientKey: 'plant-nat' };
+    for (let i = 0; i < 25; i++) expect((await handleAuth(ENV, req('login', { ...plant, body: { email: `w${i}@b.co`, password: 'ok' } }), f)).status).toBe(200);
+    // a few typos on the floor do not lock the plant out
+    for (let i = 0; i < 5; i++) expect((await handleAuth(ENV, req('login', { ...plant, body: { email: `w${i}@b.co`, password: 'typo' } }), f)).status).toBe(401);
+    expect((await handleAuth(ENV, req('login', { ...plant, body: { email: 'w0@b.co', password: 'ok' } }), f)).status).toBe(200);
+    const flood = { clientKey: 'flood' };
+    const codes: number[] = [];
+    for (let i = 0; i < 61; i++) codes.push((await handleAuth(ENV, req('login', { ...flood, body: { email: `f${i}@b.co`, password: 'ok' } }), f)).status);
+    expect(codes.slice(0, 60).every((c) => c === 200)).toBe(true);
+    expect(codes[60]).toBe(429);
   });
 
   it('(red team) wrong guesses from other machines cannot lock the owner out; repeated failures from one machine are stopped', async () => {

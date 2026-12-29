@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { LIVE_DB, LIVE_PASSWORD } from '../../playwright.live.config';
 
@@ -181,8 +182,8 @@ test('B-19 LIVE: an idle screen checks a change number instead of reloading ever
   const ctx = await browser.newContext();
   const a = await ctx.newPage();
   await as(a, 'owner');
+  // (RT-K) tab B is opened from a bookmark: no company stored in this tab — the server resolves it (one membership)
   const b = await ctx.newPage();
-  await b.addInitScript(() => sessionStorage.setItem('gmx:live:tenant:v1', 'live-co'));
   const seen: string[] = [];
   b.on('request', (r) => {
     const m = /\/api\/live\/(snapshot|revision)/.exec(r.url());
@@ -192,6 +193,9 @@ test('B-19 LIVE: an idle screen checks a change number instead of reloading ever
   await b.goto('/live/ax/settings?tab=rules');
   await expect(b.getByTestId('rules-save')).toBeVisible();
   await expect.poll(() => seen.filter((x) => x === 'snapshot').length).toBe(1);
+  // (RT-K) a focus while the first load runs waits for it — never a second full download
+  await b.waitForTimeout(300);
+  expect(seen.filter((x) => x === 'snapshot').length).toBe(1);
   // nothing changed: the check (focus, timer) asks for the number only — no full reload
   await b.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => seen.filter((x) => x === 'revision').length).toBeGreaterThanOrEqual(1);
@@ -210,5 +214,41 @@ test('B-19 LIVE: an idle screen checks a change number instead of reloading ever
   const reload2 = b.waitForRequest((r) => r.url().includes('/api/live/snapshot'), { timeout: 5000 });
   await b.evaluate(() => window.dispatchEvent(new Event('focus')));
   await reload2;
+  await ctx.close();
+});
+
+test('B-21 ① LIVE: while the server recalculates a quote, the decision stays in place — dimmed and labelled as the previous numbers', async ({ browser }) => {
+  const tokens = JSON.parse(readFileSync('test-results/live-e2e-tokens.json', 'utf8')) as Record<string, string>;
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  let n = 0;
+  const call = async (who: string, type: string, payload: Record<string, unknown>) => {
+    const r = await page.request.post('/api/live/command', { headers: { Authorization: `Bearer ${tokens[who]}` }, data: { tenant: 'live-co', commandId: `cmd_e2eq21${String(++n).padStart(6, '0')}`, type, payload } });
+    expect(r.status(), await r.text()).toBe(200);
+    return ((await r.json()) as { result: Record<string, string> }).result;
+  };
+  const products = await page.request.get('/api/live/snapshot?surface=ax&tenant=live-co', { headers: { Authorization: `Bearer ${tokens.owner}` } });
+  const productId = Object.values(((await products.json()) as { ds: { products: Record<string, { id: string; code: string }> } }).ds.products).find((p) => p.code === 'LV-1')!.id;
+  const { requestId } = await call('customer', 'request.submit', { type: 'quote', lines: [{ productId, qty: 500 }], message: '재계산 표시 확인' });
+  const { quoteId } = await call('owner', 'quote.createFromRequest', { requestId });
+  await as(page, 'owner');
+  await page.goto(`/live/ax/quotes/${quoteId}`);
+  await expect(page.getByTestId('quote-decision')).toBeVisible();
+  await expect(page.getByTestId('quote-decision-recalculating')).toHaveCount(0);
+  // hold the next analysis on the server side of the network for 2 s
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/api/live/analyze/quote', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.locator('#qty-0').fill('800');
+  // the decision does not vanish: it stays, dimmed, and says it is for the previous quantity
+  await expect(page.getByTestId('quote-decision-recalculating')).toBeVisible();
+  await expect(page.getByTestId('quote-decision')).toHaveAttribute('data-recalculating', 'true');
+  await expect(page.getByTestId('quote-decision')).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(page.getByTestId('quote-decision-recalculating')).toHaveCount(0);
+  await expect(page.getByTestId('quote-decision')).not.toHaveAttribute('data-recalculating', 'true');
   await ctx.close();
 });

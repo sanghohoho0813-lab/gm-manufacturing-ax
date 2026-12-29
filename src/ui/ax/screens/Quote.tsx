@@ -3,7 +3,7 @@ import type { DataSet } from '@/domain/types';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, CheckCircle2, Circle, Save, Send } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, Loader2, Save, Send } from 'lucide-react';
 import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, cx, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Textarea } from '../../components/ui';
 import { StackedBar } from '../../charts/charts';
@@ -50,7 +50,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
   }, [q?.id, q?.version, actor.role, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps -- re-seed from the role-projected record when the role changes
   const request = q?.requestId ? ds.requests[q.requestId] : null;
   // feasibility is judged against what the CUSTOMER asked for (falls back to the promise only when no request date exists)
-  const { analyses, status: analysisStatus, stale: analysisStale, refresh: refreshAnalysis } = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
+  const { analyses, status: analysisStatus, stale: analysisStale, refresh: refreshAnalysis, previous: previousAnalysis } = useQuoteAnalyses(q ? lines : [], request?.requestedDueDate || promised || null);
   if (!q) return <Notice tone="warning" title="견적을 찾을 수 없습니다." />;
   const editable = q.status === 'draft' && canRun('quote.update');
   const dirty = JSON.stringify(lines) !== JSON.stringify(q.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice }))) || promised !== (q.promisedDate ?? '') || note !== q.internalNote || custNote !== q.customerNote;
@@ -58,7 +58,11 @@ export function QuoteWorkbench({ id }: { id: string }) {
   const totalCost = q.lines.reduce((s, l) => s + l.qty * l.unitCostSnapshot, 0);
   const ev = { [q.id]: q.version };
   // the decision states margins → only for roles that may see selling margins (a researcher's prices are projected to 0)
-  const decision = can('cost.read') && can('margin.read') ? quoteDecision(lines, analyses, ds.settings.minMarginBp, request?.requestedDueDate ? '고객 요청' : '약속', ['draft', 'pending_approval'].includes(q.status)) : null;
+  const decisionFor = (ls: typeof lines, as: typeof analyses) => (can('cost.read') && can('margin.read') ? quoteDecision(ls, as, ds.settings.minMarginBp, request?.requestedDueDate ? '고객 요청' : '약속', ['draft', 'pending_approval'].includes(q.status)) : null);
+  const current = decisionFor(lines, analyses);
+  // B-21 ①: recalculating in LIVE → the previous decision stays, marked as being for the previous quantities/prices
+  const recalculating = !current && analysisStatus === 'loading' && !!previousAnalysis;
+  const decision = current ?? (recalculating && previousAnalysis ? decisionFor(previousAnalysis.lines, previousAnalysis.analyses) : null);
 
   async function save() {
     return run('quote.update', { quoteId: q.id, lines, promisedDate: promised || null, internalNote: note, customerNote: custNote }, { expectedVersions: ev });
@@ -88,7 +92,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
         actions={
           <>
             {/* phones: the decision in one line, right above the buttons it is about (PC shows the full strip below) */}
-            {decision && <div className="basis-full truncate text-[0.76rem] font-medium text-ink-2 lg:hidden" data-testid="quote-decision-short">{decision.short}</div>}
+            {decision && <div className={cx('basis-full truncate text-[0.76rem] font-medium text-ink-2 lg:hidden', recalculating && 'opacity-60')} data-testid="quote-decision-short">{recalculating ? '다시 계산 중 · ' : ''}{decision.short}</div>}
             {editable && <Button size="sm" variant="secondary" icon={<Save className="h-4 w-4" />} disabled={!dirty} loading={pending} onClick={() => save().then((r) => r.ok && toast('저장했습니다.'))} data-testid="quote-save">저장</Button>}
             {q.status === 'draft' && canRun('quote.submit') && <Button size="sm" loading={pending} onClick={() => submit(false)} data-testid="quote-submit">승인 요청·확정</Button>}
             {q.status === 'pending_approval' && canRun('quote.approve') && (
@@ -112,7 +116,7 @@ export function QuoteWorkbench({ id }: { id: string }) {
           </Notice>
         </div>
       )}
-      {decision && <DecisionStrip decision={decision} editable={editable} />}
+      {decision && <DecisionStrip decision={decision} editable={editable} recalculating={recalculating} />}
       {q.rejectNote && q.status === 'draft' && <div className="mb-4"><Notice tone="warning" title="대표 반려 의견">{q.rejectNote}</Notice></div>}
       {q.approvalReason && q.status === 'pending_approval' && <div className="mb-4"><Notice tone="warning" title="승인이 필요한 이유">{q.approvalReason}</Notice></div>}
 
@@ -261,14 +265,20 @@ const TONE_CLS = { ok: 'text-success', warn: 'text-warning', neutral: 'text-mute
 const TONE_WORD = { ok: '충족', warn: '확인 필요', neutral: '정보' } as const;
 
 /** The three facts the approver decides on, side by side (icon + word + text: never colour alone). */
-function DecisionStrip({ decision, editable }: { decision: QuoteDecision; editable: boolean }) {
+function DecisionStrip({ decision, editable, recalculating = false }: { decision: QuoteDecision; editable: boolean; recalculating?: boolean }) {
   return (
-    <section className="mb-4 rounded-2xl border border-line bg-raised p-4 shadow-card" aria-label="결정 요약" data-testid="quote-decision">
+    <section className="mb-4 rounded-2xl border border-line bg-raised p-4 shadow-card" aria-label="결정 요약" aria-busy={recalculating} data-testid="quote-decision" data-recalculating={recalculating ? 'true' : undefined}>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[0.92rem] font-bold">결정 요약</h2>
-        <span className="text-[0.72rem] text-muted">원가·납기 엔진 계산값{editable ? ' · 수량·단가를 바꾸면 바로 다시 계산' : ''}</span>
+        {recalculating ? (
+          <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-ink-2" role="status" data-testid="quote-decision-recalculating">
+            <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />다시 계산 중 — 아래는 바꾸기 전 수량·단가 기준
+          </span>
+        ) : (
+          <span className="text-[0.72rem] text-muted">원가·납기 엔진 계산값{editable ? ' · 수량·단가를 바꾸면 바로 다시 계산' : ''}</span>
+        )}
       </div>
-      <ul className="grid gap-2 md:grid-cols-3">
+      <ul className={cx('grid gap-2 md:grid-cols-3 transition-opacity', recalculating && 'opacity-60')}>
         {decision.items.map((it) => {
           const I = TONE_ICON[it.tone];
           return (
@@ -300,7 +310,7 @@ function analysisInputsRev(ds: DataSet): string {
   return [maxU(ds.products), maxU(ds.formulations), maxU(ds.materials), maxU(ds.workOrders), Object.keys(ds.workOrders).length, ds.ledger.length, JSON.stringify(ds.settings)].join('|');
 }
 
-function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus; stale: boolean; refresh: () => void } {
+function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: number }[], requestedDate: string | null): { analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus; stale: boolean; refresh: () => void; previous: { lines: { productId: string; qty: number; unitPrice: number }[]; analyses: (QuoteLineAnalysis | null)[] } | null } {
   const { mode, engineDs, actor, now, can, ds } = useTenant();
   const norm = lines.map((l) => ({ productId: l.productId, qty: Math.max(1, Math.round(l.qty) || 1), unitPrice: Math.max(0, Math.round(l.unitPrice) || 0) }));
   const key = JSON.stringify([norm, requestedDate]);
@@ -320,7 +330,7 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
     return () => clearTimeout(t);
   }, [mode, allowed, key, actor.userId]); // eslint-disable-line react-hooks/exhaustive-deps
   // the server result is tagged with the inputs it was computed for — a result for OLD inputs is never shown
-  const [remote, setRemote] = useState<{ key: string; rev: string; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
+  const [remote, setRemote] = useState<{ key: string; rev: string; lines: { productId: string; qty: number; unitPrice: number }[]; analyses: (QuoteLineAnalysis | null)[]; status: AnalysisStatus } | null>(null);
   // only data the analysis reads counts (red team: saving the quote itself, or someone answering a request, showed
   // "data changed" and invited extra audited calls)
   const inputsRev = useMemo(() => analysisInputsRev(ds), [ds]);
@@ -334,10 +344,10 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
       try {
         const r = await api<{ analyses: (QuoteLineAnalysis | null)[] }>('POST', 'analyze/quote', { tenant: ds.meta.slug, lines: norm, requestedDate });
         if (id !== seq.current) return;
-        if (r.status === 200 && r.body.ok) setRemote({ key, rev, analyses: r.body.analyses, status: 'ready' });
-        else setRemote({ key, rev, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : r.status === 400 ? 'invalid' : 'error' });
+        if (r.status === 200 && r.body.ok) setRemote({ key, rev, lines: norm, analyses: r.body.analyses, status: 'ready' });
+        else setRemote({ key, rev, lines: norm, analyses: norm.map(() => null), status: r.status === 429 ? 'busy' : r.status === 400 ? 'invalid' : 'error' });
       } catch {
-        if (id === seq.current) setRemote({ key, rev, analyses: norm.map(() => null), status: 'error' });
+        if (id === seq.current) setRemote({ key, rev, lines: norm, analyses: norm.map(() => null), status: 'error' });
       }
     }, SETTLE_MS);
     return () => clearTimeout(t);
@@ -346,7 +356,10 @@ function useQuoteAnalyses(lines: { productId: string; qty: number; unitPrice: nu
     // screen says when the data changed since (re-review) with a button to re-run on purpose
   }, [mode, allowed, key, ds.meta.slug, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = () => setNonce((n) => n + 1);
-  if (mode !== 'LIVE') return { analyses: local, status: 'ready', stale: false, refresh };
-  if (!remote || remote.key !== key) return { analyses: norm.map(() => null), status: 'loading', stale: false, refresh };
-  return { analyses: remote.analyses, status: remote.status, stale: remote.status === 'ready' && remote.rev !== inputsRev, refresh };
+  if (mode !== 'LIVE') return { analyses: local, status: 'ready', stale: false, refresh, previous: null };
+  // B-21 ①: while the server recalculates, the last result stays available WITH the inputs it was computed for —
+  // the screen keeps the decision in place, dimmed and labelled, instead of letting it vanish and jump back
+  const previous = remote?.status === 'ready' && remote.lines.length === norm.length ? { lines: remote.lines, analyses: remote.analyses } : null;
+  if (!remote || remote.key !== key) return { analyses: norm.map(() => null), status: 'loading', stale: false, refresh, previous };
+  return { analyses: remote.analyses, status: remote.status, stale: remote.status === 'ready' && remote.rev !== inputsRev, refresh, previous: null };
 }

@@ -188,7 +188,7 @@ export function WorkOrderScreen({ id }: { id: string }) {
                   </div>
                   <div className="flex items-center gap-2 text-[0.84rem]">
                     <span className="num">양품 {r.goodQty.toLocaleString('ko-KR')} / 불량 {r.defectQty.toLocaleString('ko-KR')}{r.defectCause && ` (${r.defectCause})`}</span>
-                    {!r.correctedById && canRun('workOrder.correctStep') && recordStep(ds, r)?.kind === 'process' && <Button size="sm" variant="ghost" onClick={() => setCorrect({ id: r.id, good: r.goodQty, reason: '' })}>정정</Button>}
+                    {!r.correctedById && canRun('workOrder.correctStep') && recordStep(ds, r)?.kind === 'process' && <Button size="sm" variant="ghost" className="min-h-[44px]" onClick={() => setCorrect({ id: r.id, good: r.goodQty, reason: '' })}>정정</Button>}
                   </div>
                 </li>
               ))}

@@ -1,5 +1,7 @@
 import type { Actor, CostDetail, DataSet, Recommendation, Role } from './types';
+import { ENTITY_COLLECTIONS } from './types';
 import { DomainError } from './money';
+import { customerVisible } from './attachments';
 import { lateRisks } from './engines/scheduling';
 import { aspectsFor, sampleGoesToResearch } from './sampleFeedback';
 
@@ -194,7 +196,12 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     // B-19: how many changes the whole company processed is internal (it moves with every other customer's and
     // every staff action) — customers get no revision number
     out.meta = { ...out.meta, revision: 0 };
-    return projectForCustomer(out, actor);
+    const mine = projectForCustomer(out, actor);
+    // (re-review) nor when the company last changed anything: "last updated" = newest of what this customer sees
+    let last = '';
+    for (const c of ENTITY_COLLECTIONS) for (const r of Object.values(mine[c] as Record<string, { updatedAt?: string }>)) if (r.updatedAt && r.updatedAt > last) last = r.updatedAt;
+    mine.meta = { ...mine.meta, lastUpdatedAt: last || mine.meta.seededAt || nowIso };
+    return mine;
   }
 
   if (!can(role, 'materialPrice.read')) {
@@ -289,7 +296,7 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
   for (const r of Object.values(out.requests)) {
     r.assigneeId = null;
     // B-02 review P1: internal staff files (cost reviews, formulation notes) never reach the customer
-    r.attachments = r.attachments.filter((f) => f.uploadedBy !== 'staff' || f.shared === true);
+    r.attachments = r.attachments.filter(customerVisible);
   }
   out.quotes = Object.fromEntries(Object.entries(keep(out.quotes)).filter(([, q]) => ['sent', 'accepted', 'declined', 'expired', 'superseded'].includes(q.status)));
   for (const q of Object.values(out.quotes)) {

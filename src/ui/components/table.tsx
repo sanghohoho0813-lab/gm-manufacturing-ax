@@ -52,8 +52,8 @@ export function DataTable<T>({
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
   const filtered = useMemo(() => {
     let r = rows;
-    if (q && search) {
-      const needle = q.toLowerCase();
+    const needle = q.trim().toLowerCase(); // (re-review) a trailing space from a phone keyboard is not part of the search
+    if (needle && search) {
       r = r.filter((x) => search(x).toLowerCase().includes(needle));
     }
     if (sort) {
@@ -80,7 +80,7 @@ export function DataTable<T>({
           {search && (
             <div className="relative w-full sm:max-w-xs">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" className="h-10 pl-9 text-[0.86rem]" aria-label="목록 검색" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" className="h-11 pl-9 text-[0.86rem]" aria-label="목록 검색" />
             </div>
           )}
           {toolbar}
@@ -91,7 +91,7 @@ export function DataTable<T>({
           // B-21 ②: the search word is why nothing shows — say so, and offer to clear it (the range stays as chosen)
           <div data-testid={testId ? `${testId}-empty-search` : undefined}>
             <EmptyState
-              title={`‘${q.trim()}’와 일치하는 항목이 없습니다`}
+              title={`‘${q.trim()}’ 검색 결과가 없습니다`}
               desc={`지금 보이는 범위의 ${rows.length.toLocaleString('ko-KR')}건 안에서 찾았습니다. 검색어를 지우거나 범위를 바꿔 보세요.`}
               action={<Button size="sm" variant="secondary" className="min-h-[44px]" onClick={() => setQ('')} data-testid={testId ? `${testId}-clear-search` : undefined}>검색어 지우기</Button>}
             />

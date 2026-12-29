@@ -16,7 +16,7 @@ const INVITE_ROLES: Role[] = ['manager', 'sales', 'researcher', 'production', 'q
  * (product + standard BOM). Everything goes through the server API and its permission checks.
  */
 export function LiveAdmin() {
-  const { ds, actor, profile, canRun } = useTenant();
+  const { ds, actor, profile, canRun, refresh } = useTenant();
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const [apiError, setApiError] = useState<ApiError | null>(null);
@@ -42,13 +42,17 @@ export function LiveAdmin() {
     setApiError(null);
     const r = await api<{ memberId: string }>('POST', 'members', { tenant: ds.meta.slug, ...invite, customerId: invite.role === 'customer' ? invite.customerId : undefined });
     if (r.status === 201) {
+      await refresh?.(); // (re-review) the list shows the new member at once, other open screens too
       toast('구성원을 등록했습니다. 다음 로그인부터 해당 역할로 접속됩니다.');
       setInvite({ userId: '', role: 'sales', name: '', customerId: '', canApprove: false });
     } else setApiError(r.body.error ?? { code: 'ERROR', message: '등록하지 못했습니다.' });
   }
   async function setStatus(memberId: string, status: 'active' | 'suspended') {
     const r = await api('POST', 'members/status', { tenant: ds.meta.slug, memberId, status });
-    if (r.status === 200) toast(status === 'suspended' ? '접근을 정지했습니다.' : '접근을 다시 허용했습니다.');
+    if (r.status === 200) {
+      await refresh?.();
+      toast(status === 'suspended' ? '접근을 정지했습니다.' : '접근을 다시 허용했습니다.');
+    }
     else setApiError(r.body.error ?? { code: 'ERROR', message: '변경하지 못했습니다.' });
   }
   async function registerProduct() {

@@ -1,7 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
 import { Download, Eye, EyeOff, FileText, Image as ImageIcon, Paperclip, Trash2 } from 'lucide-react';
-import { ATTACHMENT_ACCEPT, ATTACHMENT_KIND_LABEL, ATTACHMENT_RULE_TEXT, ATTACHMENTS_PER_REQUEST, hasContent, type AttachmentKind } from '@/domain/attachments';
+import { ATTACHMENT_ACCEPT, ATTACHMENT_KIND_LABEL, ATTACHMENT_RULE_TEXT, ATTACHMENTS_PER_REQUEST, attachmentCounts, hasContent, type AttachmentKind } from '@/domain/attachments';
 import type { CustomerRequest, FileRef } from '@/domain/types';
 import { useTenant } from '../data/TenantProvider';
 import { saveBlob } from '../data/files';
@@ -25,14 +25,18 @@ export function RequestFiles({ request: r, testId = 'request-files' }: { request
   // a removal is one more tap to confirm (in LIVE the bytes are deleted for good)
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const isCustomer = actor.role === 'customer';
-  const mayAdd = canRun('request.attach') && OPEN.includes(r.status) && r.attachments.length < ATTACHMENTS_PER_REQUEST;
+  // (re-review) the limit is per audience: files the customer sees / internal staff files (a customer's list is
+  // already only what it sees)
+  const counts = attachmentCounts(r.attachments);
+  const roomFor = (sharedWithCustomer: boolean) => ATTACHMENTS_PER_REQUEST - (isCustomer || sharedWithCustomer ? counts.visible : counts.internal);
+  const mayAdd = canRun('request.attach') && OPEN.includes(r.status) && (isCustomer ? roomFor(true) > 0 : roomFor(true) > 0 || roomFor(false) > 0);
   // staff remove only while the request is open (finished requests keep their files); customers only their own, before review
   const mayRemove = (f: FileRef) => canRun('request.detach') && OPEN.includes(r.status) && (!isCustomer || (f.uploadedBy !== 'staff' && ['submitted', 'received'].includes(r.status)));
 
   async function add(list: FileList | null) {
     if (!list?.length) return;
     setMsg(null);
-    const room = ATTACHMENTS_PER_REQUEST - r.attachments.length;
+    const room = Math.max(0, roomFor(share));
     const picked = [...list].slice(0, room);
     const errors: string[] = [];
     for (const f of picked) {
@@ -40,7 +44,7 @@ export function RequestFiles({ request: r, testId = 'request-files' }: { request
       const res = await files.upload(r.id, f, kind, isCustomer ? undefined : { shared: share });
       if (!res.ok) errors.push(res.message);
     }
-    if (list.length > room) errors.push(`요청 하나에 ${ATTACHMENTS_PER_REQUEST}개까지라 ${list.length - room}개는 올리지 않았습니다.`);
+    if (list.length > room) errors.push(`${isCustomer || share ? '고객이 보는 파일은' : '내부 전용 파일은'} 요청 하나에 ${ATTACHMENTS_PER_REQUEST}개까지라 ${list.length - room}개는 올리지 않았습니다.`);
     setBusy(null);
     setShare(false); // (re-review) sharing is chosen per upload — never carried over to the next file
     if (input.current) input.current.value = '';
@@ -50,7 +54,7 @@ export function RequestFiles({ request: r, testId = 'request-files' }: { request
   return (
     <div className="mt-4 rounded-xl border border-line p-3" data-testid={testId}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[0.86rem] font-semibold"><Paperclip className="h-4 w-4" aria-hidden /> 첨부 파일 {r.attachments.length}/{ATTACHMENTS_PER_REQUEST}</div>
+        <div className="flex items-center gap-1.5 text-[0.86rem] font-semibold"><Paperclip className="h-4 w-4" aria-hidden /> 첨부 파일 {isCustomer ? `${counts.visible}/${ATTACHMENTS_PER_REQUEST}` : <span data-testid={`${testId}-counts`}>고객 공유 {counts.visible}/{ATTACHMENTS_PER_REQUEST} · 내부 {counts.internal}/{ATTACHMENTS_PER_REQUEST}</span>}</div>
         {mode === 'DEMO' && <span className="text-[0.72rem] text-muted">시연: 파일은 이 브라우저에만 저장됩니다</span>}
       </div>
       {r.attachments.length === 0 ? (

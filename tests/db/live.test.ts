@@ -219,6 +219,13 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     const c = await custA.req('GET', 'revision', null, { tenant: 'sme-live' });
     expect(c.status).toBe(403);
     expect(((await custA.snapshot('portal')).body as { ds: DataSet }).ds.meta.revision).toBe(0);
+    // (RT-K) nor through a command's answer, nor through "last updated" moving with other people's work
+    const before = ((await custA.snapshot('portal')).body as { ds: DataSet }).ds.meta.lastUpdatedAt;
+    // (one answer shape for every role — a customer's own command answers the same way)
+    const own = await owner.cmd('customer.create', { name: '활동량 확인 고객사', segment: '창호' });
+    expect(own.status).toBe(200);
+    expect(Object.keys(own.body)).not.toContain('revision');
+    expect(((await custA.snapshot('portal')).body as { ds: DataSet }).ds.meta.lastUpdatedAt).toBe(before);
     // signed-out: refused like every other read
     const anon = await handleLive(deps, { method: 'GET', path: ['revision'], query: { tenant: 'sme-live' }, authorization: null, clientKey: 'anon', body: null });
     expect(anon.status).toBe(401);

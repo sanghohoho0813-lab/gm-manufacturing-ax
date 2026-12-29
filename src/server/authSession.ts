@@ -46,7 +46,13 @@ export interface AuthResponse {
 
 type Fetch = typeof fetch;
 
-const loginByClient = new RateLimiter(10, 60_000);
+/**
+ * (RT-K) Sign-ins from one network address: a plant is usually ONE public address, so 20 people signing in at shift
+ * start must work — the per-minute cap is a flood cap (60). Guessing is limited by FAILURES instead: 30 failed tries
+ * per address in 10 minutes over all accounts (was up to 100 under the old 10-a-minute rule) and 10 per account.
+ */
+const loginByClient = new RateLimiter(60, 60_000);
+const failedByClient = new RateLimiter(30, 10 * 60_000);
 /** FAILED sign-ins per account and client — someone else's wrong guesses cannot lock the owner out (red team) */
 const failedLogins = new RateLimiter(10, 10 * 60_000);
 const refreshByClient = new RateLimiter(60, 60_000);
@@ -147,10 +153,12 @@ export async function handleAuth(env: AuthEnv | null, req: AuthRequest, fetchImp
       loginByClient.check(req.clientKey);
       const failKey = `${email}|${req.clientKey}`;
       if (failedLogins.blocked(failKey)) return err(429, 'RATE_LIMITED', '로그인 실패가 많아 10분 동안 이 계정 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
+      if (failedByClient.blocked(req.clientKey)) return err(429, 'RATE_LIMITED', '이 네트워크에서 로그인 실패가 많아 10분 동안 로그인을 막았습니다. 잠시 후 다시 시도해 주세요.');
       const r = await tokenGrant(env, 'password', { email, password }, fetchImpl);
       if (r.status === 200 && r.json.access_token && r.json.refresh_token) return signedIn(r.json, req.https, email);
       if (r.status === 400 || r.status === 401 || r.status === 422) {
         failedLogins.check(failKey);
+        failedByClient.check(req.clientKey);
         return err(401, 'INVALID_LOGIN', '이메일 또는 비밀번호가 올바르지 않습니다.');
       }
       if (r.status === 429) return err(429, 'RATE_LIMITED', '로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.');

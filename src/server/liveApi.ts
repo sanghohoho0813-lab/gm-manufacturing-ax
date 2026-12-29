@@ -238,7 +238,8 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         if (FILE_COMMANDS.has(cmd.type)) throw new DomainError('FORBIDDEN', '파일은 파일 올리기 기능으로만 붙이거나 지울 수 있습니다.');
         // executeCommand re-runs a command computed on stale data (CONFLICT_RETRY) on fresh data
         const res = await executeCommand(repo, actor, cmd, { source: 'live' });
-        if (res.ok) return { status: 200, body: { ok: true, result: res.result, replayed: res.replayed, revision: res.revision } };
+        // (re-review) no company-wide revision here: customers send commands too, and screens use GET revision
+        if (res.ok) return { status: 200, body: { ok: true, result: res.result, replayed: res.replayed } };
         if (res.error.code === 'INTERNAL') {
           console.error('[live-api] command failed', cmd.type, res.error.details);
           return { status: 500, body: { ok: false, error: { code: 'INTERNAL', message: res.error.message } } };

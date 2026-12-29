@@ -5,7 +5,7 @@ import { useCommand, useTenant } from '../data/TenantProvider';
 import { Badge, Button, Card, ErrorBox, Field, Input, Notice, Select, Textarea, cx } from '../components/ui';
 import { Modal, useToast } from '../components/overlay';
 import { AxLink, Status, useNames } from './common';
-import { CLAIM_CAUSES, CLAIM_CAUSE_LABEL, CLAIM_REASON_LABEL, CLAIM_REMEDIES, CLAIM_REMEDY_LABEL, activeClaims, claimTrace } from '@/domain/claims';
+import { CLAIM_CAUSES, CLAIM_CAUSE_LABEL, CLAIM_REASON_LABEL, CLAIM_REMEDIES, CLAIM_REMEDY_LABEL, activeClaims, claimTrace, unreturnedFor } from '@/domain/claims';
 import { CONSENT_METHOD_LABEL } from '@/domain/shipping';
 import { toLocalDate, formatLocalDate } from '@/domain/calendar';
 import { formatKRW } from '@/domain/money';
@@ -69,7 +69,7 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
   const [unreturnedAck, setUnreturnedAck] = useState(false);
   // (re-review) a confirmation is for one returned count — a new count asks again
   useEffect(() => setUnreturnedAck(false), [c.returnedQty]);
-  const closeInvalid = (c.returnedQty > 0 && c.returnedQty < c.qty && !unreturnedAck) || !f.cause || f.finding.trim().length < 5 || f.message.trim().length < 5 || !f.remedy || restockN + scrapN !== c.returnedQty || (defect && restockN > 0) || (f.remedy === 'credit' && !(Number(f.credit) >= 1 && Number(f.credit) <= creditCap)) || (c.lotHold && !f.lotAction);
+  const closeInvalid = (c.returnedQty > 0 && unreturnedFor(c) > 0 && !unreturnedAck) || !f.cause || f.finding.trim().length < 5 || f.message.trim().length < 5 || !f.remedy || restockN + scrapN !== c.returnedQty || (defect && restockN > 0) || (f.remedy === 'credit' && !(Number(f.credit) >= 1 && Number(f.credit) <= creditCap)) || (c.lotHold && !f.lotAction);
   const act = async (type: string, payload: Record<string, unknown>, msg: string) => {
     const r = await run(type, { claimId: c.id, ...payload });
     if (r.ok) toast(msg);
@@ -163,10 +163,10 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
                     {restockN + scrapN !== c.returnedQty && <p className="text-[0.78rem] text-danger sm:col-span-2">반품 {c.returnedQty.toLocaleString('ko-KR')}개를 재입고와 폐기로 모두 나눠 주세요.</p>}
                   </div>
                 )}
-                {c.returnedQty > 0 && c.returnedQty < c.qty && (
+                {c.returnedQty > 0 && unreturnedFor(c) > 0 && (
                   <label className="flex min-h-[44px] items-start gap-2 rounded-xl bg-warning/10 p-3 text-[0.82rem]" data-testid="claim-unreturned">
                     <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={unreturnedAck} onChange={(e) => setUnreturnedAck(e.target.checked)} data-testid="claim-unreturned-ack" />
-                    <span>반품 {c.qty.toLocaleString('ko-KR')}개 중 <b className="num">{(c.qty - c.returnedQty).toLocaleString('ko-KR')}개</b>는 아직 오지 않았습니다. 나머지는 받지 않고 마감합니다(고객 보관·현장 폐기). 마감 후 도착한 물건은 이 클레임으로 입고할 수 없습니다.</span>
+                    <span>반품 {c.qty.toLocaleString('ko-KR')}개 중 <b className="num">{unreturnedFor(c).toLocaleString('ko-KR')}개</b>는 아직 오지 않았습니다. 나머지는 받지 않고 마감합니다(고객 보관·현장 폐기). 마감 후 도착한 물건은 이 클레임으로 입고할 수 없습니다.</span>
                   </label>
                 )}
                 <fieldset>
