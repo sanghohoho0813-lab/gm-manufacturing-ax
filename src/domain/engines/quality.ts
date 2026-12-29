@@ -184,6 +184,8 @@ export function conditionFocus(ds: DataSet): ConditionFocus | null {
  * loop until the array overflowed. The first edge is never above the smallest value (float noise must not drop it).
  */
 export function bandEdges(min: number, max: number): number[] {
+  // (6회차 경계값 시험) no range (all values equal, inverted or not numbers): no bands — callers show "구간 없음"
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !(max > min)) return [];
   const step = niceStep((max - min) / 4);
   const decimals = Math.min(12, Math.max(0, 1 - Math.floor(Math.log10(step))));
   const round = (x: number) => Number(x.toFixed(decimals));

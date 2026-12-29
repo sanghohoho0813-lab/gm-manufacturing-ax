@@ -131,6 +131,7 @@ export function producibleQty(ds: DataSet, productId: string, positions = stockP
 
 /** Average daily usage (issued quantity) over the last `windowDays` days. */
 export function averageDailyUsage(ds: DataSet, materialId: string, nowIso: string, windowDays = 60): number {
+  if (!(windowDays > 0)) return 0; // (6회차 경계값 시험) an empty window has no usage, never NaN
   const today = toLocalDate(nowIso, ds.settings.timezone);
   const from = addDays(today, -windowDays);
   let issued = 0;
