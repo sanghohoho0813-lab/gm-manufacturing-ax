@@ -1,5 +1,6 @@
 'use client';
 
+import { seesQualityLoss } from '@/domain/permissions';
 import { ViewSplit } from '../../shell/ViewMode';
 import { AiButton } from '../AiAssist';
 import { useMemo } from 'react';
@@ -27,6 +28,7 @@ import { activeClaims } from '@/domain/claims';
 
 export function Dashboard() {
   const { ds, now, profile, actor, can, member, mode, engineDs: eds } = useTenant();
+  const seesLoss = seesQualityLoss(actor.role);
   const menu = useVisibleMenu();
   const href = useAxHref();
   const router = useRouter();
@@ -181,7 +183,7 @@ export function Dashboard() {
         <Kpi label="진행 중 주문" value={<CountUp value={d.activeOrders.length} />} sub={`작업지시 ${d.activeWo.length}건 진행`} icon={<Factory className="h-4 w-4 text-g-ops" />} onClick={() => router.push(href('planning'))} testId="kpi-active-orders" />
         <Kpi label="납기 위험" value={<CountUp value={d.risks.length} format={(v) => `${Math.round(v)}건`} />} sub={d.risks[0] ? `최대 ${d.risks[0].lateDays}일 지연 예상` : '예상 지연 없음'} tone={d.risks.length ? 'danger' : 'success'} icon={<AlertTriangle className="h-4 w-4 text-danger" />} onClick={() => router.push(href('planning'))} testId="kpi-late" />
         <Kpi label="원재료 부족" value={<CountUp value={critical.length} format={(v) => `${Math.round(v)}종`} />} sub={`발주 검토 ${d.reorder.length}종`} tone={critical.length ? 'warning' : 'success'} icon={<Boxes className="h-4 w-4 text-warning" />} onClick={() => router.push(href('inventory'))} testId="kpi-shortage" />
-        {can('cost.read') ? (
+        {seesLoss ? (
           <Kpi label="불량·재작업 손실(30일)" value={<CountUp value={d.copq.total} format={(v) => formatKRWCompact(v)} />} sub={d.pareto[0] ? `주원인: ${d.pareto[0].cause}` : '기록 없음'} icon={<TrendingDown className="h-4 w-4 text-danger" />} onClick={() => router.push(href('quality'))} testId="kpi-copq" />
         ) : (
           <Kpi label="품질검사 대기" value={<CountUp value={d.pendingIns.length} format={(v) => `${Math.round(v)}건`} />} sub="검사 후 출하 가능" icon={<ShieldCheck className="h-4 w-4 text-g-ax" />} onClick={() => router.push(href('quality'))} testId="kpi-inspections" />
@@ -306,7 +308,7 @@ export function Dashboard() {
         <Card>
           <CardHeader title="불량 및 재작업" sub="최근 30일 공정 실적·품질검사" action={<AxLink to="quality">품질</AxLink>} icon={<ShieldCheck className="h-5 w-5 text-g-ax" />} />
           <div className="px-5 pb-5 pt-3">
-            {can('cost.read') && <div className="num mb-2 text-[1.4rem] font-bold">{formatKRW(d.copq.total)}</div>}
+            {seesLoss && <div className="num mb-2 text-[1.4rem] font-bold">{formatKRW(d.copq.total)}</div>}
             <HBar items={d.pareto.slice(0, 4).map((p) => ({ label: p.cause, value: p.qty, tone: 'warning', right: `${p.qty.toLocaleString('ko-KR')}개 · ${bpToPct(p.shareBp, 0)}` }))} />
             {d.pendingIns.length > 0 && <Notice tone="warning" title={`품질검사 대기 ${d.pendingIns.length}건`}>검사가 끝나야 출하할 수 있습니다.</Notice>}
             {openClaims.length > 0 && (

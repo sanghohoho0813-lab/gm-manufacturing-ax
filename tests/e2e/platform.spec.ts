@@ -70,6 +70,16 @@ test('roles change what is visible (UI) — production does not see cost', async
   await expect(page.getByTestId('nav-costs')).toHaveCount(0);
 });
 
+test('3rd red team P1-2: sales sees defect counts but no quality-loss amount (it could not be computed correctly for that role)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await setRole(page, 'sme_u_sales');
+  await expect(page.getByTestId('kpi-copq')).toHaveCount(0);
+  await page.goto('/sme/ax/quality');
+  await page.getByRole('tab', { name: '불량·편차 분석' }).click();
+  await expect(page.getByTestId('copq-no-amount')).toBeVisible();
+});
+
 test('7 themes switch and leave no stuck overlay; font scale applies', async ({ page }) => {
   await freshStart(page);
   await page.goto('/sme/ax/settings');

@@ -1,5 +1,6 @@
 'use client';
 
+import { seesQualityLoss } from '@/domain/permissions';
 import { AiButton } from '../AiAssist';
 
 import { formatRange } from '@/domain/engines/formulation';
@@ -20,7 +21,8 @@ import { activeClaims } from '@/domain/claims';
 import { ClaimsPanel } from '../ClaimsPanel';
 
 export function QualityScreen() {
-  const { ds, now, canRun, can, engineDs: eds } = useTenant();
+  const { ds, now, canRun, actor, engineDs: eds } = useTenant();
+  const seesLoss = seesQualityLoss(actor.role);
   const names = useNames();
   const sp = useSearchParams();
   const toast = useToast();
@@ -54,7 +56,7 @@ export function QualityScreen() {
     byProduct: defectByProduct(eds, addDays(today, -89), today),
     byStep: defectByStep(eds, addDays(today, -89), today),
     pareto: defectPareto(eds, addDays(today, -89), today),
-    // money from the role's own view (credits are a sales amount — the same figure DEMO and LIVE)
+    // amounts only for roles that see every input (seesQualityLoss) — the same figure DEMO and LIVE
     copq: costOfPoorQuality(ds, addDays(today, -29), today),
     fpy: firstPassYield(eds, addDays(today, -89), today),
     focus: conditionFocus(eds),
@@ -121,9 +123,9 @@ export function QualityScreen() {
           <Card>
             <CardHeader title="품질 비용(30일)" />
             <div className="px-5 pb-5 pt-3">
-              {can('cost.read') ? <div className="num text-[1.6rem] font-bold">{formatKRW(a.copq.total)}</div> : <div className="text-muted">원가 권한 필요</div>}
+              {seesLoss ? <div className="num text-[1.6rem] font-bold">{formatKRW(a.copq.total)}</div> : <div className="text-[0.84rem] text-muted" data-testid="copq-no-amount">금액은 대표·관리자 화면에서 확인합니다(원료 단가·배합·공제액을 모두 보는 역할만 정확히 계산됨)</div>}
               <div className="mt-1 text-[0.82rem] text-ink-2">재작업 {a.copq.reworkUnits.toLocaleString('ko-KR')}개 · 폐기·공정불량 {a.copq.scrapUnits.toLocaleString('ko-KR')}개</div>
-              {a.copq.claims > 0 && <div className="text-[0.82rem] text-ink-2" data-testid="copq-claims">고객 클레임 처리 {a.copq.claims}건{can('cost.read') ? ` · ${formatKRW(a.copq.claimCost)}(공제·반품 폐기·보류 LOT 폐기)` : ''}</div>}
+              {a.copq.claims > 0 && <div className="text-[0.82rem] text-ink-2" data-testid="copq-claims">고객 클레임 처리 {a.copq.claims}건{seesLoss ? ` · ${formatKRW(a.copq.claimCost)}(공제·반품 폐기·보류 LOT 폐기)` : ''}</div>}
               <div className="mt-3"><Explain method="ARITHMETIC" reasons={[`재작업 비용 = 재작업 수량 × 재작업 단가(${ds.settings.reworkCostPerUnit.toLocaleString('ko-KR')}원)`, '폐기·공정불량 비용 = 수량 × 제품 표준 단위원가']} /></div>
             </div>
           </Card>

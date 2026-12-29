@@ -1,5 +1,6 @@
 'use client';
 
+import { seesQualityLoss } from '@/domain/permissions';
 import { ViewSplit } from '../../shell/ViewMode';
 import { useMemo, useState } from 'react';
 import { useTenant, useCommand } from '../../data/TenantProvider';
@@ -14,7 +15,9 @@ import type { EvidenceStatus, ProofEvent } from '@/domain/types';
 import { formatKRW } from '@/domain/money';
 import { Info } from 'lucide-react';
 
-function fmt(k: KpiValue): string {
+function fmt(k: KpiValue, seesLoss = true): string {
+  // 3rd red team P1: the quality-loss amount is only correct for roles that see every input (DEMO = LIVE)
+  if (k.contract.key === 'b_copq' && !seesLoss) return '대표·관리자만 확인';
   if (k.value === null) return '측정값 없음';
   if (k.contract.unit === '원/30일') return formatKRW(k.value);
   if (k.contract.unit === '원/kg') return `${k.value.toLocaleString('ko-KR')}원/kg`;
@@ -24,7 +27,8 @@ function fmt(k: KpiValue): string {
 const CAT_LABEL = { COST: '비용 지표', REVENUE: '매출 지표', SCALE: '확장 지표', SUPPORT: '보조 지표' } as const;
 
 export function EvidenceScreen() {
-  const { ds, now, canRun, mode, engineDs: eds } = useTenant();
+  const { ds, now, canRun, mode, actor, engineDs: eds } = useTenant();
+  const seesLoss = seesQualityLoss(actor.role);
   const toast = useToast();
   const { run, pending, error, clearError } = useCommand();
   const kpis = useMemo(() => moneyKpis(eds, now), [eds, now]);
@@ -48,7 +52,7 @@ export function EvidenceScreen() {
               {kpis.filter((k) => k.contract.category !== 'SUPPORT').map((k) => (
                 <li key={k.contract.key} className="rounded-2xl border border-line bg-raised p-5">
                   <div className="text-[0.9rem] font-semibold text-ink-2">{k.contract.name}</div>
-                  <div className="num mt-1 text-[1.6rem] font-bold">{fmt(k)}</div>
+                  <div className="num mt-1 text-[1.6rem] font-bold">{fmt(k, seesLoss)}</div>
                   <div className="num text-[0.76rem] text-muted">기간 {k.periodLabel}{k.n ? ` · 표본 ${k.n}건` : ''}</div>
                   <div className="mt-1 text-[0.84rem] text-ink-2">{k.baseline.status === 'LOCKED' ? `도입 전 기준값 ${k.baseline.value}` : '도입 전 기준값 없음 → 개선율 표시 안 함'}{!k.sufficient && k.n > 0 ? ' · 표본 부족(참고값)' : ''}</div>
                 </li>
@@ -72,7 +76,7 @@ export function EvidenceScreen() {
           <Card key={k.contract.key} className="flex flex-col p-5">
             <div className="flex items-center justify-between gap-2"><Badge tone="primary">{CAT_LABEL[k.contract.category]}</Badge>{k.dataNature === 'demo' && <DemoBadge />}</div>
             <div className="mt-2 text-[1rem] font-bold">{k.contract.name}</div>
-            <div className="num mt-2 text-[1.7rem] font-bold">{fmt(k)}</div>
+            <div className="num mt-2 text-[1.7rem] font-bold">{fmt(k, seesLoss)}</div>
             <div className="text-[0.76rem] text-muted">{k.periodLabel} · 표본 {k.n}{k.contract.sampleUnit === '작업지시' ? '건' : '건'} (최소 {k.contract.minSample}) {!k.sufficient && k.n > 0 && <Badge tone="warning">참고값</Badge>}</div>
             {/* the shared rule (baseline → improvement, no arbitrary target) is stated once above the cards */}
             <dl className="mt-3 grid grid-cols-2 gap-2 text-[0.78rem]" data-testid={`kpi-status-${k.contract.key}`}>
@@ -91,7 +95,7 @@ export function EvidenceScreen() {
       <Section className="mt-6" title="보조 지표">
         <div className="grid gap-3 md:grid-cols-3">
           {kpis.filter((k) => k.contract.category === 'SUPPORT').map((k) => (
-            <Card key={k.contract.key} className="p-4"><div className="text-[0.84rem] font-bold">{k.contract.name}</div><div className="num mt-1 text-[1.3rem] font-bold">{fmt(k)}</div><div className="text-[0.74rem] text-muted">표본 {k.n} · {k.contract.formula}</div></Card>
+            <Card key={k.contract.key} className="p-4"><div className="text-[0.84rem] font-bold">{k.contract.name}</div><div className="num mt-1 text-[1.3rem] font-bold">{fmt(k, seesLoss)}</div><div className="text-[0.74rem] text-muted">표본 {k.n} · {k.contract.formula}</div></Card>
           ))}
         </div>
       </Section>

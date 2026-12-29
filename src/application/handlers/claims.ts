@@ -4,8 +4,9 @@ import { addDays } from '@/domain/calendar';
 import { CLAIM_CAUSES, CLAIM_CAUSE_LABEL, CLAIM_REASONS, CLAIM_REASON_LABEL, CLAIM_REMEDIES, CLAIM_REMEDY_LABEL, claimDeadline, claimableQty, heldLotStock, lotUnitCost } from '@/domain/claims';
 import { CONSENT_METHODS, freeStock, shipProgress } from '@/domain/shipping';
 import { can } from '@/domain/permissions';
-import type { Claim } from '@/domain/types';
+import type { Claim, DataSet, Order } from '@/domain/types';
 import type { Tx } from '../tx';
+import { refreshRemainderTask } from './production';
 import { bool, date, int, obj, oneOf, str } from '../validate';
 import type { Handler } from './sales';
 
@@ -159,12 +160,15 @@ export const claimHandlers: Record<string, Handler> = {
       if (lotAction === 'scrap') {
         const picked = tx.all('shipments').filter((s) => s.status === 'prepared' && s.lines.some((l) => l.productId === c.productId && l.lotNo === c.lotNo));
         if (picked.length) throw new DomainError('LOT_PICKED', `출하 준비된 ${picked.map((s) => s.code).join(', ')}에 이 LOT이 들어 있습니다. 출하 준비를 먼저 되돌려 주세요.`);
-        const left = heldLotStock(tx.view(), c.productId, c.lotNo);
+        const view = tx.view();
+        const left = heldLotStock(view, c.productId, c.lotNo);
+        // 3rd red team P1: reopen only orders this scrap made short — compared with the LOT released instead
+        const beforeScrap: DataSet = { ...view, claims: Object.fromEntries(Object.entries(view.claims).map(([id, x]) => [id, x.productId === c.productId && x.lotNo === c.lotNo && x.lotHold ? { ...x, lotHold: false } : x])) };
         if (left > 0) {
           tx.ledger({ itemType: 'product', itemId: c.productId, lotNo: c.lotNo, kind: 'scrap', onHandDelta: -left, reservedDelta: 0, unitPrice: unitCost, refType: 'claim', refId: c.id, note: `클레임 ${c.code}: 보류 LOT 잔량 폐기` });
           lotScrap = left * unitCost;
         }
-        reopenShortReadyOrders(tx, c.productId, `클레임 ${c.code}로 LOT ${c.lotNo} 폐기`);
+        reopenShortReadyOrders(tx, c.productId, c.lotNo, beforeScrap, `클레임 ${c.code}로 LOT ${c.lotNo} 폐기`);
       }
     }
     if (restockQty > 0) tx.ledger({ itemType: 'product', itemId: c.productId, lotNo: c.lotNo, kind: 'adjust', onHandDelta: restockQty, reservedDelta: 0, unitPrice: unitCost, refType: 'claim', refId: c.id, note: `클레임 ${c.code}: 반품 재입고(이상 없음 판정)` });
@@ -204,18 +208,30 @@ export const claimHandlers: Record<string, Handler> = {
  * 2nd red team P1-2: when finished goods are scrapped, a ready-to-ship order that can no longer ship in full goes
  * back to 'in production' (it can then be re-planned, ship a split with consent, or be cancelled) with a shortfall
  * task — instead of staying 'ready' with nothing to ship and no way forward.
+ * 3rd red team P1/P2: only orders THIS scrap made short (enough before, or their own goods were in the scrapped LOT)
+ * — an order short for another reason (its own LOT on hold elsewhere) is left alone; orders are taken in promise
+ * order so an earlier promise is re-planned first and a later one that still fits keeps shipping. A split order whose
+ * remainder sat in the scrapped LOT gets its remainder task restated.
  */
-export function reopenShortReadyOrders(tx: Tx, productId: string, why: string): void {
-  for (const o of tx.all('orders')) {
-    if (o.status !== 'ready_to_ship' || !o.lines.some((l) => l.productId === productId)) continue;
-    if (tx.all('shipments').some((x) => x.orderId === o.id && x.status === 'prepared')) continue;
+export function reopenShortReadyOrders(tx: Tx, productId: string, lotNo: string, before: DataSet, why: string): void {
+  const ownInLot = (o: Order) => Object.values(before.workOrders).some((w) => w.status === 'completed' && w.productId === productId && w.lotNo === lotNo && w.allocations.some((a) => a.orderId === o.id));
+  const ready = tx
+    .all('orders')
+    .filter((o) => o.status === 'ready_to_ship' && o.lines.some((l) => l.productId === productId))
+    .sort((a, b) => a.promisedDate.localeCompare(b.promisedDate) || a.code.localeCompare(b.code));
+  for (const o0 of ready) {
+    if (tx.all('shipments').some((x) => x.orderId === o0.id && x.status === 'prepared')) continue;
     const ds = tx.view();
+    const o = ds.orders[o0.id];
     const rest = shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
     const free = Math.max(0, freeStock(ds, productId, o.id, { queue: true }));
     if (free >= rest) continue;
+    const freeBefore = Math.max(0, freeStock(before, productId, o.id, { queue: true }));
+    if (freeBefore < rest && !ownInLot(o)) continue;
     assertTransition('order', o.status, 'in_production');
     tx.update('orders', o.id, { status: 'in_production' }, `${why} — 출하 가능 ${free.toLocaleString('ko-KR')}개`);
     if (!tx.all('tasks').some((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done'))
       tx.insert('tasks', { title: `${o.code} 재고 부족 ${(rest - free).toLocaleString('ko-KR')}개 — 재생산·분할 출하(고객 동의) 중 결정 (${why})`, kind: 'shortfall', assigneeRole: 'manager', assigneeId: null, refType: 'order', refId: o.id, dueAt: null, status: 'open', completedAt: null });
   }
+  for (const o of tx.all('orders')) if (o.status === 'partially_shipped' && o.lines.some((l) => l.productId === productId)) refreshRemainderTask(tx, o.id);
 }

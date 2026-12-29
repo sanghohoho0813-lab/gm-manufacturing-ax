@@ -11,13 +11,13 @@ import { Harness, actorFor } from './helpers';
  * Round-6, 2nd independent red team (claims + queue rule) — each case reproduces the reported scenario.
  * A = sme_ord_0796 (ready, own LOT HELD_LOT 1,200, promised first); B = another ready order with its OWN finished LOT.
  */
-const NOW = '2026-11-30T01:00:00.000Z';
-const LOT_A = 'NS-200-261124-33';
+export const NOW = '2026-11-30T01:00:00.000Z';
+export const LOT_A = 'NS-200-261124-33';
 const SRC = { method: 'phone', contact: '박구매 과장' };
 const CONSENT = { method: 'phone', contact: '박구매 과장', note: '잔량 다음 주' };
-const PID = 'sme_pr200';
+export const PID = 'sme_pr200';
 
-function fixture(bQty = 500): DataSet {
+export function fixture(bQty = 500): DataSet {
   const ds = seedTypeB(NOW);
   const a = ds.orders.sme_ord_0796;
   for (const id of a.shipmentIds) delete ds.shipments[id];
@@ -40,12 +40,12 @@ function fixture(bQty = 500): DataSet {
   return ds;
 }
 
-async function holdLotA(h: Harness) {
+export async function holdLotA(h: Harness) {
   const r = (await h.ok('sme_cu_c04', 'claim.create', { shipmentId: 'zz_sh', productId: PID, lotNo: LOT_A, qty: 10, reason: 'cure', description: '경화 안 됨' })) as { claimId: string };
   await h.ok('sme_u_qc', 'claim.start', { claimId: r.claimId, lotHold: true });
   return r.claimId;
 }
-const closeScrap = (claimId: string) => ({ claimId, cause: 'process', finding: '배합 온도 이탈 확인', customerMessage: '대체품을 보내드립니다.', restockQty: 0, scrapQty: 0, remedy: 'none', lotAction: 'scrap' });
+export const closeScrap = (claimId: string) => ({ claimId, cause: 'process', finding: '배합 온도 이탈 확인', customerMessage: '대체품을 보내드립니다.', restockQty: 0, scrapQty: 0, remedy: 'none', lotAction: 'scrap' });
 
 describe('2nd red team: one short or held order never freezes other orders’ own production', () => {
   it('(a) A short by 300: B still ships its own 500; A ships 900 with consent', async () => {

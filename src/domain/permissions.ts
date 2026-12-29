@@ -146,6 +146,15 @@ export const CAPABILITIES: Record<Role, Capability[]> = {
   customer: [],
 };
 
+/**
+ * 3rd red team P1: the quality-loss amount (COPQ) needs unit costs from material prices and formulas plus claim
+ * credits (a sales amount). Only roles that see all of them get a correct figure; others would see ₩0 or a partial
+ * number, so they get counts only. Same rule in DEMO and LIVE.
+ */
+export function seesQualityLoss(role: Role): boolean {
+  return (['cost.read', 'materialPrice.read', 'formulaLines.read', 'quotes.read'] as const).every((c) => can(role, c));
+}
+
 export function can(role: Role, cap: Capability): boolean {
   return CAPABILITIES[role].includes(cap);
 }

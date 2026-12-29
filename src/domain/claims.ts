@@ -128,26 +128,40 @@ export function activeClaims(ds: Pick<DataSet, 'claims'>): Claim[] {
 /**
  * Finished goods this order's OWN completed work orders made that sit in a LOT on quality hold (2nd red team P2:
  * held stock was not counted as covering the order, so a duplicate work order could be made while the claim ran).
+ * 3rd red team P2: one held LOT balance is shared by the orders of that work order in promise order (each order was
+ * credited the whole balance before, so a split work order under-planned the new one).
  */
 export function heldOwnStock(ds: DataSet, o: Order, productId: string): number {
+  return heldOwnStockByOrder(ds, productId).get(o.id) ?? 0;
+}
+
+export function heldOwnStockByOrder(ds: DataSet, productId: string): Map<string, number> {
+  const out = new Map<string, number>();
   const held = heldLots(ds, productId);
-  if (!held.size) return 0;
+  if (!held.size) return out;
   const bal = new Map(lotBalances(ds, productId).map((l) => [l.lotNo, Math.max(0, l.qty)]));
-  let n = 0;
+  const wants: { order: Order; lotNo: string; qty: number }[] = [];
   for (const w of Object.values(ds.workOrders)) {
     if (w.status !== 'completed' || w.productId !== productId || !w.lotNo || !held.has(w.lotNo)) continue;
     const total = w.allocations.reduce((s, a) => s + a.qty, 0) || 1;
-    const mineAlloc = w.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
-    if (!mineAlloc) continue;
-    const made = Math.min(mineAlloc, Math.floor((w.goodQty * mineAlloc) / total));
-    let taken = 0;
-    for (const sid of o.shipmentIds) {
-      const sh = ds.shipments[sid];
-      if (sh && sh.status !== 'cancelled') for (const l of sh.lines) if (l.productId === productId && l.lotNo === w.lotNo) taken += l.qty;
+    for (const a of w.allocations) {
+      const o = ds.orders[a.orderId];
+      if (!o || ['cancelled', 'shipped', 'delivered', 'closed'].includes(o.status)) continue;
+      const made = Math.min(a.qty, Math.floor((w.goodQty * a.qty) / total));
+      let taken = 0;
+      for (const sid of o.shipmentIds) {
+        const sh = ds.shipments[sid];
+        if (sh && sh.status !== 'cancelled') for (const l of sh.lines) if (l.productId === productId && l.lotNo === w.lotNo) taken += l.qty;
+      }
+      if (made - taken > 0) wants.push({ order: o, lotNo: w.lotNo, qty: made - taken });
     }
-    const k = Math.max(0, Math.min(made - taken, bal.get(w.lotNo) ?? 0));
-    bal.set(w.lotNo, (bal.get(w.lotNo) ?? 0) - k);
-    n += k;
   }
-  return n;
+  wants.sort((a, b) => a.order.promisedDate.localeCompare(b.order.promisedDate) || a.order.code.localeCompare(b.order.code));
+  for (const w of wants) {
+    const k = Math.min(w.qty, bal.get(w.lotNo) ?? 0);
+    if (k <= 0) continue;
+    bal.set(w.lotNo, (bal.get(w.lotNo) ?? 0) - k);
+    out.set(w.order.id, (out.get(w.order.id) ?? 0) + k);
+  }
+  return out;
 }

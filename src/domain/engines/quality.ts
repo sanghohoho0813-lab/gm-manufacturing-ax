@@ -167,12 +167,27 @@ export function conditionFocus(ds: DataSet): ConditionFocus | null {
   if (!best || best.values.length < 2) return null;
   const min = Math.min(...best.values);
   const max = Math.max(...best.values);
-  if (max === min) return null;
+  if (!(max - min > 1e-9 * Math.max(1, Math.abs(max)))) return null;
+  return { stepId: best.stepId, stepName: best.stepName, key: best.key, ...meta(best.key), cv: conditionVariance(ds, best.stepId, best.key, bandEdges(min, max)) };
+}
+
+/**
+ * 4–5 equal bands with a round step that cover [min, max]. 3rd red team P1: edges are start + i·step, rounded to the
+ * step's own precision (never coarser), and the count is bounded — a step below the rounding unit used to stall the
+ * loop until the array overflowed. The first edge is never above the smallest value (float noise must not drop it).
+ */
+export function bandEdges(min: number, max: number): number[] {
   const step = niceStep((max - min) / 4);
-  const start = Math.floor(min / step) * step;
-  const edges = [start];
-  while (edges[edges.length - 1] < max) edges.push(Math.round((edges[edges.length - 1] + step) * 1000) / 1000);
-  return { stepId: best.stepId, stepName: best.stepName, key: best.key, ...meta(best.key), cv: conditionVariance(ds, best.stepId, best.key, edges) };
+  const decimals = Math.min(12, Math.max(0, 1 - Math.floor(Math.log10(step))));
+  const round = (x: number) => Number(x.toFixed(decimals));
+  let start = round(Math.floor(min / step) * step);
+  if (start > min) start = round(start - step);
+  const edges: number[] = [];
+  for (let i = 0; i <= 6; i++) {
+    edges.push(round(start + i * step));
+    if (edges[edges.length - 1] >= max) break;
+  }
+  return edges;
 }
 
 export interface PoorQualityCost {

@@ -1,7 +1,7 @@
 import { QUOTE_TIERS_PER_PRODUCT } from '../aiAudit';
 import type { Actor, DataSet, PropertyKey, PropertyRange, TenantType } from '../types';
 import { DomainError } from '../money';
-import { can } from '../permissions';
+import { can, seesQualityLoss } from '../permissions';
 import { analyzeQuoteLine, type QuoteLineAnalysis } from '../engines/quoteAnalysis';
 import { analyzeCandidates, PROPERTY_KEYS } from '../engines/formulation';
 import { aiSpot, type AiSpotId } from '@/config/aiSpots';
@@ -125,13 +125,13 @@ export function runAiAction(ds: DataSet, actor: Actor, nowIso: string, req: AiRe
   const money = can(actor.role, 'cost.read');
   switch (req.spot) {
     case 'dashboard':
-      return dashboardBriefing(ds, nowIso, { money });
+      return dashboardBriefing(ds, nowIso, { money, lossMoney: seesQualityLoss(actor.role) });
     case 'coach':
       return coachBriefing(ds, nowIso, actor.role, { money });
     case 'planning':
       return planningBriefing(ds, nowIso, { money });
     case 'quality':
-      return qualityBriefing(ds, nowIso, { money });
+      return qualityBriefing(ds, nowIso, { money: seesQualityLoss(actor.role) });
     case 'inventory':
       return inventoryBriefing(ds, nowIso, { money: can(actor.role, 'materialPrice.read') });
     case 'quote': {

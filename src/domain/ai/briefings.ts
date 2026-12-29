@@ -52,7 +52,7 @@ function base(spot: AiSpotId, title: string, nowIso: string, method: string): Pi
 }
 
 // ------------------------------------------------------------------------- 대표 대시보드
-export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: boolean } = {}): Briefing {
+export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: boolean; lossMoney?: boolean } = {}): Briefing {
   const { formatKRWCompact } = money(opts.money !== false);
   const today = toLocalDate(nowIso, ds.settings.timezone);
   const risks = lateRisks(ds, nowIso).sort((a, b) => b.lateDays - a.lateDays);
@@ -80,7 +80,7 @@ export function dashboardBriefing(ds: DataSet, nowIso: string, opts: { money?: b
     const total = reorder.reduce((s, r) => s + r.estimatedCost, 0);
     items.push({ score: 3, short: `긴급 발주 ${reorder.length}종`, tone: 'warning', text: `원재료 긴급 발주 ${reorder.length}종(예상 ${formatKRWCompact(total)}) — ${reorder.slice(0, 2).map((r) => `${r.materialName} 재고 ${r.coverDays === null ? '(최근 사용 기록 없음)' : `${r.coverDays}일분`}`).join(', ')}`, decision: '긴급 발주 승인 여부와 공급사 확인', action: { label: '재고 보기', to: 'inventory' } });
   }
-  if (copq.total > 0) items.push({ score: 2, short: '품질 개선 과제', tone: 'neutral', text: `최근 30일 불량·재작업 손실 ${formatKRWCompact(copq.total)}(재작업 ${copq.reworkUnits.toLocaleString('ko-KR')}개, 폐기 ${copq.scrapUnits.toLocaleString('ko-KR')}개${copq.cancelledBatches ? `, 취소 배치 ${copq.cancelledBatches}건` : ''})`, decision: '품질 개선 과제 1개 지정', action: { label: '품질 보기', to: 'quality' } });
+  if (copq.total > 0 || copq.reworkUnits + copq.scrapUnits > 0) items.push({ score: 2, short: '품질 개선 과제', tone: 'neutral', text: `최근 30일 불량·재작업${opts.lossMoney === false ? ' ' : ` 손실 ${formatKRWCompact(copq.total)}`}(재작업 ${copq.reworkUnits.toLocaleString('ko-KR')}개, 폐기 ${copq.scrapUnits.toLocaleString('ko-KR')}개${copq.cancelledBatches ? `, 취소 배치 ${copq.cancelledBatches}건` : ''})`, decision: '품질 개선 과제 1개 지정', action: { label: '품질 보기', to: 'quality' } });
   if (waiting.length) items.push({ score: 2 + waiting.length / 5, short: `요청 ${waiting.length}건 배정`, tone: 'neutral', text: `접수 대기 고객 요청 ${waiting.length}건 — 응답이 늦을수록 수주 전환이 떨어집니다`, decision: '담당 배정', action: { label: '요청함 보기', to: 'requests' } });
   const top = items.sort((a, b) => b.score - a.score).slice(0, 3);
   return {
@@ -226,7 +226,7 @@ export function qualityBriefing(ds: DataSet, nowIso: string, opts: { money?: boo
     points,
     decisions: ['원인 판정(현장 확인 후)', '작업 표준·조건 변경 여부', '대기 검사 처리 순서'],
     actions: [{ label: '불량 원인 분석', to: 'quality' }],
-    draft: nextFocus ? { label: '현장 점검표', text: [`[이번 주 품질 점검] ${nextFocus}`, `1. ${top ? `${top.cause} 발생 LOT의 공정 조건 기록 확인` : '공정 조건 기록 확인'}`, `2. ${flagged ? `배합 온도 ${flagged.label} 구간 작업 시 온도 기록 주기 단축` : '설비·원료 LOT 변경 이력 확인'}`, '3. 재발 시 검사 표본 확대, 결과는 공정 실적 메모에 기록', '※ 위 신호는 통계적 경향이며 원인 판정은 품질 담당이 합니다.'].join('\n') } : undefined,
+    draft: nextFocus ? { label: '현장 점검표', text: [`[이번 주 품질 점검] ${nextFocus}`, `1. ${top ? `${top.cause} 발생 LOT의 공정 조건 기록 확인` : '공정 조건 기록 확인'}`, `2. ${flagged ? `${condName} ${flagged.label}${focus?.unit ?? ''} 구간 작업 시 ${focus?.label ?? '조건'} 기록 주기 단축` : '설비·원료 LOT 변경 이력 확인'}`, '3. 재발 시 검사 표본 확대, 결과는 공정 실적 메모에 기록', '※ 위 신호는 통계적 경향이며 원인 판정은 품질 담당이 합니다.'].join('\n') } : undefined,
     basis: ['공정 실적 불량 수량·원인(30일)', `공정 조건(${condName || '기록된 조건'}) 구간별 불량률`, '검사 처리 기록'],
   };
 }

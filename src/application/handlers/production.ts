@@ -58,6 +58,8 @@ function syncOrderStatus(tx: Tx, orderId: string): void {
   const allDone = remaining.every((r) => r <= 0) && wos.every((w) => w.status === 'completed');
   if (allDone && o.status === 'in_production') {
     tx.update('orders', o.id, { status: 'ready_to_ship' }, '생산 완료 → 출하 대기');
+    // 3rd red team P2: a shortfall task (e.g. after a LOT scrap) is answered once the order is ready again
+    for (const t of tx.all('tasks').filter((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
     tx.insert('tasks', { title: `출하 준비: ${o.code}`, kind: 'shipping', assigneeRole: 'production', assigneeId: null, refType: 'order', refId: o.id, dueAt: null, status: 'open', completedAt: null });
   } else if (wos.length && wos.every((w) => w.status === 'completed') && remaining.some((r) => r > 0)) {
     if (!tx.all('tasks').some((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done')) {
