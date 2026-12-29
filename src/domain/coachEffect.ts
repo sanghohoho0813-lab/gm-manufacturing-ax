@@ -153,13 +153,13 @@ export function recommendationEffect(ds: DataSet, rec: Recommendation, nowIso: I
     }
     case 'customer_followup': {
       const metric = '그 고객의 새 요청·주문 건수';
-      if (left > 0) return { ...base, days: 0, verdict: 'waiting', metric, betterWhen: 'higher', note: `채택 ${days}일 뒤에 확인합니다(${left}일 남음).` };
+      if (left > 0) return { ...base, verdict: 'waiting', metric, betterWhen: 'higher', note: `채택 ${days}일 뒤에 확인합니다(${left}일 남음).` };
       const count = (inWin: (iso: string) => boolean) =>
         Object.values(ds.requests).filter((r) => r.customerId === rec.subjectId && inWin(r.createdAt)).length + Object.values(ds.orders).filter((o) => o.customerId === rec.subjectId && !o.replacementOf && inWin(o.placedAt)).length;
       const b = count(inBefore);
       const a = count(inAfter);
       const v = compareCounts(b, a, 'higher');
-      return { days: 0, metric, betterWhen: 'higher', before: `${b}건`, after: `${a}건`, verdict: v, note: v === 'insufficient' ? `건수가 적어(전후 합 ${a + b}건, ${MIN_SAMPLES}건 이상 필요) 판단하지 않습니다.` : '요청과 주문을 합친 건수(대체품 주문 제외) — 2건 이상 차이만 판단' };
+      return { days, metric, betterWhen: 'higher', before: `${b}건`, after: `${a}건`, verdict: v, note: v === 'insufficient' ? `건수가 적어(전후 합 ${a + b}건, ${MIN_SAMPLES}건 이상 필요) 판단하지 않습니다.` : '요청과 주문을 합친 건수(대체품 주문 제외) — 2건 이상 차이만 판단' };
     }
     case 'quote_followup': {
       const q = ds.quotes[rec.subjectId];

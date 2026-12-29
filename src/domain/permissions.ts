@@ -212,6 +212,8 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     for (const o of Object.values(out.orders)) for (const l of o.lines) { l.unitCostSnapshot = 0; l.costDetailSnapshot = null; }
     for (const e of out.ledger) e.unitPrice = 0;
     for (const s of out.settings.processSteps) { s.costPerUnit = 0; s.setupCost = 0; }
+    // (re-review) the per-record snapshot of the step costs is hidden the same way as the layout's costs
+    for (const r of Object.values(out.stepRecords)) if (r.stepCostPerUnit !== undefined || r.stepSetupCost !== undefined) Object.assign(r, { stepCostPerUnit: 0, stepSetupCost: 0 });
     out.settings.reworkCostPerUnit = 0;
   }
   if (!can(role, 'quotes.read')) {

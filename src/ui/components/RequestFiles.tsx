@@ -26,7 +26,8 @@ export function RequestFiles({ request: r, testId = 'request-files' }: { request
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const isCustomer = actor.role === 'customer';
   const mayAdd = canRun('request.attach') && OPEN.includes(r.status) && r.attachments.length < ATTACHMENTS_PER_REQUEST;
-  const mayRemove = (f: FileRef) => canRun('request.detach') && (!isCustomer || (f.uploadedBy !== 'staff' && ['submitted', 'received'].includes(r.status)));
+  // staff remove only while the request is open (finished requests keep their files); customers only their own, before review
+  const mayRemove = (f: FileRef) => canRun('request.detach') && OPEN.includes(r.status) && (!isCustomer || (f.uploadedBy !== 'staff' && ['submitted', 'received'].includes(r.status)));
 
   async function add(list: FileList | null) {
     if (!list?.length) return;
@@ -41,6 +42,7 @@ export function RequestFiles({ request: r, testId = 'request-files' }: { request
     }
     if (list.length > room) errors.push(`요청 하나에 ${ATTACHMENTS_PER_REQUEST}개까지라 ${list.length - room}개는 올리지 않았습니다.`);
     setBusy(null);
+    setShare(false); // (re-review) sharing is chosen per upload — never carried over to the next file
     if (input.current) input.current.value = '';
     setMsg(errors.length ? { tone: 'err', text: errors.join(' ') } : { tone: 'ok', text: `${picked.length}개 파일을 붙였습니다.` });
   }

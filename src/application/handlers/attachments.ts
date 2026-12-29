@@ -24,16 +24,19 @@ export const attachmentHandlers: Record<string, Handler> = {
     const fileId = str(p.fileId, '파일 ID', { max: 40 });
     if (!FILE_ID.test(fileId)) throw new DomainError('INVALID_INPUT', '파일 ID 형식이 올바르지 않습니다.');
     if (r.attachments.some((a) => a.fileId === fileId)) throw new DomainError('DUPLICATE', '이미 붙인 파일입니다.');
-    if (r.attachments.length >= ATTACHMENTS_PER_REQUEST) throw new DomainError('LIMIT', `요청 하나에 파일은 ${ATTACHMENTS_PER_REQUEST}개까지 붙일 수 있습니다.`);
+    const byCustomer = tx.actor.role === 'customer';
+    // (re-review) a customer's rules only see the files it can see — internal staff files neither count toward its
+    // limit nor reveal themselves through a "same file" refusal
+    const seen = byCustomer ? r.attachments.filter((a) => a.uploadedBy !== 'staff' || a.shared === true) : r.attachments;
+    if (seen.length >= ATTACHMENTS_PER_REQUEST) throw new DomainError('LIMIT', `요청 하나에 파일은 ${ATTACHMENTS_PER_REQUEST}개까지 붙일 수 있습니다.`);
     const name = cleanFileName(str(p.name, '파일 이름', { min: 1, max: 200 }));
     const mime = oneOf(p.mime, '파일 형식', Object.keys(ATTACHMENT_TYPES) as (keyof typeof ATTACHMENT_TYPES)[]);
     const size = int(p.size, '파일 크기', { min: 1, max: ATTACHMENT_MAX_BYTES });
     const sha256 = str(p.sha256, '파일 확인값', { min: 64, max: 64 });
     if (!/^[a-f0-9]{64}$/.test(sha256)) throw new DomainError('INVALID_INPUT', '파일 확인값 형식이 올바르지 않습니다.');
     // B-02 review P2: the same file twice on one request is a retry or a slip, not a new document
-    if (r.attachments.some((x) => x.sha256 === sha256)) throw new DomainError('DUPLICATE', `${name}: 같은 파일이 이미 붙어 있습니다.`);
+    if (seen.some((x) => x.sha256 === sha256)) throw new DomainError('DUPLICATE', `${name}: 같은 파일이 이미 붙어 있습니다.`);
     const kind = oneOf(p.kind ?? 'other', '파일 종류', ['drawing', 'spec', 'photo', 'other'] as AttachmentKind[]);
-    const byCustomer = tx.actor.role === 'customer';
     // B-02 review P1: a staff file is internal unless the person chose to share it with the customer
     const shared = byCustomer ? true : p.shared === undefined ? false : bool(p.shared);
     const ref: FileRef = { fileId, name, size, mime, sha256, kind, uploadedAt: tx.now, uploadedBy: byCustomer ? 'customer' : 'staff', shared };

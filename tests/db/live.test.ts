@@ -504,6 +504,17 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     // an invalid upload key is refused before anything is stored
     expect((await up(custA, { name: 'x.pdf', data: pdf(7).toString('base64'), commandId: 'bad:key' })).status).toBe(400);
     expect(await blobs()).toBe(3);
+    // (re-review P1) an old upload key sent again — to another request — can never delete a file that is on record
+    const keptKey = cmdId();
+    const kept = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: reqId, kind: 'drawing', commandId: keptKey, name: '보관.pdf', data: pdf(8).toString('base64') });
+    const keptId = (kept.body as { result: { fileId: string } }).result.fileId;
+    await sales.ok('request.receive', { requestId: reqId });
+    await sales.ok('request.answer', { requestId: reqId, answer: '도면 확인했습니다. 견적 요청으로 보내 주세요.' });
+    const other = (await custA.ok<{ requestId: string }>('request.submit', { type: 'inquiry', message: '다른 문의(키 재사용)' })).requestId;
+    const reuse = await custA.req('POST', 'attachments', { tenant: custA.tenant, requestId: other, kind: 'drawing', commandId: keptKey, name: '보관.pdf', data: pdf(8).toString('base64') });
+    expect(reuse.status).not.toBe(200);
+    expect((await t.db.query('select count(*)::int as n from app.attachment_blobs where file_id = $1', [keptId])).rows[0]).toEqual({ n: 1 });
+    expect((await get(sales, keptId)).status).toBe(200);
   });
 
   it('optimistic concurrency: stale expected version → 409; parallel commands are serialized (no duplicate codes)', async () => {

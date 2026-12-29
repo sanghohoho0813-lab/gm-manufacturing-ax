@@ -6,6 +6,7 @@ import { batchRequirements, costBreakdown } from '@/domain/engines/costing';
 import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domain/engines/inventory';
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
+import { recordStep } from '@/domain/engines/quality';
 import { CONDITION_META } from '@/domain/conditions';
 import { heldLots } from '@/domain/claims';
 import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, heldStock, ownStock, pickLots, remainderTitle, shipProgress, shippableBalances } from '@/domain/shipping';
@@ -252,7 +253,8 @@ export const productionHandlers: Record<string, Handler> = {
   'workOrder.correctStep': (tx, p) => {
     const rec = tx.get('stepRecords', str(p.stepRecordId, '공정 실적'), '공정 실적');
     if (rec.correctedById) throw new DomainError('ALREADY_CORRECTED', '이미 정정된 기록입니다.');
-    const step = tx.ds.settings.processSteps.find((s) => s.id === rec.stepId);
+    // (re-review) the kind the record was made with — a later layout change must not make a packing record "correctable"
+    const step = recordStep(tx.ds, rec);
     if (!step || step.kind !== 'process') throw new DomainError('NOT_CORRECTABLE', '가공 공정 실적만 정정할 수 있습니다(재고에 영향을 주는 공정은 재고 조정으로 처리).');
     const reason = str(p.reason, '정정 사유', { min: 2, max: 300 });
     const goodQty = int(p.goodQty, '양품 수량', { min: 0, max: rec.inputQty });

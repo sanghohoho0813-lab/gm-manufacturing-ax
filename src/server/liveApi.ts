@@ -155,6 +155,12 @@ async function audited<T>(db: SqlClient, actor: Actor, kind: AiCallKind, raw: un
   return result;
 }
 
+/** B-02: does any request of the company (as stored now) list this file? */
+async function fileReferenced(db: SqlClient, tenantId: string, fileId: string): Promise<boolean> {
+  const r = await db.query("select 1 from app.records where tenant_id = $1 and collection = 'requests' and data->'attachments' @> $2::jsonb limit 1", [tenantId, JSON.stringify([{ fileId }])]);
+  return r.rows.length > 0;
+}
+
 /** B-02: does the request record (as stored now) list this file? */
 async function requestHasFile(db: SqlClient, tenantId: string, requestId: string, fileId: string): Promise<boolean> {
   const r = await db.query("select 1 from app.records where tenant_id = $1 and collection = 'requests' and id = $2 and data->'attachments' @> $3::jsonb", [tenantId, requestId, JSON.stringify([{ fileId }])]);
@@ -250,12 +256,17 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         // B-02 review P1: bytes FIRST (idempotent on the file id), then the record. A record never points at
         // missing bytes; bytes no record points at are removed right away (failed or refused command, replay of
         // an upload whose file was already removed).
-        await db.query(
-          'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do nothing',
+        const ins = await db.query<{ file_id: string }>(
+          'insert into app.attachment_blobs (tenant_id, file_id, owner_type, owner_id, mime, size, sha256, content, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (tenant_id, file_id) do nothing returning file_id',
           [actor.tenantId, fileId, 'request', requestId, f.mime, f.size, sha256, Buffer.from(bytes), actor.userId],
         );
+        const insertedHere = ins.rows.length > 0;
+        // (re-review P1) only bytes THIS call stored are ever removed here, and only when no request lists the file —
+        // an old upload key sent again (other request, conflict) can never delete a file that is on record
         const dropIfUnreferenced = async () => {
-          if (!(await requestHasFile(db, actor.tenantId, requestId, fileId))) await db.query('delete from app.attachment_blobs where tenant_id = $1 and file_id = $2', [actor.tenantId, fileId]);
+          if (insertedHere && !(await fileReferenced(db, actor.tenantId, fileId))) {
+            await db.query('delete from app.attachment_blobs where tenant_id = $1 and file_id = $2 and owner_id = $3', [actor.tenantId, fileId, requestId]);
+          }
         };
         let res;
         try {

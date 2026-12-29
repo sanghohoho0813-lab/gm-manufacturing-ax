@@ -23,6 +23,7 @@ export const ATTACHMENT_RULE_TEXT = `PDF·PNG·JPG·WEBP·DWG, 파일당 3MB, �
 export type AttachmentKind = 'drawing' | 'spec' | 'photo' | 'other';
 export const ATTACHMENT_KIND_LABEL: Record<AttachmentKind, string> = { drawing: '도면', spec: '사양서·규격', photo: '사진', other: '기타' };
 
+const DWG_RELEASES = new Set(['AC1001', 'AC1002', 'AC1003', 'AC1004', 'AC1006', 'AC1009', 'AC1012', 'AC1014', 'AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']);
 const startsWith = (b: Uint8Array, sig: number[], at = 0) => sig.every((v, i) => b[at + i] === v);
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 
@@ -32,8 +33,8 @@ export function sniffAttachment(b: Uint8Array): AttachmentMime | null {
   if (startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
   if (startsWith(b, [0xff, 0xd8, 0xff])) return 'image/jpeg';
   if (startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WEBP'), 8)) return 'image/webp';
-  // DWG: "AC10" + a known release code (AC1012 R13 … AC1032 R2018+), not any "AC10…" text
-  if (startsWith(b, ascii('AC10')) && b.length > 6 && /^AC10(1[2-9]|2[0-9]|3[0-2])$/.test(String.fromCharCode(...b.subarray(0, 6)))) return 'image/vnd.dwg';
+  // DWG: a published release code (AC1001 … AC1009 R11/R12, AC1012 R13 … AC1032 R2018+), not any "AC10…" text
+  if (b.length > 6 && DWG_RELEASES.has(String.fromCharCode(...b.subarray(0, 6)))) return 'image/vnd.dwg';
   return null;
 }
 

@@ -154,8 +154,10 @@ export const claimHandlers: Record<string, Handler> = {
     }
     const { unitCost, basis } = claimUnitCost(tx.view(), c.productId, c.lotNo);
     // D-77: units the customer did not send back are acknowledged, not silently dropped (no late-return stock path)
-    const unreturnedQty = c.returnedQty > 0 ? Math.max(0, c.qty - c.returnedQty) : 0;
-    if (unreturnedQty > 0 && p.unreturnedAck !== true)
+    // (re-review) the record always says how many were not sent back (also when none were — goods kept or
+    // disposed at the customer); a PARTIAL return needs the explicit confirmation. A short delivery has nothing to return.
+    const unreturnedQty = c.reason === 'quantity' ? 0 : Math.max(0, c.qty - c.returnedQty);
+    if (c.returnedQty > 0 && unreturnedQty > 0 && p.unreturnedAck !== true)
       throw new DomainError('CLAIM_UNRETURNED', `반품 ${c.qty.toLocaleString('ko-KR')}개 중 ${unreturnedQty.toLocaleString('ko-KR')}개가 아직 오지 않았습니다. 나머지는 받지 않고 마감(고객 보관·현장 폐기)하는지 확인해 주세요.`);
     let lotAction: Claim['lotAction'] = null;
     let lotScrap = 0;

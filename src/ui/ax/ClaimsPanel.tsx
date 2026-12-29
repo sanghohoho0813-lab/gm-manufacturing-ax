@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { useCommand, useTenant } from '../data/TenantProvider';
 import { Badge, Button, Card, ErrorBox, Field, Input, Notice, Select, Textarea, cx } from '../components/ui';
@@ -67,6 +67,8 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
   const restockN = Number(f.restock) || 0;
   const scrapN = Number(f.scrap) || 0;
   const [unreturnedAck, setUnreturnedAck] = useState(false);
+  // (re-review) a confirmation is for one returned count — a new count asks again
+  useEffect(() => setUnreturnedAck(false), [c.returnedQty]);
   const closeInvalid = (c.returnedQty > 0 && c.returnedQty < c.qty && !unreturnedAck) || !f.cause || f.finding.trim().length < 5 || f.message.trim().length < 5 || !f.remedy || restockN + scrapN !== c.returnedQty || (defect && restockN > 0) || (f.remedy === 'credit' && !(Number(f.credit) >= 1 && Number(f.credit) <= creditCap)) || (c.lotHold && !f.lotAction);
   const act = async (type: string, payload: Record<string, unknown>, msg: string) => {
     const r = await run(type, { claimId: c.id, ...payload });
