@@ -266,7 +266,8 @@ export function PortalOrderDetail({ id }: { id: string }) {
   const steps = executableSteps(ds);
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
   const idx = wos.length ? Math.min(...wos.map((w) => (w.status === 'completed' ? steps.length : w.currentStepIndex))) : -1;
-  const shipments = Object.values(ds.shipments).filter((x) => x.orderId === o.id);
+  // a shipment that was picked and then undone never left the plant: the customer does not need it
+  const shipments = Object.values(ds.shipments).filter((x) => x.orderId === o.id && x.status !== 'cancelled');
   // split delivery (B-03): say exactly what left and what is still coming
   const prog = shipProgress(ds, o);
   const nf = (v: number) => v.toLocaleString('ko-KR');

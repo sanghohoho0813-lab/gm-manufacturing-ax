@@ -489,6 +489,8 @@ export interface ShipmentConsent {
   method: 'phone' | 'email' | 'visit' | 'messenger';
   contact: string;
   note: string;
+  /** (split delivery) The date agreed with the customer for the rest; null = still being arranged. */
+  restDate?: LocalDate | null;
   recordedBy: string;
   recordedAt: ISODateTime;
 }

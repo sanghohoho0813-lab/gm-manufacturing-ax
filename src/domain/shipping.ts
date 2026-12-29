@@ -139,3 +139,41 @@ export function effectiveLines(o: Order): OrderLine[] {
   }
   return out.filter((l) => l.qty > 0);
 }
+
+export interface RemainderLine {
+  productId: string;
+  /** Still to ship (excluding a shipment being prepared). */
+  remaining: number;
+  /** This order's own finished goods on hand for it. */
+  ownStock: number;
+  /** Quantity open work orders are making for this order. */
+  inProduction: number;
+  /** What nobody is making yet. */
+  toMake: number;
+}
+
+/**
+ * How the rest of an order will be covered (B-03 remainder): own stock on hand, work orders running,
+ * or still to be made. Single source for the remainder task, the order screen's next step and the
+ * ‘부족분 재생산’ buttons (offered only for products that really still need making).
+ */
+export function remainderPlan(ds: DataSet, o: Order): { lines: RemainderLine[]; remaining: number; ownStock: number; inProduction: number; toMake: number; workOrderCodes: string[] } {
+  const prog = shipProgress(ds, o);
+  const open = Object.values(ds.workOrders).filter((w) => !['completed', 'cancelled'].includes(w.status) && w.allocations.some((a) => a.orderId === o.id));
+  const lines = prog.lines.map((l) => {
+    const own = Math.min(l.remaining, ownStock(ds, o, l.productId));
+    const making = open.filter((w) => w.productId === l.productId).reduce((s, w) => s + w.allocations.filter((a) => a.orderId === o.id).reduce((x, a) => x + a.qty, 0), 0);
+    return { productId: l.productId, remaining: l.remaining, ownStock: own, inProduction: making, toMake: Math.max(0, l.remaining - own - making) };
+  });
+  const sum = (k: 'remaining' | 'ownStock' | 'inProduction' | 'toMake') => lines.reduce((s, l) => s + l[k], 0);
+  return { lines, remaining: sum('remaining'), ownStock: sum('ownStock'), inProduction: sum('inProduction'), toMake: sum('toMake'), workOrderCodes: open.map((w) => w.code) };
+}
+
+/** One line for staff: what the rest of a split order is waiting for. */
+export function remainderTitle(ds: DataSet, o: Order): string {
+  const r = remainderPlan(ds, o);
+  const n = (v: number) => v.toLocaleString('ko-KR');
+  if (r.toMake > 0) return `잔량 ${n(r.remaining)}개 — 부족분 ${n(r.toMake)}개 재생산 또는 재고 확인 (${o.code})`;
+  if (r.inProduction > 0) return `잔량 ${n(r.remaining)}개 — ${r.workOrderCodes.join(', ')} 생산 중, 끝나면 잔량 출하 (${o.code})`;
+  return `잔량 ${n(r.remaining)}개 — 재고 확보, 잔량 출하 준비 (${o.code})`;
+}

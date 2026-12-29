@@ -124,13 +124,16 @@ function orderStatusCore(ds: DataSet, o: Order): CustomerStatus {
       // split delivery: say exactly how much left and how much is still coming (B-03)
       const p = shipProgress(ds, o);
       const moving = [...p.shipments].reverse().find((x) => x.status === 'shipped');
+      // the date agreed with the customer for the rest (the latest split that recorded one)
+      const restDate = [...p.shipments].reverse().find((x) => x.status !== 'cancelled' && x.consent?.restDate)?.consent?.restDate ?? null;
       const n = (v: number) => v.toLocaleString('ko-KR');
       return {
         label: '부분 출하',
         tone: 'progress',
-        detail: `${n(p.shipped)} / ${n(p.ordered)}개 출하 · 남은 ${n(p.unshipped)}개 ${p.prepared > 0 ? '출하 준비 중' : '준비 중'}${moving ? ` · ${moving.carrier} ${moving.trackingNo}` : ''}`,
+        detail: `${n(p.shipped)} / ${n(p.ordered)}개 출하 · 남은 ${n(p.unshipped)}개 ${p.prepared > 0 ? '출하 준비 중' : restDate ? `${formatLocalDate(restDate)} 예정(협의)` : '일정 협의 중'}${moving ? ` · ${moving.carrier} ${moving.trackingNo}` : ''}`,
         progress: 80 + Math.round((p.shipped / Math.max(1, p.ordered)) * 12),
-        nextAction: moving ? '도착한 분량은 수령 확인을 눌러 주세요. 남은 수량은 출하되면 다시 알려 드립니다.' : '남은 수량은 출하되면 다시 알려 드립니다.',
+        // there is no push notification: say where the customer will see it
+        nextAction: moving ? '도착한 분량은 수령 확인을 눌러 주세요. 남은 수량이 출하되면 이 화면에 표시됩니다.' : '남은 수량이 출하되면 이 화면에 표시됩니다.',
       };
     }
     case 'shipped': {
@@ -139,7 +142,7 @@ function orderStatusCore(ds: DataSet, o: Order): CustomerStatus {
       const sh = [...list].reverse().find((x) => x.status === 'shipped') ?? list[list.length - 1];
       const split = list.filter((x) => x.status !== 'cancelled').length > 1;
       const closedNote = o.remainderClosed ? ` · 남은 ${o.remainderClosed.qty.toLocaleString('ko-KR')}개는 협의에 따라 취소` : '';
-      return { label: '배송 중', tone: 'progress', detail: `${split ? '마지막 분량 출하 · ' : ''}${sh ? `${sh.carrier} ${sh.trackingNo}` : ''}${closedNote}`, progress: 92, nextAction: '도착하면 수령 확인을 눌러 주세요.' };
+      return { label: '배송 중', tone: 'progress', detail: `${split ? '아직 도착하지 않은 분량 · ' : ''}${sh ? `${sh.carrier} ${sh.trackingNo}` : ''}${closedNote}`, progress: 92, nextAction: '도착하면 수령 확인을 눌러 주세요.' };
     }
     case 'delivered':
     case 'closed':

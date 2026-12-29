@@ -115,3 +115,40 @@ test('B-03 remainder closed: after a split the owner closes the rest with the cu
   await expect(page.locator('main')).not.toContainText('내부사유-공개금지');
   expect(errors).toEqual([]);
 });
+
+test('B-03 follow-ups: the agreed date for the rest reaches the portal; a prepared shipment can be undone with a reason', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  const id = await makeShortOrder(page);
+  await page.goto(`/sme/ax/orders/${id}`);
+  await expect(page.getByTestId('order-next')).toBeVisible();
+  // prepare a split, then undo it
+  await page.getByTestId('split-open').click();
+  await expect(page.getByTestId('split-confirm')).toBeDisabled();
+  await page.getByTestId('split-contact').fill('박구매 과장');
+  await page.getByTestId('split-confirm').click();
+  await expectToast(page, '분할 출하를 준비했습니다');
+  await page.getByTestId('ship-unprepare').click();
+  await expect(page.getByTestId('unprepare-confirm')).toBeDisabled();
+  await page.getByTestId('unprepare-reason').fill('고객 요청으로 출하 보류');
+  await page.getByTestId('unprepare-confirm').click();
+  await expectToast(page, '출하 준비를 취소했습니다');
+  await expect(page.getByTestId('ship-unprepare')).toHaveCount(0);
+  // split again, this time with the date agreed for the rest
+  await page.getByTestId('split-open').click();
+  await page.getByTestId('split-contact').fill('박구매 과장');
+  await page.getByTestId('split-rest-date').fill('2027-01-15');
+  await page.getByTestId('split-confirm').click();
+  await expect(page.getByTestId('split-consent').filter({ hasText: '남은 수량 01.15' })).toHaveCount(1); // the undone one stays listed as cancelled
+  await page.getByTestId('order-ship').click();
+  await page.getByTestId('tracking-input').fill('SPLIT-D1');
+  await page.getByTestId('ship-confirm').click();
+  await expect(page.getByTestId('ship-progress')).toContainText('남은');
+  await page.goto(`/sme/portal/orders/${id}`);
+  await setCustomer(page, 'sme_cu_c04');
+  await expect(page.locator('main')).toContainText(/01\.15 \(.\) 예정\(협의\)/);
+  // the undone shipment never left → not listed for the customer
+  await expect(page.getByTestId('portal-shipment')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});

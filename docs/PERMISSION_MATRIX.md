@@ -82,6 +82,7 @@
 | `settings.lockBaseline` | ✓ | × | × | × | × | × | × | × |
 | `settings.update` | ✓ | ✓ | × | × | × | × | × | × |
 | `settings.updateProcessSteps` | ✓ | ✓ | × | × | × | × | × | × |
+| `shipment.cancel` | ✓ | ✓ | ✓ | × | ✓ | × | × | × |
 | `shipment.confirmReceipt` | × | × | × | × | × | × | × | ✓ |
 | `shipment.create` | ✓ | ✓ | ✓ | × | ✓ | × | × | × |
 | `shipment.deliver` | ✓ | ✓ | ✓ | × | ✓ | × | × | × |

@@ -641,3 +641,36 @@ test('B-11 on a phone: the customer answers a sample with plain-language choices
   await noHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });
+
+test('B-03 follow-up on a phone: a prepared split shipment can be undone (same as PC), the dialog fits', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme'));
+  const id = await page.evaluate(() => {
+    const key = 'gmx:demo:v1:demo-sme';
+    const d = JSON.parse(localStorage.getItem(key)!);
+    const o = Object.values(d.orders as Record<string, { id: string; status: string; customerId: string; shipmentIds: string[]; lines: { qty: number }[] }>).find((x) => x.status === 'ready_to_ship' && x.customerId === 'sme_c04')!;
+    for (const sid of o.shipmentIds) delete d.shipments[sid];
+    o.shipmentIds = [];
+    o.lines[0].qty += 100_000;
+    localStorage.setItem(key, JSON.stringify(d));
+    return o.id;
+  });
+  await page.goto(`/sme/ax/orders/${id}`);
+  await page.getByTestId('split-open').tap();
+  await expect(page.getByTestId('split-confirm')).toBeDisabled();
+  await page.getByTestId('split-contact').fill('박구매 과장');
+  await page.getByTestId('split-confirm').tap();
+  await expect(page.getByTestId('split-consent')).toBeVisible();
+  const undo = page.getByTestId('ship-unprepare');
+  await undo.scrollIntoViewIfNeeded();
+  expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  await undo.tap();
+  await page.getByTestId('unprepare-reason').fill('고객 요청으로 보류');
+  await noHorizontalOverflow(page);
+  await page.getByTestId('unprepare-confirm').tap();
+  await expect(page.getByTestId('ship-unprepare')).toHaveCount(0);
+  await expect(page.getByTestId('split-open')).toBeVisible();
+  expect(errors).toEqual([]);
+});

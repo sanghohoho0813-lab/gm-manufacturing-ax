@@ -391,6 +391,8 @@ export const salesHandlers: Record<string, Handler> = {
         cancelLossEvent(tx, wo.id, `주문 취소: ${reason}`);
       }
     }
+    // a split shipment that was picked but not shipped goes back to stock with the order
+    for (const sh of tx.all('shipments').filter((x) => x.orderId === o.id && x.status === 'prepared')) tx.update('shipments', sh.id, { status: 'cancelled' }, `출하 준비 취소(주문 취소): ${reason}`);
     tx.update('orders', o.id, { status: 'cancelled', cancelReason: reason }, '주문 취소');
     tx.event({ eventType: 'order.cancelled', entityType: 'order', entityId: o.id, why: reason, cancelled: true });
     return { ok: true };

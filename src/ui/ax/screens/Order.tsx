@@ -15,7 +15,7 @@ import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar'
 import { lotBalances } from '@/domain/engines/inventory';
 import { ProgressSteps, NextStep } from '../../components/progress';
 import { STATUS_LABELS } from '@/domain/stateMachines';
-import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, shipProgress, type ConsentMethod } from '@/domain/shipping';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, remainderPlan, shipProgress, type ConsentMethod } from '@/domain/shipping';
 
 const ORDER_FLOW = ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped', 'delivered', 'closed'] as const;
 
@@ -29,8 +29,9 @@ export function OrderDetail({ id }: { id: string }) {
   const [ship, setShip] = useState<{ id: string; carrier: string; tracking: string } | null>(null);
   const [cancel, setCancel] = useState(false);
   const [reason, setReason] = useState('');
+  const [unprep, setUnprep] = useState<{ id: string; code: string; reason: string } | null>(null);
   const [rest, setRest] = useState<{ method: ConsentMethod; contact: string; note: string; reason: string } | null>(null);
-  const [split, setSplit] = useState<{ qty: Record<string, string>; method: ConsentMethod; contact: string; note: string } | null>(null);
+  const [split, setSplit] = useState<{ qty: Record<string, string>; method: ConsentMethod; contact: string; note: string; restDate: string } | null>(null);
   const o = ds.orders[id];
   if (!o) return <Notice tone="warning" title="주문을 찾을 수 없습니다." />;
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
@@ -47,12 +48,13 @@ export function OrderDetail({ id }: { id: string }) {
   const fgAvailable = o.lines.every((l) => lotBalances(eds, l.productId).reduce((s, x) => s + x.qty, 0) >= l.qty);
   // B-03 split delivery: what has left, what is picked, what is still to ship, and what stock is free for it
   const prog = shipProgress(ds, o);
+  const plan = remainderPlan(ds, o);
   const prepared = shipments.find((s) => s.status === 'prepared');
   const free = Object.fromEntries(prog.lines.map((l) => [l.productId, Math.max(0, freeStock(eds, l.productId, o.id))]));
   const restCovered = prog.lines.every((l) => free[l.productId] >= l.remaining);
   // offered only when some stock is free for it (otherwise the dialog could only say "0")
   const canSplit = ['ready_to_ship', 'partially_shipped', 'in_production'].includes(o.status) && !prepared && prog.remaining > 0 && canRun('shipment.create') && prog.lines.some((l) => free[l.productId] > 0);
-  const openSplit = () => setSplit({ qty: Object.fromEntries(prog.lines.map((l) => [l.productId, String(Math.min(l.remaining, free[l.productId]))])), method: 'phone', contact: '', note: '' });
+  const openSplit = () => setSplit({ qty: Object.fromEntries(prog.lines.map((l) => [l.productId, String(Math.min(l.remaining, free[l.productId]))])), method: 'phone', contact: '', note: '', restDate: '' });
   const splitLines = split ? prog.lines.map((l) => ({ productId: l.productId, qty: Number(split.qty[l.productId] || 0) })) : [];
   const splitIsPartial = split ? prog.lines.some((l) => (Number(split.qty[l.productId] || 0)) < l.remaining) : false;
   const splitInvalid = !split || splitLines.every((l) => l.qty <= 0) || splitLines.some((l, i) => !Number.isInteger(l.qty) || l.qty < 0 || l.qty > prog.lines[i].remaining || l.qty > free[l.productId]) || (splitIsPartial && split.contact.trim().length < 1) || (!splitIsPartial && o.status === 'in_production');
@@ -96,7 +98,7 @@ export function OrderDetail({ id }: { id: string }) {
             title={shortfallTask.title}
             action={
               <div className="flex flex-wrap gap-2">
-                {canRun('workOrder.create') && o.lines.map((l) => (
+                {canRun('workOrder.create') && (o.status === 'partially_shipped' ? plan.lines.filter((l) => l.toMake > 0) : o.lines).map((l) => (
                   <Button key={l.productId} size="sm" loading={pending} onClick={async () => { const r = await run<{ workOrderId: string }>('workOrder.create', { productId: l.productId, orderIds: [o.id] }); if (r.ok) { toast('부족분 작업지시를 만들었습니다.'); router.push(href(`work-orders/${r.result.workOrderId}`)); } }} data-testid="shortfall-replan">부족분 재생산{o.lines.length > 1 ? ` · ${names.product(l.productId)}` : ''}</Button>
                 ))}
                 {o.status !== 'partially_shipped' && canRun('order.readyFromStock') && <Button size="sm" variant="secondary" disabled={!fgAvailable} loading={pending} onClick={() => exec('order.readyFromStock', { orderId: o.id }, '완제품 재고로 출하 준비 상태가 되었습니다.')}>재고로 출하{!fgAvailable && ' (재고 부족)'}</Button>}
@@ -105,7 +107,7 @@ export function OrderDetail({ id }: { id: string }) {
             }
           >
             {o.status === 'partially_shipped'
-              ? <>남은 {n(prog.unshipped)}개를 다시 생산하거나, 재고가 생기면 ‘잔량 출하 준비’로 보내세요. 고객 화면에는 ‘부분 출하 · 남은 수량 준비 중’으로 안내됩니다.</>
+              ? <>{plan.toMake > 0 ? <>아직 아무도 만들지 않는 {n(plan.toMake)}개는 ‘부족분 재생산’으로 작업지시를 만들거나, 재고가 생기면 ‘잔량 출하 준비’로 보내세요.</> : plan.inProduction > 0 ? <>남은 수량은 {plan.workOrderCodes.join(', ')}에서 만들고 있습니다. 끝나면 ‘잔량 출하 준비’로 보내세요.</> : <>남은 수량만큼 재고가 있습니다. ‘잔량 출하 준비’로 보내세요.</>} 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’.</>
               : <>부족분을 다시 생산하거나, 다른 LOT 완제품 재고로 채워 출하하세요. 고객이 동의하면 있는 만큼 먼저 보내고 나머지는 나중에 보낼 수 있습니다(분할 출하). 고객 화면에는 ‘부족분 처리 중’으로 안내됩니다.</>}{' '}
             {!canRun('workOrder.create') && !canRun('order.readyFromStock') && '이 결정은 생산·관리 담당 권한입니다.'}
           </Notice>
@@ -160,10 +162,11 @@ export function OrderDetail({ id }: { id: string }) {
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 font-medium">{s.code} <Status machine="shipment" status={s.status} />{s.partial && <Badge tone="warning">분할</Badge>}</div>
                         <div className="text-[0.78rem] text-muted">{s.lines.map((l) => `${l.lotNo} ${l.qty.toLocaleString('ko-KR')}개`).join(', ')} {s.trackingNo && `· ${s.carrier} ${s.trackingNo}`} {s.receivedConfirmedByCustomer && '· 고객 수령 확인'}</div>
-                        {s.consent && <div className="text-[0.78rem] text-ink-2" data-testid="split-consent">고객 동의: {s.consent.contact}({CONSENT_METHOD_LABEL[s.consent.method]}) · 기록 {s.consent.recordedBy} {formatDateTime(s.consent.recordedAt)}{s.consent.note && ` · ${s.consent.note}`}</div>}
+                        {s.consent && <div className="text-[0.78rem] text-ink-2" data-testid="split-consent">고객 동의: {s.consent.contact}({CONSENT_METHOD_LABEL[s.consent.method]}) · 기록 {s.consent.recordedBy} {formatDateTime(s.consent.recordedAt)}{s.consent.restDate && ` · 남은 수량 ${formatLocalDate(s.consent.restDate)} 예정`}{s.consent.note && ` · ${s.consent.note}`}</div>}
                       </div>
                       <div className="flex gap-2">
                         {s.status === 'prepared' && canRun('shipment.ship') && <Button size="sm" icon={<Truck className="h-4 w-4" />} onClick={() => setShip({ id: s.id, carrier: '한결화물(가상)', tracking: '' })} data-testid="ship-go">출하 처리</Button>}
+                        {s.status === 'prepared' && canRun('shipment.cancel') && <Button size="sm" variant="ghost" onClick={() => setUnprep({ id: s.id, code: s.code, reason: '' })} data-testid="ship-unprepare">준비 취소</Button>}
                         {s.status === 'shipped' && canRun('shipment.deliver') && <Button size="sm" variant="secondary" loading={pending} onClick={() => exec('shipment.deliver', { shipmentId: s.id }, '납품 완료로 처리했습니다.')}>납품 완료</Button>}
                       </div>
                     </li>
@@ -209,7 +212,7 @@ export function OrderDetail({ id }: { id: string }) {
         onClose={() => setSplit(null)}
         title="분할 출하 준비"
         size="md"
-        footer={<><Button variant="secondary" onClick={() => setSplit(null)}>취소</Button><Button loading={pending} disabled={splitInvalid} onClick={async () => { if (!split) return; const r = await exec('shipment.create', { orderId: o.id, lines: splitLines, ...(splitIsPartial ? { consent: { method: split.method, contact: split.contact, note: split.note } } : {}) }, splitIsPartial ? '분할 출하를 준비했습니다. ‘출하 처리’에서 송장을 입력하세요.' : '출하를 준비했습니다.'); if (r.ok) setSplit(null); }} data-testid="split-confirm">출하 준비</Button></>}
+        footer={<><Button variant="secondary" onClick={() => setSplit(null)}>취소</Button><Button loading={pending} disabled={splitInvalid} onClick={async () => { if (!split) return; const r = await exec('shipment.create', { orderId: o.id, lines: splitLines, ...(splitIsPartial ? { consent: { method: split.method, contact: split.contact, note: split.note, restDate: split.restDate || null } } : {}) }, splitIsPartial ? '분할 출하를 준비했습니다. ‘출하 처리’에서 송장을 입력하세요.' : '출하를 준비했습니다.'); if (r.ok) setSplit(null); }} data-testid="split-confirm">출하 준비</Button></>}
       >
         {split && (
           <div className="space-y-4">
@@ -227,11 +230,27 @@ export function OrderDetail({ id }: { id: string }) {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="동의 방법" htmlFor="split-method" required><Select id="split-method" value={split.method} onChange={(e) => setSplit({ ...split, method: e.target.value as ConsentMethod })} data-testid="split-method">{CONSENT_METHODS.map((m) => <option key={m} value={m}>{CONSENT_METHOD_LABEL[m]}</option>)}</Select></Field>
                 <Field label="동의한 고객 담당자" htmlFor="split-contact" required><Input id="split-contact" value={split.contact} maxLength={40} onChange={(e) => setSplit({ ...split, contact: e.target.value })} placeholder="예: 박구매 과장" data-testid="split-contact" /></Field>
-                <div className="sm:col-span-2"><Field label="메모" htmlFor="split-note" hint="예: 부족분은 다음 주 받기로 함"><Input id="split-note" value={split.note} maxLength={200} onChange={(e) => setSplit({ ...split, note: e.target.value })} /></Field></div>
+                <Field label="남은 수량 예정일(고객과 합의)" htmlFor="split-rest-date" hint="정해지지 않았으면 비워 두세요 — 고객 화면에 ‘일정 협의 중’으로 보입니다."><Input id="split-rest-date" type="date" min={toLocalDate(new Date())} value={split.restDate} onChange={(e) => setSplit({ ...split, restDate: e.target.value })} data-testid="split-rest-date" /></Field>
+                <Field label="메모(내부)" htmlFor="split-note" hint="고객 화면에는 보이지 않습니다."><Input id="split-note" value={split.note} maxLength={200} onChange={(e) => setSplit({ ...split, note: e.target.value })} /></Field>
               </div>
             ) : (
               <Notice tone="info" title={o.status === 'in_production' ? '생산 중인 주문은 일부 수량만 먼저 보낼 수 있습니다' : '남은 수량 전부 — 분할이 아닙니다'}>{o.status === 'in_production' ? '전량은 생산이 끝나거나 ‘재고로 출하’ 후에 준비하세요.' : '고객 동의 기록 없이 일반 출하로 준비됩니다.'}</Notice>
             )}
+          </div>
+        )}
+      </Modal>
+      <Modal
+        open={!!unprep}
+        onClose={() => setUnprep(null)}
+        title="출하 준비 취소"
+        size="sm"
+        testId="unprepare-sheet"
+        footer={<><Button variant="secondary" onClick={() => setUnprep(null)}>닫기</Button><Button variant="danger" loading={pending} disabled={!unprep || unprep.reason.trim().length < 2} onClick={async () => { if (!unprep) return; const r = await exec('shipment.cancel', { shipmentId: unprep.id, reason: unprep.reason }, `${unprep.code} 출하 준비를 취소했습니다. 배정했던 재고는 다시 쓸 수 있습니다.`); if (r.ok) setUnprep(null); }} data-testid="unprepare-confirm">준비 취소</Button></>}
+      >
+        {unprep && (
+          <div className="space-y-3">
+            <p className="text-[0.84rem] text-ink-2">{unprep.code}는 아직 출하되지 않았습니다. 취소하면 배정했던 LOT가 다시 출하 가능한 재고가 되고, 주문은 그대로 남습니다.</p>
+            <Field label="취소 사유" htmlFor="unprepare-reason" required><Textarea id="unprepare-reason" value={unprep.reason} maxLength={300} onChange={(e) => setUnprep({ ...unprep, reason: e.target.value })} placeholder="예: 고객 요청으로 출하 보류" data-testid="unprepare-reason" /></Field>
           </div>
         )}
       </Modal>
@@ -314,7 +333,9 @@ function OrderNextStep({ orderId }: { orderId: string }) {
       const prepared = p.shipments.some((s) => s.status === 'prepared');
       if (prepared)
         return <NextStep testId="order-next" title={canRun('shipment.ship') ? '남은 분량의 출하 처리를 하세요' : '출하 담당의 출하 처리 대기'}>송장을 입력하면 고객 포털에 다음 분량이 배송 중으로 표시됩니다.</NextStep>;
-      return <NextStep testId="order-next" title={`부분 출하 ${p.shipped.toLocaleString('ko-KR')}/${p.ordered.toLocaleString('ko-KR')}개 — 남은 ${p.unshipped.toLocaleString('ko-KR')}개 준비`}>남은 수량은 ‘부족분 재생산’으로 만들거나, 재고가 생기면 ‘잔량 출하 준비’로 보냅니다. 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’(대표·관리자). 납기 준수는 마지막 분량이 나갈 때 판정됩니다.</NextStep>;
+      const r = remainderPlan(ds, o);
+      const how = r.toMake > 0 ? `부족분 ${r.toMake.toLocaleString('ko-KR')}개는 아직 작업지시가 없습니다 — ‘부족분 재생산’ 또는 재고 확보.` : r.inProduction > 0 ? `${r.workOrderCodes.join(', ')}에서 생산 중 — 끝나면 ‘잔량 출하 준비’.` : '재고가 확보되어 있습니다 — ‘잔량 출하 준비’.';
+      return <NextStep testId="order-next" title={`부분 출하 ${p.shipped.toLocaleString('ko-KR')}/${p.ordered.toLocaleString('ko-KR')}개 — 남은 ${p.unshipped.toLocaleString('ko-KR')}개`}>{how} 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’(대표·관리자). 납기 준수는 마지막 분량이 나갈 때 판정됩니다.</NextStep>;
     }
     case 'shipped':
       return <NextStep testId="order-next" title="고객 도착 후 납품 완료 처리">아래 출하 목록에서 ‘납품 완료’를 누르거나, 고객이 포털에서 수령 확인을 할 수 있습니다.</NextStep>;

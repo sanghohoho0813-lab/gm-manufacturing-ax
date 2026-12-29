@@ -6,7 +6,7 @@ import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domai
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
 import { CONDITION_META } from '@/domain/conditions';
-import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, ownStock, shipProgress } from '@/domain/shipping';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, ownStock, remainderTitle, shipProgress } from '@/domain/shipping';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
@@ -37,8 +37,25 @@ function remainderToMake(tx: Tx, o: Order, productId: string): number {
   return rest - ownStock(ds, o, productId) - open;
 }
 
+/** A shipment being prepared keeps the order where it can still ship (never back to 'confirmed'). */
+function hasPrepared(tx: Tx, orderId: string): boolean {
+  return tx.all('shipments').some((x) => x.orderId === orderId && x.status === 'prepared');
+}
+
+/** Keep the remainder task of a split order saying what it really waits for (stock / running work order / to make). */
+export function refreshRemainderTask(tx: Tx, orderId: string): void {
+  const o = tx.get('orders', orderId);
+  if (o.status !== 'partially_shipped') return;
+  const title = remainderTitle(tx.view(), o);
+  const open = tx.all('tasks').find((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done');
+  if (open) {
+    if (open.title !== title) tx.update('tasks', open.id, { title });
+  } else tx.insert('tasks', { title, kind: 'shortfall', assigneeRole: 'manager', assigneeId: null, refType: 'order', refId: o.id, dueAt: null, status: 'open', completedAt: null });
+}
+
 function syncOrderStatus(tx: Tx, orderId: string): void {
   const o = tx.get('orders', orderId);
+  if (o.status === 'partially_shipped') return refreshRemainderTask(tx, orderId);
   // a partially shipped order keeps its status while the remainder is produced; the remainder ships from there
   if (['cancelled', 'shipped', 'delivered', 'closed', 'ready_to_ship', 'partially_shipped'].includes(o.status)) return;
   const wos = tx.all('workOrders').filter((w) => w.status !== 'cancelled' && w.allocations.some((a) => a.orderId === orderId));
@@ -112,6 +129,7 @@ export const productionHandlers: Record<string, Handler> = {
       for (const t of tx.all('tasks').filter((t) => t.refId === o.id && t.kind === 'planning' && t.status !== 'done')) tx.update('tasks', t.id, { status: 'done', completedAt: tx.now });
     }
     tx.event({ eventType: 'workOrder.created', entityType: 'workOrder', entityId: wo.id, decision: allocations.length > 1 ? `주문 ${allocations.length}건 통합 생산` : '단일 주문 생산', decisionMethod: allocations.length > 1 ? 'OPTIMIZATION' : 'HUMAN', recommendationId: typeof p.recommendationId === 'string' ? p.recommendationId : null });
+    for (const a of allocations) refreshRemainderTask(tx, a.orderId);
     return { workOrderId: wo.id, code: wo.code };
   },
 
@@ -255,7 +273,8 @@ export const productionHandlers: Record<string, Handler> = {
     for (const a of wo.allocations) {
       const o = tx.get('orders', a.orderId);
       const active = tx.all('workOrders').some((w) => w.id !== wo.id && w.status !== 'cancelled' && w.allocations.some((x) => x.orderId === o.id));
-      if (!active && o.status === 'in_production') tx.update('orders', o.id, { status: 'confirmed' }, '작업지시 취소로 생산 대기');
+      if (!active && o.status === 'in_production' && !hasPrepared(tx, o.id)) tx.update('orders', o.id, { status: 'confirmed' }, '작업지시 취소로 생산 대기');
+      refreshRemainderTask(tx, o.id);
     }
     cancelLossEvent(tx, wo.id, reason);
     return { ok: true };
@@ -328,7 +347,8 @@ export const productionHandlers: Record<string, Handler> = {
         for (const a of wo.allocations) {
           const o = tx.get('orders', a.orderId);
           const active = tx.all('workOrders').some((w) => w.id !== wo.id && w.status !== 'cancelled' && w.allocations.some((x) => x.orderId === o.id));
-          if (!active && o.status === 'in_production') tx.update('orders', o.id, { status: 'confirmed' }, '전량 폐기로 재생산 필요');
+          if (!active && o.status === 'in_production' && !hasPrepared(tx, o.id)) tx.update('orders', o.id, { status: 'confirmed' }, '전량 폐기로 재생산 필요');
+          refreshRemainderTask(tx, o.id);
         }
       }
       if (disposition === 'scrap') tx.insert('tasks', { title: `폐기 ${qty.toLocaleString('ko-KR')}개 — 부족분 재생산 검토 (${wo.code})`, kind: 'replan', assigneeRole: 'manager', assigneeId: null, refType: 'workOrder', refId: wo.id, dueAt: null, status: 'open', completedAt: null });
@@ -385,7 +405,7 @@ export const productionHandlers: Record<string, Handler> = {
     }
     const partial = prog.lines.some((l) => (want.get(l.productId) ?? 0) < l.remaining);
     if (o.status === 'in_production' && !partial) throw new DomainError('INVALID_TRANSITION', '생산 중인 주문은 일부 수량만 먼저 출하할 수 있습니다(전량은 생산 완료 또는 ‘재고로 출하 준비’ 뒤).');
-    let consent = null as null | { method: (typeof CONSENT_METHODS)[number]; contact: string; note: string; recordedBy: string; recordedAt: string };
+    let consent = null as null | { method: (typeof CONSENT_METHODS)[number]; contact: string; note: string; restDate: string | null; recordedBy: string; recordedAt: string };
     if (partial) {
       // split delivery changes what the customer receives and when: never without their recorded consent
       if (!p.consent) throw new DomainError('CONSENT_REQUIRED', '주문 수량 중 일부만 출하하려면 고객의 동의(동의한 담당자·방법)를 먼저 기록해야 합니다.');
@@ -394,6 +414,7 @@ export const productionHandlers: Record<string, Handler> = {
         method: oneOf(c.method, '동의 방법', CONSENT_METHODS),
         contact: str(c.contact, '동의한 고객 담당자', { min: 1, max: 40 }),
         note: str(c.note ?? '', '메모', { max: 200, optional: true }) ?? '',
+        restDate: date(c.restDate, '남은 수량 예정일', { optional: true, notBefore: tx.today }),
         recordedBy: tx.actor.name,
         recordedAt: tx.now,
       };
@@ -431,6 +452,20 @@ export const productionHandlers: Record<string, Handler> = {
     return { shipmentId: sh.id, partial };
   },
 
+  /** Undo a prepared (picked, not shipped) shipment: the stock is free again, the order keeps its status. */
+  'shipment.cancel': (tx, p) => {
+    const sh = tx.get('shipments', str(p.shipmentId, '출하'), '출하');
+    const reason = str(p.reason, '취소 사유', { min: 2, max: 300 });
+    assertTransition('shipment', sh.status, 'cancelled');
+    tx.update('shipments', sh.id, { status: 'cancelled' }, `출하 준비 취소: ${reason}`);
+    tx.event({ eventType: 'shipment.cancelled', entityType: 'shipment', entityId: sh.id, correlationId: sh.orderId, why: reason, cancelled: true });
+    const o = tx.get('orders', sh.orderId);
+    // an in-production order whose split shipment is undone and has no work order left waits for planning again
+    if (o.status === 'in_production' && !tx.all('workOrders').some((w) => w.status !== 'cancelled' && w.allocations.some((a) => a.orderId === o.id))) tx.update('orders', o.id, { status: 'confirmed' }, '출하 준비 취소 — 생산 대기');
+    refreshRemainderTask(tx, o.id);
+    return { ok: true };
+  },
+
   'shipment.ship': (tx, p) => {
     const sh = tx.get('shipments', str(p.shipmentId, '출하'), '출하');
     assertTransition('shipment', sh.status, 'shipped');
@@ -451,10 +486,7 @@ export const productionHandlers: Record<string, Handler> = {
         assertTransition('order', o.status, 'partially_shipped');
         tx.update('orders', o.id, { status: 'partially_shipped' }, `분할 출하 ${prog.shipped.toLocaleString('ko-KR')}/${prog.ordered.toLocaleString('ko-KR')}개`);
       }
-      const rest = `잔량 ${prog.unshipped.toLocaleString('ko-KR')}개 출하 — 재생산 또는 재고 확인 (${o.code})`;
-      const open = tx.all('tasks').find((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done');
-      if (open) tx.update('tasks', open.id, { title: rest });
-      else tx.insert('tasks', { title: rest, kind: 'shortfall', assigneeRole: 'manager', assigneeId: null, refType: 'order', refId: o.id, dueAt: null, status: 'open', completedAt: null });
+      refreshRemainderTask(tx, o.id);
       tx.event({ eventType: 'shipment.shipped', entityType: 'shipment', entityId: sh.id, correlationId: o.id, result: `분할 출하 ${prog.shipped.toLocaleString('ko-KR')}/${prog.ordered.toLocaleString('ko-KR')}개 (잔량 ${prog.unshipped.toLocaleString('ko-KR')}개)` });
       return { ok: true, partial: true, unshipped: prog.unshipped };
     }

@@ -58,6 +58,7 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'inspection.record': ['owner', 'manager', 'quality'],
   'inspection.disposition': ['owner', 'manager', 'quality'],
   'shipment.create': ['owner', 'manager', 'production', 'sales'],
+  'shipment.cancel': ['owner', 'manager', 'production', 'sales'],
   'shipment.ship': ['owner', 'manager', 'production'],
   'shipment.deliver': ['owner', 'manager', 'production', 'sales'],
   // purchasing / inventory
