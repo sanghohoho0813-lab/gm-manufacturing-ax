@@ -135,10 +135,22 @@ test('B-04 LIVE: signing in through the form keeps no token in browser storage; 
   // another site cannot use the cookie: no custom header / foreign origin → refused
   expect((await page.request.post('/api/auth/refresh')).status()).toBe(403);
   expect((await page.request.post('/api/auth/refresh', { headers: { 'X-GMX-Auth': '1', Origin: 'https://evil.example' } })).status()).toBe(403);
+  // (red team) a logout that cannot reach the server says so and stays signed in (no silent re-login later)
+  await page.route('**/api/auth/logout', (r) => r.abort());
+  await page.getByTestId('live-signout').click();
+  await expect(page.getByTestId('live-signout-failed')).toContainText('아직 로그인된 상태');
+  expect(page.url()).toContain('/live/ax');
+  await page.unroute('**/api/auth/logout');
+  // (red team) a second tab of the same browser is signed in too …
+  const tab2 = await ctx.newPage();
+  await tab2.goto('/live/ax');
+  await expect(tab2.getByTestId('live-signout')).toBeVisible();
   // logout from the PC header → login page; the old cookie is gone and cannot be replayed
   const oldRt = (await ctx.cookies()).find((c) => c.name === 'gmx_rt')!.value;
   await page.getByTestId('live-signout').click();
   await page.waitForURL('**/live/login');
+  // … and leaves for the login screen at once — its in-memory token is dropped, no stale data stays on screen
+  await tab2.waitForURL('**/live/login');
   expect((await ctx.cookies()).find((c) => c.name === 'gmx_rt')).toBeUndefined();
   expect((await page.request.post('/api/auth/refresh', { headers: { 'X-GMX-Auth': '1', Cookie: `gmx_rt=${oldRt}` } })).status()).toBe(401);
   await page.goto('/live/ax');
