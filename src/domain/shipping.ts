@@ -177,3 +177,13 @@ export function remainderTitle(ds: DataSet, o: Order): string {
   if (r.inProduction > 0) return `잔량 ${n(r.remaining)}개 — ${r.workOrderCodes.join(', ')} 생산 중, 끝나면 잔량 출하 (${o.code})`;
   return `잔량 ${n(r.remaining)}개 — 재고 확보, 잔량 출하 준비 (${o.code})`;
 }
+
+/**
+ * "제품A 200개, 제품B 1,000개" — quantities of different products are never added into one number
+ * (red team: a two-product order showed '부족분 1,200개'). One product → just "1,200개".
+ */
+export function perProductQty<L extends { productId: string }>(lines: L[], qty: (l: L) => number, name: (productId: string) => string): string {
+  const rows = lines.map((l) => ({ id: l.productId, q: qty(l) })).filter((r) => r.q > 0);
+  if (rows.length === 1) return `${rows[0].q.toLocaleString('ko-KR')}개`;
+  return rows.map((r) => `${name(r.id)} ${r.q.toLocaleString('ko-KR')}개`).join(', ');
+}

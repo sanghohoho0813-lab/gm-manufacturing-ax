@@ -15,7 +15,7 @@ import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar'
 import { lotBalances } from '@/domain/engines/inventory';
 import { ProgressSteps, NextStep } from '../../components/progress';
 import { STATUS_LABELS } from '@/domain/stateMachines';
-import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, remainderPlan, shipProgress, type ConsentMethod } from '@/domain/shipping';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, perProductQty, remainderPlan, shipProgress, type ConsentMethod } from '@/domain/shipping';
 
 const ORDER_FLOW = ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped', 'delivered', 'closed'] as const;
 
@@ -115,7 +115,7 @@ export function OrderDetail({ id }: { id: string }) {
             }
           >
             {o.status === 'partially_shipped'
-              ? <>{plan.toMake > 0 ? <>아직 아무도 만들지 않는 {n(plan.toMake)}개는 ‘부족분 재생산’으로 작업지시를 만들거나, 재고가 생기면 ‘잔량 출하 준비’로 보내세요.</> : plan.inProduction > 0 ? <>남은 수량은 {plan.workOrderCodes.join(', ')}에서 만들고 있습니다. 끝나면 ‘잔량 출하 준비’로 보내세요.</> : <>남은 수량만큼 재고가 있습니다. ‘잔량 출하 준비’로 보내세요.</>} 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’.</>
+              ? <>{plan.toMake > 0 ? <>아직 아무도 만들지 않는 {perProductQty(plan.lines, (l) => l.toMake, names.product)}는 ‘부족분 재생산’으로 작업지시를 만들거나, 재고가 생기면 ‘잔량 출하 준비’로 보내세요.</> : plan.inProduction > 0 ? <>남은 수량은 {plan.workOrderCodes.join(', ')}에서 만들고 있습니다. 끝나면 ‘잔량 출하 준비’로 보내세요.</> : <>남은 수량만큼 재고가 있습니다. ‘잔량 출하 준비’로 보내세요.</>} 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’.</>
               : <>부족분을 다시 생산하거나, 다른 LOT 완제품 재고로 채워 출하하세요. 고객이 동의하면 있는 만큼 먼저 보내고 나머지는 나중에 보낼 수 있습니다(분할 출하). 고객 화면에는 ‘부족분 처리 중’으로 안내됩니다.</>}{' '}
             {!canRun('workOrder.create') && !canRun('order.readyFromStock') && '이 결정은 생산·관리 담당 권한입니다.'}
           </Notice>
@@ -309,6 +309,7 @@ export function OrderDetail({ id }: { id: string }) {
 function OrderNextStep({ orderId }: { orderId: string }) {
   const { ds, canRun } = useTenant();
   const href = useAxHref();
+  const names = useNames();
   const o = ds.orders[orderId];
   if (!o) return null;
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id) && w.status !== 'cancelled');
@@ -342,7 +343,7 @@ function OrderNextStep({ orderId }: { orderId: string }) {
       if (prepared)
         return <NextStep testId="order-next" title={canRun('shipment.ship') ? '남은 분량의 출하 처리를 하세요' : '출하 담당의 출하 처리 대기'}>송장을 입력하면 고객 포털에 다음 분량이 배송 중으로 표시됩니다.</NextStep>;
       const r = remainderPlan(ds, o);
-      const how = r.toMake > 0 ? `부족분 ${r.toMake.toLocaleString('ko-KR')}개는 아직 작업지시가 없습니다 — ‘부족분 재생산’ 또는 재고 확보.` : r.inProduction > 0 ? `${r.workOrderCodes.join(', ')}에서 생산 중 — 끝나면 ‘잔량 출하 준비’.` : '재고가 확보되어 있습니다 — ‘잔량 출하 준비’.';
+      const how = r.toMake > 0 ? `부족분 ${perProductQty(r.lines, (l) => l.toMake, names.product)}는 아직 작업지시가 없습니다 — ‘부족분 재생산’ 또는 재고 확보.` : r.inProduction > 0 ? `${r.workOrderCodes.join(', ')}에서 생산 중 — 끝나면 ‘잔량 출하 준비’.` : '재고가 확보되어 있습니다 — ‘잔량 출하 준비’.';
       return <NextStep testId="order-next" title={`부분 출하 ${p.shipped.toLocaleString('ko-KR')}/${p.ordered.toLocaleString('ko-KR')}개 — 남은 ${p.unshipped.toLocaleString('ko-KR')}개`}>{how} 고객이 더 받지 않기로 했다면 아래 ‘남은 수량 닫기’(대표·관리자). 납기 준수는 마지막 분량이 나갈 때 판정됩니다.</NextStep>;
     }
     case 'shipped':
