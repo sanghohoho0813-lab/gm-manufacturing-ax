@@ -57,6 +57,7 @@
 | (6회차 악마판사) 남은 수량 닫기(고객 동의) | 주문 상세 `rest-manage` › `rest-close-open` → 창 `rest-sheet`(`rest-method`·`rest-contact`·`rest-reason`·`rest-note`·`rest-confirm`) | 같은 본문 상자·같은 창 | mobile 테스트 `B-03 on a phone`(잔량 닫기까지) |
 | (6회차 악마판사) 포털: 남은 수량 취소 안내 | 포털 주문 상세 `portal-rest-closed`(동의자·방법만, 내부 사유 비공개) | 같은 카드(한 열) | E2E `B-03 remainder closed` |
 | (6회차 재검토) LIVE 견적: 계산 뒤 자료 변경 안내 | 견적 상세 `quote-analysis-refresh` | 같은 알림·버튼(본문) | LIVE 전용 — 시연(DEMO)은 항상 최신 자료로 즉시 계산 |
+| (6회차 B-04) LIVE 로그아웃 | AX 머리글 `live-signout`, 포털 머리글 `portal-signout`(lg 이상) | 왼쪽 메뉴 상단 `drawer-signout`(AX·포털) | LIVE E2E `B-04 LIVE…`(PC 머리글 + Pixel 7 왼쪽 메뉴) — DEMO에는 없음(로그인 없음) |
 | (6회차 악마판사) 준비된 출하 되돌리기 / 남은 수량 예정일 | 출하 목록 `ship-unprepare` → `unprepare-sheet`(`unprepare-reason`·`unprepare-confirm`), 분할 창 `split-rest-date` | 같음 | mobile 테스트 `B-03 follow-up on a phone` |
 | (6회차 악마판사) 재고 부족 거절 → 일부 먼저 출하 | 오류 아래 `split-open-error` | 같음(본문) | E2E `B-03 split delivery` |
 | (6회차 악마판사) 고객 평가 대신 기록(전화·메일) | 과제 카드·요청 상세 `sample-record-<코드>` → `sample-record-sheet`(`aspect-*`·`sample-record-contact`·`sample-record-save`) | 같은 버튼·같은 창(칩 ≥ 44px) | mobile 테스트 `B-11 follow-up on a phone` |

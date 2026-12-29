@@ -12,14 +12,6 @@ import { NextResponse, type NextRequest } from 'next/server';
  * Styles keep 'unsafe-inline' (React style props); styles cannot run code. Dev keeps only the
  * framing rule because React Refresh needs eval.
  */
-const supabaseOrigin = (() => {
-  try {
-    return process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : '';
-  } catch {
-    return '';
-  }
-})();
-
 export function buildCsp(nonce: string): string {
   return [
     "default-src 'self'",
@@ -28,7 +20,8 @@ export function buildCsp(nonce: string): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self'${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
+    // the browser talks only to this site: sign-in goes through /api/auth (B-04), so Supabase is not listed
+    "connect-src 'self'",
     "frame-src 'self'",
     "frame-ancestors 'self'",
     "object-src 'none'",

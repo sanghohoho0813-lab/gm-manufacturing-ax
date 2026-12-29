@@ -11,6 +11,7 @@ import { Modal, NavigationDrawer } from '../components/overlay';
 import { HeaderClock } from '../shell/HeaderClock';
 import { ScreenSettingsButton, ScreenSettingsHost, ViewStatus, openScreenSettings } from '../shell/ScreenSettings';
 import { DataModeBadge } from '../shell/AxShell';
+import { SignOutButton } from '../live/SignOutButton';
 import { DeviceStage, DeviceSwitch } from '../shell/device';
 import { useInFrame } from '../shell/hooks';
 import { CourseRunner } from '../guide/CourseRunner';
@@ -141,6 +142,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                 {/* view mode sits in the utility row so the customer menu never runs under it (v5.3) */}
                 <span className="hidden items-center gap-1.5 lg:inline-flex"><span className="text-[0.72rem] text-muted">보기</span><ViewToggle compact testId="portal-view-toggle" /></span>
                 <HeaderClock />
+                <SignOutButton testId="portal-signout" className="hidden lg:inline-flex" />
                 <ScreenSettingsButton testId="portal-settings" className="h-11 w-11 border-0 bg-transparent" />
               </div>
             </div>
@@ -215,6 +217,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                   <div className="min-w-0"><div className="truncate text-[0.92rem] font-bold">{profile.shortName}</div><div className="truncate text-[0.74rem] text-ink-2">{me?.name ?? '내 계정'}</div></div>
                   <DataModeBadge />
                 </div>
+                {mode === 'LIVE' && <SignOutButton variant="drawer" testId="drawer-signout" />}
                 <div className="flex items-center justify-between gap-2">
                   <ViewStatus />
                   <button type="button" onClick={() => closeThen(openScreenSettings)} className="press inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>

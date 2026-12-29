@@ -17,6 +17,7 @@ import { DeviceStage, DeviceSwitch, useDualMode } from './device';
 import { useInFrame } from './hooks';
 import { NavigationDrawer } from '../components/overlay';
 import { CourseRunner } from '../guide/CourseRunner';
+import { SignOutButton } from '../live/SignOutButton';
 import { TourOverlay } from '../guide/Tour';
 
 const MODULE_CAP: Partial<Record<ModuleKey, Capability>> = {
@@ -224,6 +225,7 @@ function DesktopHeader({ compact }: { compact: boolean }) {
       <div className={cx('order-1 ml-auto flex items-center gap-1.5', compact ? 'min-w-0 flex-wrap justify-end py-2' : 'h-14 shrink-0 xl:order-2 xl:h-16')}>
         <ViewToggle compact={compact} header />
         <RoleSwitch />
+        <SignOutButton />
         <HeaderLinks compact />
         {/* device controls: the segmented switch when there is room, otherwise the settings gear holds them */}
         {!compact && <span className="hidden min-[1440px]:inline-flex"><DeviceSwitch /></span>}
@@ -335,6 +337,7 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
               <DataModeBadge />
             </div>
             <div className="text-[0.76rem] text-ink-2" data-testid="drawer-location">현재 위치: <CurrentLocationText /></div>
+            {mode === 'LIVE' && <SignOutButton variant="drawer" testId="drawer-signout" />}
             <div className="flex items-center justify-between gap-2">
               <ViewStatus />
               <button type="button" onClick={() => closeThen(openScreenSettings)} className="press inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-raised px-3 text-[0.8rem] font-medium" data-testid="drawer-settings">화면 설정</button>

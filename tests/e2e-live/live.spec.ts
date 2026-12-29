@@ -1,18 +1,18 @@
-import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { devices, expect, test, type Page } from '@playwright/test';
 import pg from 'pg';
-import { LIVE_DB } from '../../playwright.live.config';
+import { LIVE_DB, LIVE_PASSWORD } from '../../playwright.live.config';
 
 type Who = 'owner' | 'sales' | 'customer' | 'stranger';
-const tokens = () => JSON.parse(readFileSync('test-results/live-e2e-tokens.json', 'utf8')) as Record<Who, string>;
 
-/** Signs in exactly like the login screen does (token in sessionStorage) — the SERVER verifies it. */
+/**
+ * Signs in the way the login screen does (B-04): POST /api/auth/login through OUR server, which talks to the
+ * local stand-in auth server and sets the HttpOnly refresh cookie in this browser context. Pages then get their
+ * access token from /api/auth/refresh — nothing is planted in browser storage.
+ */
 async function as(page: Page, who: Who) {
-  const t = tokens()[who];
-  await page.addInitScript(([token]) => {
-    sessionStorage.setItem('gmx:live:auth:v1', JSON.stringify({ accessToken: token, refreshToken: '', expiresAt: Math.floor(Date.now() / 1000) + 3600, email: 'e2e@test' }));
-    sessionStorage.setItem('gmx:live:tenant:v1', 'live-co');
-  }, [t]);
+  const r = await page.request.post('/api/auth/login', { headers: { 'X-GMX-Auth': '1' }, data: { email: `${who}@e2e.test`, password: LIVE_PASSWORD } });
+  expect(r.status(), await r.text()).toBe(200);
+  await page.addInitScript(() => sessionStorage.setItem('gmx:live:tenant:v1', 'live-co'));
 }
 
 test('LIVE: owner sees the empty-company workspace with server data and no demo controls', async ({ page }) => {
@@ -108,4 +108,51 @@ test('LIVE: a signed-in user without membership and an anonymous visitor see not
   await anon.goto('/sme/ax');
   await expect(anon.locator('main')).toContainText('운영(LIVE) 모드에서는 시연 화면을 사용할 수 없습니다');
   await anon.close();
+});
+
+test('B-04 LIVE: signing in through the form keeps no token in browser storage; the refresh cookie is HttpOnly; reload and logout work (PC header + phone menu)', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto('/live/login');
+  await page.getByLabel('이메일').fill('owner@e2e.test');
+  await page.getByLabel('비밀번호').fill('wrong-password');
+  await page.getByRole('button', { name: '로그인' }).click();
+  await expect(page.locator('main')).toContainText('이메일 또는 비밀번호가 올바르지 않습니다');
+  await page.getByLabel('비밀번호').fill(LIVE_PASSWORD);
+  await page.getByRole('button', { name: '로그인' }).click();
+  await page.waitForURL('**/live/ax**');
+  await expect(page.getByTestId('live-signout')).toBeVisible();
+  // nothing readable by page scripts: no token in either storage, the cookie is not in document.cookie
+  const stored = await page.evaluate(() => JSON.stringify({ s: { ...sessionStorage }, l: { ...localStorage }, c: document.cookie }));
+  expect(stored).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}\./); // no JWT anywhere
+  expect(stored).not.toContain('gmx_rt');
+  const cookie = (await ctx.cookies()).find((c) => c.name === 'gmx_rt');
+  expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/api/auth' });
+  // a reload has no token in memory: the cookie gets a new one and the workspace comes back
+  await page.reload();
+  await expect(page.getByTestId('live-signout')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('로그인이 필요합니다');
+  // another site cannot use the cookie: no custom header / foreign origin → refused
+  expect((await page.request.post('/api/auth/refresh')).status()).toBe(403);
+  expect((await page.request.post('/api/auth/refresh', { headers: { 'X-GMX-Auth': '1', Origin: 'https://evil.example' } })).status()).toBe(403);
+  // logout from the PC header → login page; the old cookie is gone and cannot be replayed
+  const oldRt = (await ctx.cookies()).find((c) => c.name === 'gmx_rt')!.value;
+  await page.getByTestId('live-signout').click();
+  await page.waitForURL('**/live/login');
+  expect((await ctx.cookies()).find((c) => c.name === 'gmx_rt')).toBeUndefined();
+  expect((await page.request.post('/api/auth/refresh', { headers: { 'X-GMX-Auth': '1', Cookie: `gmx_rt=${oldRt}` } })).status()).toBe(401);
+  await page.goto('/live/ax');
+  await expect(page.locator('main')).toContainText('로그인이 필요합니다');
+  await ctx.close();
+
+  // phone: the same logout is in the left menu
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const p = await phone.newPage();
+  await as(p, 'sales');
+  await p.goto('/live/ax');
+  await p.getByTestId('mobile-more').click();
+  await p.locator('[data-testid="mobile-drawer"] [data-testid="drawer-signout"]').click();
+  await p.waitForURL('**/live/login');
+  expect((await phone.cookies()).find((c) => c.name === 'gmx_rt')).toBeUndefined();
+  await phone.close();
 });

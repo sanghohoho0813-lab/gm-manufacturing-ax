@@ -53,11 +53,13 @@ Supabase SQL Editor에서 아래 파일을 **번호 순서대로** 실행합니�
 |---|---|---|
 | `NEXT_PUBLIC_APP_MODE` | ✓ | `LIVE` |
 | `DATABASE_URL` | ✓ | 서버 전용. 절대 `NEXT_PUBLIC_` 접두사 금지 |
-| `NEXT_PUBLIC_SUPABASE_URL` | ✓ | 로그인용 |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✓ | 로그인용(공개 키) |
+| `NEXT_PUBLIC_SUPABASE_URL` | ✓ | 로그인 설정 확인용(브라우저는 Supabase에 직접 접속하지 않음 — 6회차 B-04) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✓ | 위와 같음(공개 키) |
+| `SUPABASE_URL` / `SUPABASE_ANON_KEY` | △ | 서버가 로그인을 대신 처리할 때 쓰는 값. 비우면 위 `NEXT_PUBLIC_` 값을 사용 |
 | `SUPABASE_JWT_SECRET` | △ | 레거시 HS256 프로젝트만. 비우면 JWKS 검증 |
 | `SETUP_CODE` | ✓ | 12자 이상 임의 문자열. 최초 설정·복원에만 사용, 설정 후 교체 |
 
+- **로그인 방식(6회차 B-04)**: 비밀번호는 이 서비스 서버(`/api/auth/login`)로 보내고, 서버가 Supabase Auth와 통신합니다. 갱신용 토큰은 **페이지 스크립트가 읽을 수 없는 쿠키**(HttpOnly·SameSite=Strict·`/api/auth` 전용, https에서는 Secure)에만 있고, 화면은 1시간짜리 접근 토큰을 **메모리에만** 둡니다(브라우저 저장소 사용 안 함). 12시간 사용하지 않으면 다시 로그인. 탭을 닫아도 로그인이 유지되므로 **공용 PC에서는 화면 오른쪽 위(휴대폰은 왼쪽 메뉴)의 `로그아웃`** 을 사용합니다.
 - 하나라도 빠지면 화면에 **"운영 설정이 완료되지 않았습니다 + 누락된 이름"** 이 표시되고 API는 503을 반환합니다. 시연 데이터로 대체하지 않습니다.
 - LIVE 빌드에서는 시연 경로(`/gm`, `/sme`)가 차단되고, 기업 유형 전환·역할 전환·시연 초기화가 없습니다.
 

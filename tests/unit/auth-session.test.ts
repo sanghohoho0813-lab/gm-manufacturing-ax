@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { handleAuth, readCookie, REFRESH_COOKIE, type AuthRequest } from '@/server/authSession';
+
+const ENV = { supabaseUrl: 'http://auth.test', anonKey: 'anon' };
+let n = 0;
+const req = (action: string, over: Partial<AuthRequest> = {}): AuthRequest => ({
+  action,
+  method: 'POST',
+  origin: 'https://app.example',
+  host: 'app.example',
+  https: true,
+  csrfHeader: '1',
+  cookieHeader: null,
+  authorization: null,
+  clientKey: `c${++n}`,
+  body: {},
+  ...over,
+});
+
+/** A stand-in for Supabase Auth: records calls, answers like GoTrue. */
+function fakeAuth(answer: (url: string, body: Record<string, string>) => { status: number; json?: unknown } | Error) {
+  const calls: { url: string; body: Record<string, string>; headers: Record<string, string> }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    const body = init.body ? (JSON.parse(String(init.body)) as Record<string, string>) : {};
+    calls.push({ url, body, headers: init.headers as Record<string, string> });
+    const a = answer(url, body);
+    if (a instanceof Error) throw a;
+    return new Response(JSON.stringify(a.json ?? {}), { status: a.status });
+  }) as unknown as typeof fetch;
+  return { f, calls };
+}
+const tokens = (rt: string) => ({ status: 200, json: { access_token: `at-${rt}`, refresh_token: rt, expires_in: 3600, user: { email: 'a@b.co' } } });
+
+describe('B-04: sign-in through the server, refresh token only in an HttpOnly cookie', () => {
+  it('login: the access token comes back in the body, the refresh token ONLY as an HttpOnly, SameSite=Strict cookie on /api/auth', async () => {
+    const { f, calls } = fakeAuth(() => tokens('rt-1'));
+    const r = await handleAuth(ENV, req('login', { body: { email: ' A@B.co ', password: 'pw' } }), f);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, accessToken: 'at-rt-1', email: 'a@b.co' });
+    expect(Object.values(r.body)).not.toContain('rt-1'); // the refresh token is not in the body
+    expect(Object.keys(r.body).some((k) => /refresh/i.test(k))).toBe(false);
+    expect(r.setCookie).toMatch(/^gmx_rt=rt-1; Path=\/api\/auth; HttpOnly; SameSite=Strict; Max-Age=43200; Secure$/);
+    expect(calls[0].url).toBe('http://auth.test/auth/v1/token?grant_type=password');
+    expect(calls[0].body).toEqual({ email: 'a@b.co', password: 'pw' });
+    expect(calls[0].headers.apikey).toBe('anon');
+  });
+
+  it('login: wrong password → 401 with a plain message and no cookie; bad input never reaches the auth server', async () => {
+    const { f, calls } = fakeAuth(() => ({ status: 400, json: { error_description: 'Invalid login credentials' } }));
+    const r = await handleAuth(ENV, req('login', { body: { email: 'a@b.co', password: 'x' } }), f);
+    expect(r.status).toBe(401);
+    expect(r.body).toMatchObject({ error: { code: 'INVALID_LOGIN' } });
+    expect(r.setCookie).toBeUndefined();
+    expect((await handleAuth(ENV, req('login', { body: { email: 'nope', password: 'x' } }), f)).status).toBe(400);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('refresh: uses the cookie, rotates it; a refused token clears the cookie; a network failure keeps it', async () => {
+    const ok = fakeAuth((_, b) => tokens(`${b.refresh_token}-next`));
+    const r = await handleAuth(ENV, req('refresh', { cookieHeader: `other=1; ${REFRESH_COOKIE}=rt-1` }), ok.f);
+    expect(r.status).toBe(200);
+    expect(ok.calls[0].url).toContain('grant_type=refresh_token');
+    expect(ok.calls[0].body).toEqual({ refresh_token: 'rt-1' });
+    expect(readCookie(r.setCookie!.split(';')[0], REFRESH_COOKIE)).toBe('rt-1-next');
+
+    const refused = fakeAuth(() => ({ status: 400, json: { error_description: 'Invalid Refresh Token: Already Used' } }));
+    const r2 = await handleAuth(ENV, req('refresh', { cookieHeader: `${REFRESH_COOKIE}=rt-1` }), refused.f);
+    expect(r2.status).toBe(401);
+    expect(r2.setCookie).toContain('Max-Age=0');
+
+    const down = fakeAuth(() => new Error('ECONNREFUSED'));
+    const r3 = await handleAuth(ENV, req('refresh', { cookieHeader: `${REFRESH_COOKIE}=rt-1` }), down.f);
+    expect(r3.status).toBe(502);
+    expect(r3.setCookie).toBeUndefined();
+
+    const none = fakeAuth(() => tokens('x'));
+    expect((await handleAuth(ENV, req('refresh'), none.f)).status).toBe(401);
+    expect(none.calls).toHaveLength(0);
+  });
+
+  it('cross-site use is refused: missing custom header, another origin, an opaque origin, GET', async () => {
+    const { f, calls } = fakeAuth(() => tokens('rt'));
+    const cookie = `${REFRESH_COOKIE}=rt-1`;
+    expect((await handleAuth(ENV, req('refresh', { cookieHeader: cookie, csrfHeader: null }), f)).status).toBe(403);
+    expect((await handleAuth(ENV, req('refresh', { cookieHeader: cookie, origin: 'https://evil.example' }), f)).status).toBe(403);
+    expect((await handleAuth(ENV, req('refresh', { cookieHeader: cookie, origin: 'null' }), f)).status).toBe(403);
+    expect((await handleAuth(ENV, req('logout', { method: 'GET' }), f)).status).toBe(405);
+    expect(calls).toHaveLength(0);
+    // a same-origin call without an Origin header (some browsers, server tools) is fine
+    expect((await handleAuth(ENV, req('refresh', { cookieHeader: cookie, origin: null }), f)).status).toBe(200);
+  });
+
+  it('logout: clears the cookie and ends the session at the auth server; still clears it when that server is down', async () => {
+    const { f, calls } = fakeAuth(() => ({ status: 204 }));
+    const r = await handleAuth(ENV, req('logout', { authorization: 'Bearer at-1' }), f);
+    expect(r.status).toBe(200);
+    expect(r.setCookie).toMatch(/^gmx_rt=; Path=\/api\/auth; HttpOnly; SameSite=Strict; Max-Age=0/);
+    expect(calls[0].url).toBe('http://auth.test/auth/v1/logout');
+    expect(calls[0].headers.Authorization).toBe('Bearer at-1');
+    const down = fakeAuth(() => new Error('down'));
+    const r2 = await handleAuth(ENV, req('logout', { authorization: 'Bearer at-1' }), down.f);
+    expect(r2.status).toBe(200);
+    expect(r2.setCookie).toContain('Max-Age=0');
+  });
+
+  it('password guessing is slowed: 10 tries a minute from one client, 10 per account in 10 minutes', async () => {
+    const { f } = fakeAuth(() => ({ status: 400 }));
+    const one = { clientKey: 'same-client' };
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await handleAuth(ENV, req('login', { ...one, body: { email: `u${i}@b.co`, password: 'x' } }), f)).status);
+    expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    const perAccount: number[] = [];
+    for (let i = 0; i < 11; i++) perAccount.push((await handleAuth(ENV, req('login', { body: { email: 'target@b.co', password: `x${i}` } }), f)).status);
+    expect(perAccount[10]).toBe(429);
+  });
+
+  it('not configured → 503 naming what is missing; plain http (local test) leaves out Secure', async () => {
+    expect((await handleAuth(null, req('login', { body: { email: 'a@b.co', password: 'x' } }))).status).toBe(503);
+    const { f } = fakeAuth(() => tokens('rt-h'));
+    const r = await handleAuth(ENV, req('login', { https: false, origin: 'http://localhost:3400', host: 'localhost:3400', body: { email: 'a@b.co', password: 'x' } }), f);
+    expect(r.setCookie).not.toContain('Secure');
+  });
+});

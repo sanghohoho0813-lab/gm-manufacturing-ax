@@ -1,84 +1,127 @@
 'use client';
 
-/**
- * LIVE browser session: Supabase Auth (email + password) over its REST API, no extra SDK.
- * The access token is kept in sessionStorage (cleared when the tab closes) and sent as a Bearer
- * token to OUR server API — the browser never talks to the database directly.
- */
-const KEY = 'gmx:live:auth:v1';
+import { useEffect, useSyncExternalStore } from 'react';
 
-interface Stored {
+/**
+ * LIVE browser session (B-04, round 6). Sign-in goes through OUR server (/api/auth/*): the long-lived refresh
+ * token sits in an HttpOnly cookie that page scripts cannot read, and this module keeps only the short-lived
+ * access token IN MEMORY (never in sessionStorage/localStorage). A reload or a new tab asks /api/auth/refresh,
+ * which uses the cookie. The browser never talks to Supabase or the database directly.
+ */
+const LEGACY_KEY = 'gmx:live:auth:v1';
+
+interface Session {
   accessToken: string;
-  refreshToken: string;
   expiresAt: number; // epoch seconds
   email: string;
 }
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+let mem: Session | null = null;
+let checked = false;
+let inflight: Promise<string | null> | null = null;
+const listeners = new Set<() => void>();
+
+function setSession(s: Session | null) {
+  mem = s;
+  markChecked();
+}
+
+function markChecked() {
+  checked = true;
+  for (const f of listeners) f();
+}
+
+/** Tokens that older versions stored in sessionStorage are removed — they must not stay readable. */
+function dropLegacyToken() {
+  try {
+    window.sessionStorage.removeItem(LEGACY_KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
 
 export function authConfigured(): boolean {
-  return !!SUPABASE_URL && !!ANON_KEY;
+  return !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 }
 
-function read(): Stored | null {
-  try {
-    const raw = window.sessionStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as Stored) : null;
-  } catch {
-    return null;
-  }
-}
-
-function write(s: Stored | null) {
-  try {
-    if (s) window.sessionStorage.setItem(KEY, JSON.stringify(s));
-    else window.sessionStorage.removeItem(KEY);
-  } catch {
-    /* storage blocked: the session simply won't survive a reload */
-  }
-}
-
-async function tokenRequest(grant: 'password' | 'refresh_token', body: Record<string, string>): Promise<Stored> {
-  const res = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/auth/v1/token?grant_type=${grant}`, {
+async function authCall(action: 'login' | 'refresh' | 'logout', body?: unknown, bearer?: string | null): Promise<{ status: number; json: { ok?: boolean; accessToken?: string; expiresAt?: number; email?: string; error?: ApiError } }> {
+  const res = await fetch(`/api/auth/${action}`, {
     method: 'POST',
-    headers: { apikey: ANON_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-GMX-Auth': '1', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+    body: JSON.stringify(body ?? {}),
+    credentials: 'same-origin',
+    cache: 'no-store',
   });
-  const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; user?: { email?: string }; error_description?: string; msg?: string };
-  if (!res.ok || !j.access_token) throw new Error(res.status === 400 ? '이메일 또는 비밀번호가 올바르지 않습니다.' : j.error_description || j.msg || '로그인 서버에 연결할 수 없습니다.');
-  return { accessToken: j.access_token, refreshToken: j.refresh_token ?? '', expiresAt: Math.floor(Date.now() / 1000) + (j.expires_in ?? 3600), email: j.user?.email ?? body.email ?? '' };
+  return { status: res.status, json: (await res.json().catch(() => ({}))) as { ok?: boolean; accessToken?: string; expiresAt?: number; email?: string; error?: ApiError } };
 }
 
 export async function signIn(email: string, password: string): Promise<void> {
-  write(await tokenRequest('password', { email, password }));
+  dropLegacyToken();
+  let r: Awaited<ReturnType<typeof authCall>>;
+  try {
+    r = await authCall('login', { email, password });
+  } catch {
+    throw Object.assign(new Error('네트워크 연결을 확인해 주세요.'), { code: 'NETWORK' });
+  }
+  if (r.status !== 200 || !r.json.accessToken) throw Object.assign(new Error(r.json.error?.message ?? '로그인하지 못했습니다.'), { code: r.json.error?.code ?? 'LOGIN' });
+  setSession({ accessToken: r.json.accessToken, expiresAt: r.json.expiresAt ?? 0, email: r.json.email ?? email });
 }
 
-export function signOut(): void {
-  write(null);
+/** Ends the sign-in on this browser (cookie cleared by the server) and at Supabase (best effort). */
+export async function signOut(): Promise<void> {
+  const token = mem?.accessToken ?? null;
+  setSession(null);
+  dropLegacyToken();
+  try {
+    await authCall('logout', {}, token);
+  } catch {
+    /* the server clears the cookie on the next successful call; memory is already empty */
+  }
 }
 
 export function currentEmail(): string | null {
-  return read()?.email ?? null;
+  return mem?.email ?? null;
 }
 
-/** Valid access token, refreshed shortly before expiry. Null = not signed in. */
-export async function accessToken(): Promise<string | null> {
-  const s = read();
-  if (!s) return null;
-  if (s.expiresAt - 60 > Date.now() / 1000) return s.accessToken;
-  if (!s.refreshToken) {
-    write(null);
-    return null;
-  }
+async function refreshNow(): Promise<string | null> {
   try {
-    const next = await tokenRequest('refresh_token', { refresh_token: s.refreshToken });
-    write({ ...next, email: s.email });
-    return next.accessToken;
+    const r = await authCall('refresh');
+    if (r.status === 200 && r.json.accessToken) {
+      setSession({ accessToken: r.json.accessToken, expiresAt: r.json.expiresAt ?? 0, email: r.json.email || mem?.email || '' });
+      return r.json.accessToken;
+    }
+    if (r.status === 401) setSession(null);
+    else markChecked();
+    return null;
   } catch {
-    write(null);
+    markChecked();
     return null;
   }
+}
+
+/** Valid access token: from memory, else renewed through the cookie (one request at a time). Null = not signed in. */
+export async function accessToken(): Promise<string | null> {
+  dropLegacyToken();
+  if (mem && mem.expiresAt - 60 > Date.now() / 1000) return mem.accessToken;
+  if (!inflight) inflight = refreshNow().finally(() => (inflight = null));
+  return inflight;
+}
+
+/** The signed-in email for screens (null while unknown or signed out); `checked` = the cookie was asked. */
+export function useSessionEmail(): { email: string | null; checked: boolean } {
+  const snap = useSyncExternalStore(
+    (f) => {
+      listeners.add(f);
+      return () => listeners.delete(f);
+    },
+    () => `${checked ? 1 : 0}|${mem?.email ?? ''}`,
+    () => '0|',
+  );
+  useEffect(() => {
+    if (!checked) void accessToken();
+  }, []);
+  const [c, email] = [snap.startsWith('1'), snap.slice(2) || null];
+  return { email, checked: c };
 }
 
 export interface ApiError {

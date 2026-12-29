@@ -12,7 +12,7 @@ import { FrameSync } from '../shell/device';
 import { useMounted } from '../shell/hooks';
 import { Button, Card, ErrorBox, Field, Input, Notice, Select } from '../components/ui';
 import { LiveTenantProvider } from './LiveTenantProvider';
-import { api, authConfigured, currentEmail, signIn, signOut, type ApiError } from './session';
+import { api, authConfigured, signIn, signOut, useSessionEmail, type ApiError } from './session';
 
 const TENANT_KEY = 'gmx:live:tenant:v1';
 
@@ -144,9 +144,9 @@ export function LiveSetup() {
     if (APP_MODE !== 'LIVE') return;
     void api<{ setupDone: boolean | null; missing: string[] }>('GET', 'status').then((r) => setStatus({ setupDone: r.body.setupDone ?? null, missing: r.body.missing ?? [] }));
   }, []);
+  const { email, checked } = useSessionEmail();
   if (!mounted) return null;
   if (APP_MODE !== 'LIVE') return <DemoBuildNotice />;
-  const email = currentEmail();
   async function submit() {
     setPending(true);
     setError(null);
@@ -169,11 +169,13 @@ export function LiveSetup() {
         {status?.missing.length ? <div className="mt-3"><Notice tone="danger" title="운영 설정 누락">{status.missing.join(', ')}</Notice></div> : null}
         {status?.setupDone ? (
           <div className="mt-3"><Notice tone="info" title="이미 최초 설정이 끝났습니다">관리자에게 초대를 요청하거나 <Link className="text-primary underline" href="/live/login">로그인</Link>하세요.</Notice></div>
+        ) : !checked ? (
+          <div className="mt-3 text-[0.84rem] text-muted" data-testid="setup-session-checking">로그인 상태 확인 중…</div>
         ) : !email ? (
           <div className="mt-3"><Notice tone="warning" title="먼저 대표 계정으로 로그인해 주세요">Supabase Auth에 만든 대표 계정으로 <Link className="text-primary underline" href="/live/login">로그인</Link>한 뒤 이 화면으로 돌아오세요.</Notice></div>
         ) : (
           <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-            <div className="text-[0.8rem] text-muted">로그인 계정: {email} <button type="button" className="ml-1 underline" onClick={() => { signOut(); router.refresh(); }}>로그아웃</button></div>
+            <div className="text-[0.8rem] text-muted">로그인 계정: {email} <button type="button" className="ml-1 underline" onClick={() => { void signOut().then(() => router.refresh()); }}>로그아웃</button></div>
             <ErrorBox error={error} onDismiss={() => setError(null)} />
             <Field label="최초 설정 코드(SETUP_CODE)" htmlFor="sc"><Input id="sc" type="password" value={form.setupCode} onChange={(e) => setForm({ ...form, setupCode: e.target.value })} required /></Field>
             <Field label="회사명" htmlFor="cn"><Input id="cn" value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} required /></Field>
