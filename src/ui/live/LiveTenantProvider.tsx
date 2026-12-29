@@ -28,44 +28,85 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
   const [error, setError] = useState<{ status: number; code: string; message: string } | null>(null);
   const [now, setNow] = useState(() => new Date().toISOString());
   const loading = useRef(false);
+  const again = useRef(false);
+  // B-19: the revision of the last snapshot (staff only — customers get 0 and keep the plain periodic reload)
+  const seen = useRef<number | null>(null);
 
   const load = useCallback(async () => {
-    if (loading.current) return;
+    if (loading.current) {
+      again.current = true; // a change arrived while loading: load once more afterwards instead of dropping it
+      return;
+    }
     loading.current = true;
     try {
-      const r = await api<Snapshot>('GET', 'snapshot', undefined, { surface, ...(tenant ? { tenant } : {}) });
-      if (r.status === 200 && r.body.ok) {
-        setSnap({ ds: r.body.ds, actor: r.body.actor, type: r.body.type });
-        setError(null);
-      } else {
-        setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '데이터를 불러오지 못했습니다.' });
-      }
+      do {
+        again.current = false;
+        const r = await api<Snapshot>('GET', 'snapshot', undefined, { surface, ...(tenant ? { tenant } : {}) });
+        if (r.status === 200 && r.body.ok) {
+          setSnap({ ds: r.body.ds, actor: r.body.actor, type: r.body.type });
+          seen.current = r.body.actor.role === 'customer' ? null : r.body.ds.meta.revision;
+          setError(null);
+        } else {
+          seen.current = null;
+          setError({ status: r.status, code: r.body.error?.code ?? 'ERROR', message: r.body.error?.message ?? '데이터를 불러오지 못했습니다.' });
+        }
+      } while (again.current);
     } finally {
       loading.current = false;
       setNow(new Date().toISOString());
     }
   }, [surface, tenant]);
 
+  /** B-19: ask the server whether anything changed (a few bytes) and fetch the snapshot only then. */
+  const check = useCallback(async () => {
+    if (seen.current === null) return load();
+    const r = await api<{ revision: number }>('GET', 'revision', undefined, tenant ? { tenant } : {});
+    if (r.status === 200 && r.body.ok && r.body.revision === seen.current) {
+      setNow(new Date().toISOString()); // nothing changed: time-based views (waiting hours, due dates) still move on
+      return;
+    }
+    return load(); // changed, or the check failed (signed out, server error): the full load shows the real state
+  }, [load, tenant]);
+
+  // B-19: every app instance in this browser (PC + phone previews are separate instances, other tabs too) hears
+  // about a change made here at once — no 30-second wait for the outer screen
+  const channel = useRef<BroadcastChannel | null>(null);
+  const changeKey = tenant ?? 'default';
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('gmx-live-changes');
+    channel.current = ch;
+    ch.onmessage = (e: MessageEvent<{ tenant?: string }>) => {
+      if (e.data?.tenant === changeKey) void check();
+    };
+    return () => {
+      ch.close();
+      channel.current = null;
+    };
+  }, [changeKey, check]);
+  const announce = useCallback(() => channel.current?.postMessage({ tenant: changeKey }), [changeKey]);
+
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), 30_000);
-    const onFocus = () => void load();
+    const t = setInterval(() => void check(), 30_000);
+    const onFocus = () => void check();
     window.addEventListener('focus', onFocus);
     return () => {
       clearInterval(t);
       window.removeEventListener('focus', onFocus);
     };
-  }, [load]);
+  }, [load, check]);
 
   const dispatch = useCallback<TenantCtx['dispatch']>(
     async (type, payload, opts = {}) => {
       const r = await api<CommandResult<never> | CommandFailure>('POST', 'command', { tenant, commandId: opts.commandId ?? newId('cmd'), type, payload, expectedVersions: opts.expectedVersions });
       await load();
+      if (r.status === 200) announce();
       const b = r.body as unknown as CommandResult<never> | CommandFailure;
       if (r.status === 200 && b.ok) return b as never;
       return { ok: false, error: (b as CommandFailure).error ?? { code: 'ERROR', message: '처리하지 못했습니다.', details: {} } } as CommandFailure;
     },
-    [load, tenant],
+    [load, tenant, announce],
   );
 
   const files = useMemo<FilesPort>(() => ({
@@ -78,6 +119,7 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
       }
       const r = await api<{ result?: { fileId: string } }>('POST', 'attachments', { tenant, requestId, name: f.name, kind, data: toBase64(f.bytes), commandId: newId('cmd'), ...(opts?.shared === undefined ? {} : { shared: opts.shared }) });
       await load();
+      if (r.status === 200) announce();
       if (r.status === 200 && r.body.ok && r.body.result) return { ok: true, fileId: r.body.result.fileId };
       return { ok: false, message: r.body.error?.message ?? '파일을 올리지 못했습니다.' };
     },
@@ -90,9 +132,10 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
     async remove(requestId, ref) {
       const r = await api('POST', 'attachments/remove', { tenant, requestId, fileId: ref.fileId, commandId: newId('cmd') });
       await load();
+      if (r.status === 200) announce();
       return r.status === 200 && r.body.ok ? { ok: true } : { ok: false, message: r.body.error?.message ?? '파일을 지우지 못했습니다.' };
     },
-  }), [load, tenant]);
+  }), [load, tenant, announce]);
 
   const value = useMemo<TenantCtx | null>(() => {
     if (!snap) return null;

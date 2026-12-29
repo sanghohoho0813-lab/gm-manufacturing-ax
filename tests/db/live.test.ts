@@ -199,6 +199,31 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
     expect(Object.values(salesSnap.ds.formulations).every((f) => f.lines.length === 0)).toBe(true);
   });
 
+  it('B-19: staff screens ask "did anything change?" (a number) and reload only when it moves; customers never see it', async () => {
+    const rev = async (u: ApiUser) => {
+      const r = await u.req('GET', 'revision', null, { tenant: 'sme-live' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return (r.body as { revision: number }).revision;
+    };
+    const snap = (await sales.snapshot()).body as { ds: DataSet };
+    const r0 = await rev(sales);
+    expect(r0).toBe(snap.ds.meta.revision); // the snapshot carries the same number the check returns
+    expect(await rev(sales)).toBe(r0); // nothing changed → same number (screens skip the 26MB reload)
+    await owner.ok('customer.create', { name: '변경 확인 고객사', segment: '건설' });
+    expect(await rev(sales)).toBe(r0 + 1);
+    // member changes are written outside the command path — they still move the number
+    const extra = await ApiUser.create(deps, 'sme-live');
+    expect((await owner.req('POST', 'members', { tenant: 'sme-live', userId: extra.userId, role: 'production', name: '변경 확인 작업자' })).status).toBe(201);
+    expect(await rev(sales)).toBe(r0 + 2);
+    // customers: no company-wide change count in the check or in their snapshot
+    const c = await custA.req('GET', 'revision', null, { tenant: 'sme-live' });
+    expect(c.status).toBe(403);
+    expect(((await custA.snapshot('portal')).body as { ds: DataSet }).ds.meta.revision).toBe(0);
+    // signed-out: refused like every other read
+    const anon = await handleLive(deps, { method: 'GET', path: ['revision'], query: { tenant: 'sme-live' }, authorization: null, clientKey: 'anon', body: null });
+    expect(anon.status).toBe(401);
+  });
+
   it('closed loop over the API: request → quote → order → production → QC → shipment → receipt', async () => {
     const today = toLocalDate(new Date().toISOString());
     const due = addWorkDays(today, 15, [1, 2, 3, 4, 5]);

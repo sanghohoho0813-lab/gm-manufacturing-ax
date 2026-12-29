@@ -177,10 +177,18 @@ export async function addMember(db: SqlClient, tenantId: string, m: { memberId: 
     if (!c.rowCount) throw new DomainError('NOT_FOUND', '거래처를 찾을 수 없습니다.');
   }
   await db.query('insert into app.members (tenant_id, member_id, user_id, role, customer_id, name, title, can_approve) values ($1,$2,$3,$4,$5,$6,$7,$8)', [tenantId, m.memberId, m.userId, m.role, m.customerId, m.name, m.title ?? '', m.canApprove ?? false]);
+  await bumpRevision(db, tenantId);
 }
 
 export async function setMemberStatus(db: SqlClient, tenantId: string, memberId: string, status: 'active' | 'suspended') {
   await db.query('update app.members set status = $3, updated_at = now() where tenant_id = $1 and member_id = $2', [tenantId, memberId, status]);
+  await bumpRevision(db, tenantId);
+}
+
+/** B-19: member changes are written outside the command path — they still move the company revision so every open
+ *  screen notices (a command that loaded before this retries on the new revision, as with any concurrent commit). */
+async function bumpRevision(db: SqlClient, tenantId: string) {
+  await db.query('update app.tenants set revision = revision + 1, updated_at = now() where id = $1', [tenantId]);
 }
 
 export interface BackupFile {

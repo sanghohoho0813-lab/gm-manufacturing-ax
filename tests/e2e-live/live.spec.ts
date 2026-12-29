@@ -176,3 +176,39 @@ test('B-04 LIVE: signing in through the form keeps no token in browser storage; 
   expect((await phone.cookies()).find((c) => c.name === 'gmx_rt')).toBeUndefined();
   await phone.close();
 });
+
+test('B-19 LIVE: an idle screen checks a change number instead of reloading everything; a save in one tab refreshes the other at once', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const a = await ctx.newPage();
+  await as(a, 'owner');
+  const b = await ctx.newPage();
+  await b.addInitScript(() => sessionStorage.setItem('gmx:live:tenant:v1', 'live-co'));
+  const seen: string[] = [];
+  b.on('request', (r) => {
+    const m = /\/api\/live\/(snapshot|revision)/.exec(r.url());
+    if (m) seen.push(m[1]);
+  });
+  await a.goto('/live/ax/settings?tab=rules');
+  await b.goto('/live/ax/settings?tab=rules');
+  await expect(b.getByTestId('rules-save')).toBeVisible();
+  await expect.poll(() => seen.filter((x) => x === 'snapshot').length).toBe(1);
+  // nothing changed: the check (focus, timer) asks for the number only — no full reload
+  await b.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => seen.filter((x) => x === 'revision').length).toBeGreaterThanOrEqual(1);
+  await b.waitForTimeout(500);
+  expect(seen.filter((x) => x === 'snapshot').length).toBe(1);
+  // a save in tab A: tab B reloads right away (not after 30 seconds)
+  const reload = b.waitForRequest((r) => r.url().includes('/api/live/snapshot'), { timeout: 5000 });
+  await a.locator('#r-requestSlaHours').fill('30');
+  await a.getByTestId('rules-save').click();
+  await reload;
+  // a change made elsewhere (another computer): the next check sees the new number and reloads
+  const c = new pg.Client({ connectionString: LIVE_DB });
+  await c.connect();
+  await c.query("update app.tenants set revision = revision + 1 where slug = 'live-co'");
+  await c.end();
+  const reload2 = b.waitForRequest((r) => r.url().includes('/api/live/snapshot'), { timeout: 5000 });
+  await b.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await reload2;
+  await ctx.close();
+});

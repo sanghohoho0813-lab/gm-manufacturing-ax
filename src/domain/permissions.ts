@@ -191,6 +191,9 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
       const full = ds.samples[smp.id];
       smp.portalHints = { toResearch: sampleGoesToResearch(ds, full), aspects: aspectsFor(ds, full) };
     }
+    // B-19: how many changes the whole company processed is internal (it moves with every other customer's and
+    // every staff action) — customers get no revision number
+    out.meta = { ...out.meta, revision: 0 };
     return projectForCustomer(out, actor);
   }
 

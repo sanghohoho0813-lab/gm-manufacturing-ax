@@ -218,6 +218,16 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         const projected = projectDataSet(ds, actor);
         return { status: 200, body: { ok: true, ds: projected, actor, type: ms.type } };
       }
+      case 'GET revision': {
+        // B-19: a cheap "did anything change?" check — screens fetch the whole snapshot only when this number moves
+        // (a full snapshot is ~26MB at 50k records). Staff only: the count of everything the company processed is
+        // internal; customer portals keep the plain periodic reload of their own small snapshot.
+        readLimiter.check(req.clientKey);
+        const { db, actor } = await resolve(deps, req, req.query.tenant);
+        if (actor.role === 'customer') throw new DomainError('FORBIDDEN', '거래처 계정은 변경 확인을 사용하지 않습니다.');
+        const r = await db.query<{ revision: string }>('select revision from app.tenants where id = $1', [actor.tenantId]);
+        return { status: 200, body: { ok: true, revision: Number(r.rows[0]?.revision ?? 0) } };
+      }
       case 'POST command': {
         commandLimiter.check(req.clientKey);
         const b = (req.body ?? {}) as Record<string, unknown>;
