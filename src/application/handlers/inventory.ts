@@ -1,3 +1,4 @@
+import { heldLots } from '@/domain/claims';
 import { DomainError, ceilTo } from '@/domain/money';
 import { assertTransition } from '@/domain/stateMachines';
 import { addWorkDays } from '@/domain/calendar';
@@ -93,6 +94,8 @@ export const inventoryHandlers: Record<string, Handler> = {
     const delta = int(p.delta, '조정 수량', { min: -1_000_000_000, max: 1_000_000_000 });
     if (delta === 0) throw new DomainError('NO_CHANGE', '조정 수량이 0입니다.');
     const lotNo = str(p.lotNo, 'LOT', { min: 1, max: 40 });
+    // 2nd red team P2: stock on quality hold is not moved or written off outside the claim that holds it
+    if (itemType === 'product' && heldLots(tx.view(), itemId).has(lotNo)) throw new DomainError('LOT_ON_HOLD', `LOT ${lotNo}은(는) 클레임 조사로 보류 중입니다. 클레임을 마감하면서 해제·폐기해 주세요.`);
     if (delta < 0) {
       const lot = lotBalances(tx.view(), itemId).find((l) => l.lotNo === lotNo);
       if (!lot || lot.qty + delta < 0) throw new DomainError('NEGATIVE_STOCK', '조정 후 재고가 음수가 됩니다.');

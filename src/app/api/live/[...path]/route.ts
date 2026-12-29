@@ -46,7 +46,8 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
   // platform-set headers first (Vercel overwrites these); the LAST x-forwarded-for hop is the one our
   // proxy added — the first one is client-controlled and must not be trusted for rate limiting
   const xff = req.headers.get('x-forwarded-for')?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
-  const clientKey = req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip') || xff[xff.length - 1] || 'local';
+  // same order as the sign-in route (2nd red team: the two keyed the same client differently)
+  const clientKey = req.headers.get('x-vercel-forwarded-for') || xff[xff.length - 1] || req.headers.get('x-real-ip') || 'local';
   const res = await handleLive(await deps(), { method: req.method, path, query, authorization: req.headers.get('authorization'), clientKey, body });
   return NextResponse.json(res.body, { status: res.status, headers: { 'Cache-Control': 'no-store' } });
 }

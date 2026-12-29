@@ -190,6 +190,7 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
     for (const wo of Object.values(out.workOrders)) for (const c of wo.consumedLots) c.unitPrice = 0;
   }
   if (!can(role, 'cost.read')) {
+    for (const c of Object.values(out.claims ?? {})) c.cost = null;
     for (const q of Object.values(out.quotes)) { q.approvalReason = q.approvalReason ? '(권한상 숨김)' : null; }
     for (const e of Object.values(out.experiments)) e.costKrw = 0;
     for (const p of Object.values(out.projects)) p.targetCostPerKg = null;
@@ -204,7 +205,8 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
   if (!can(role, 'quotes.read')) {
     for (const q of Object.values(out.quotes)) { for (const l of q.lines) l.unitPrice = 0; q.internalNote = ''; }
     for (const o of Object.values(out.orders)) for (const l of o.lines) l.unitPrice = 0;
-    for (const c of Object.values(out.claims)) { c.creditAmount = 0; c.cost = null; }
+    // the credit is a sales amount; scrap values are costs (kept for cost.read roles — same number as DEMO)
+    for (const c of Object.values(out.claims)) { c.creditAmount = 0; if (c.cost) c.cost = { ...c.cost, credit: 0 }; }
     for (const p of Object.values(out.products)) p.listPrice = 0;
   }
   if (!can(role, 'formulaLines.read')) {

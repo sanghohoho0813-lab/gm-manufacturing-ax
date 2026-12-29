@@ -54,10 +54,11 @@ export function QualityScreen() {
     byProduct: defectByProduct(eds, addDays(today, -89), today),
     byStep: defectByStep(eds, addDays(today, -89), today),
     pareto: defectPareto(eds, addDays(today, -89), today),
-    copq: costOfPoorQuality(eds, addDays(today, -29), today),
+    // money from the role's own view (credits are a sales amount — the same figure DEMO and LIVE)
+    copq: costOfPoorQuality(ds, addDays(today, -29), today),
     fpy: firstPassYield(eds, addDays(today, -89), today),
     focus: conditionFocus(eds),
-  }), [eds, today]);
+  }), [eds, ds, today]);
   const cond = a.focus?.cv ?? null;
   const trace = lot ? traceLot(eds, lot.trim()) : null;
   const processSteps = executableSteps(ds).filter((s) => s.kind === 'process');

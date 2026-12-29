@@ -179,13 +179,18 @@ export function freeStock(ds: DataSet, productId: string, orderId: string, opts:
     .filter((sh) => sh.status === 'prepared' && sh.orderId !== orderId)
     .reduce((s, sh) => s + sh.lines.filter((l) => l.productId === productId && !held.has(l.lotNo)).reduce((a, l) => a + l.qty, 0), 0);
   const claims = lotClaims(ds, productId);
-  let promised = 0;
+  // Each order's OWN production is its own; an earlier promise competes only for stock nobody made for anyone
+  // (2nd red team P0/P1: counting an earlier ready order's full remainder against everything let one short or
+  // held order freeze every shipment of the product — including other orders' own finished work orders).
+  let claimedAll = 0;
+  for (const m of claims.values()) for (const n of m.values()) claimedAll += n;
+  let aheadNeed = 0;
   for (const o of Object.values(ds.orders)) {
-    if (o.id === orderId) continue;
-    if (o.status === 'ready_to_ship') promised += ahead(o) ? shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0 : claimedBy(claims, o.id);
-    else if (CLAIMING.includes(o.status)) promised += claimedBy(claims, o.id);
+    if (o.id === orderId || o.status !== 'ready_to_ship' || !ahead(o)) continue;
+    const remaining = shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
+    aheadNeed += Math.max(0, remaining - claimedBy(claims, o.id));
   }
-  return onHand - prepared - promised;
+  return claimedBy(claims, orderId) + Math.max(0, onHand - prepared - claimedAll - aheadNeed);
 }
 
 /**

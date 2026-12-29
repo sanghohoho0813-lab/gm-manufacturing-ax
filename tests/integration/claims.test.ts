@@ -101,8 +101,12 @@ describe('B-03 quality claims & returns', () => {
     const price = ds0.orders[ds0.claims[r.claimId].orderId].lines.find((l) => l.productId === 'sme_pr200')!.unitPrice;
     const lotBefore = lotBalances(ds0, 'sme_pr200').find((l) => l.lotNo === LOT)?.qty ?? 0;
     const close = { claimId: r.claimId, cause: 'usage', finding: '프라이머 미사용 시공 확인', customerMessage: '시공 조건 안내서를 보내드립니다.', restockQty: 20, scrapQty: 0, remedy: 'credit' };
-    expect((await h.fail('sme_u_qc', 'claim.close', { ...close, creditAmount: price * 20 + 1 })).code).toBe('OUT_OF_RANGE');
-    await h.ok('sme_u_qc', 'claim.close', { ...close, creditAmount: price * 5 });
+    // 2nd red team P1-3: the quality role cannot see prices → cannot decide a credit, and the refusal names no amount
+    const qcTry = await h.fail('sme_u_qc', 'claim.close', { ...close, creditAmount: 999_999_999 });
+    expect(qcTry.code).toBe('FORBIDDEN');
+    expect(qcTry.message).not.toMatch(/[0-9]{2},?[0-9]{3}/);
+    expect((await h.fail('sme_u_mgr', 'claim.close', { ...close, creditAmount: price * 20 + 1 })).code).toBe('OUT_OF_RANGE');
+    await h.ok('sme_u_mgr', 'claim.close', { ...close, creditAmount: price * 5 });
     const ds = await h.ds();
     expect(lotBalances(ds, 'sme_pr200').find((l) => l.lotNo === LOT)?.qty ?? 0).toBe(lotBefore + 20);
     expect(ds.claims[r.claimId].cost).toMatchObject({ credit: price * 5, returnScrap: 0, lotScrap: 0 });

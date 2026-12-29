@@ -1,3 +1,4 @@
+import { heldOwnStock } from '@/domain/claims';
 import type { InspectionItem, Order, WorkOrder } from '@/domain/types';
 import { DomainError } from '@/domain/money';
 import { assertTransition } from '@/domain/stateMachines';
@@ -90,7 +91,9 @@ export const productionHandlers: Record<string, Handler> = {
       // after a split delivery only the part not yet shipped can still need production
       // (what it still needs − its own finished stock still on hand − work orders already open for it;
       // a completed work order whose output was lost or taken no longer counts as covering it)
-      const remaining = remainderToMake(tx, o, productId);
+      const held = heldOwnStock(tx.view(), o, productId);
+      const remaining = remainderToMake(tx, o, productId) - held;
+      if (remaining <= 0 && held > 0) throw new DomainError('LOT_ON_HOLD', `${o.code}의 자체 생산분 ${held.toLocaleString('ko-KR')}개가 품질 보류(클레임 조사) 중입니다. 조사 결과(해제·폐기)가 나온 뒤 다시 계획해 주세요.`);
       if (remaining <= 0) throw new DomainError('ALREADY_PLANNED', `${o.code}은(는) 이미 작업지시가 모두 생성되었습니다.`);
       return { orderId, qty: remaining };
     });

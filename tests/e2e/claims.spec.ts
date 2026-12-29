@@ -54,6 +54,9 @@ test('B-03 claims: portal report → AX investigation (trace, hold, return) → 
   await page.getByTestId('claim-message').fill('운송 중 파손으로 확인되어 같은 수량을 무상으로 다시 보내 드립니다.');
   await page.getByTestId('claim-restock').fill('10');
   await page.getByTestId('claim-scrap').fill('0');
+  // 2nd red team P1-3: quality (no price access) cannot decide a credit — the option says who does
+  await expect(page.getByTestId('claim-remedy-credit')).toBeDisabled();
+  await expect(page.getByTestId('claim-credit-note')).toContainText('대표·관리자·영업');
   await page.getByTestId('claim-remedy-replace').click();
   await page.getByTestId('claim-lot-release').click();
   await page.getByTestId('claim-close').click();

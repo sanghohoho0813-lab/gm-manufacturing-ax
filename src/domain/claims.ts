@@ -1,4 +1,4 @@
-import type { Claim, ClaimCause, ClaimReason, ClaimRemedy, DataSet, LocalDate } from './types';
+import type { Claim, ClaimCause, ClaimReason, ClaimRemedy, DataSet, LocalDate, Order } from './types';
 import { traceLot } from './engines/quality';
 import { lotBalances } from './engines/inventory';
 import { toLocalDate, addDays } from './calendar';
@@ -123,4 +123,31 @@ export function activeClaims(ds: Pick<DataSet, 'claims'>): Claim[] {
   return Object.values(ds.claims ?? {})
     .filter((c) => ACTIVE.includes(c.status))
     .sort((a, b) => (a.status === b.status ? a.createdAt.localeCompare(b.createdAt) : a.status === 'open' ? -1 : 1));
+}
+
+/**
+ * Finished goods this order's OWN completed work orders made that sit in a LOT on quality hold (2nd red team P2:
+ * held stock was not counted as covering the order, so a duplicate work order could be made while the claim ran).
+ */
+export function heldOwnStock(ds: DataSet, o: Order, productId: string): number {
+  const held = heldLots(ds, productId);
+  if (!held.size) return 0;
+  const bal = new Map(lotBalances(ds, productId).map((l) => [l.lotNo, Math.max(0, l.qty)]));
+  let n = 0;
+  for (const w of Object.values(ds.workOrders)) {
+    if (w.status !== 'completed' || w.productId !== productId || !w.lotNo || !held.has(w.lotNo)) continue;
+    const total = w.allocations.reduce((s, a) => s + a.qty, 0) || 1;
+    const mineAlloc = w.allocations.filter((a) => a.orderId === o.id).reduce((s, a) => s + a.qty, 0);
+    if (!mineAlloc) continue;
+    const made = Math.min(mineAlloc, Math.floor((w.goodQty * mineAlloc) / total));
+    let taken = 0;
+    for (const sid of o.shipmentIds) {
+      const sh = ds.shipments[sid];
+      if (sh && sh.status !== 'cancelled') for (const l of sh.lines) if (l.productId === productId && l.lotNo === w.lotNo) taken += l.qty;
+    }
+    const k = Math.max(0, Math.min(made - taken, bal.get(w.lotNo) ?? 0));
+    bal.set(w.lotNo, (bal.get(w.lotNo) ?? 0) - k);
+    n += k;
+  }
+  return n;
 }

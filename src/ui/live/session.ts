@@ -126,7 +126,13 @@ export async function signIn(email: string, password: string): Promise<void> {
  * page load (red team).
  */
 export async function signOut(): Promise<{ ok: true } | { ok: false; message: string }> {
-  const token = mem?.accessToken ?? null;
+  // an expired in-memory token would make Supabase refuse the sign-out (2nd red team) — refresh it first
+  let token = mem?.accessToken ?? null;
+  try {
+    token = (await accessToken()) ?? token;
+  } catch {
+    /* keep the old one: the server still clears the cookie */
+  }
   let r: Awaited<ReturnType<typeof authCall>> | null = null;
   try {
     r = await authCall('logout', {}, token);

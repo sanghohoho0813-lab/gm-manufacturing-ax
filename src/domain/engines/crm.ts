@@ -40,7 +40,8 @@ export function customerInsights(ds: DataSet, nowIso: string): CustomerInsight[]
   const margin = new Map<string, number>();
   const bought = new Map<string, Set<string>>();
   for (const o of Object.values(ds.orders)) {
-    if (o.status === 'cancelled') continue;
+    // a free replacement for a claim is not a re-order (2nd red team P2: it shortened the reorder cycle)
+    if (o.status === 'cancelled' || o.replacementOf) continue;
     const d = toLocalDate(o.placedAt, ds.settings.timezone);
     (orderDates.get(o.customerId) ?? orderDates.set(o.customerId, []).get(o.customerId)!).push(d);
     let rev = 0;
@@ -203,7 +204,7 @@ export function monthlyRevenue(ds: DataSet, nowIso: string, months = 6): { month
   }
   const map = new Map(keys.map((k) => [k, { month: k, revenue: 0, orders: 0 }]));
   for (const o of Object.values(ds.orders)) {
-    if (o.status === 'cancelled') continue;
+    if (o.status === 'cancelled' || o.replacementOf) continue;
     const k = toLocalDate(o.placedAt, ds.settings.timezone).slice(0, 7);
     const row = map.get(k);
     if (!row) continue;

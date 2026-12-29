@@ -60,7 +60,10 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
   const order = ds.orders[c.orderId];
   const unitPrice = Math.max(0, ...(order?.lines ?? []).filter((l) => l.productId === c.productId).map((l) => l.unitPrice));
   const creditCap = unitPrice * c.qty;
-  const defect = f.cause === 'process' || f.cause === 'material';
+  // a LOT already judged defective / scrapped by an earlier claim, or scrapped now, takes nothing back (server rule)
+  const condemned = Object.values(ds.claims ?? {}).some((x) => x.id !== c.id && x.status === 'closed' && x.productId === c.productId && x.lotNo === c.lotNo && (x.cause === 'process' || x.cause === 'material' || x.lotAction === 'scrap'));
+  const defect = f.cause === 'process' || f.cause === 'material' || condemned || f.lotAction === 'scrap';
+  const mayCredit = can('quotes.read');
   const restockN = Number(f.restock) || 0;
   const scrapN = Number(f.scrap) || 0;
   const closeInvalid = !f.cause || f.finding.trim().length < 5 || f.message.trim().length < 5 || !f.remedy || restockN + scrapN !== c.returnedQty || (defect && restockN > 0) || (f.remedy === 'credit' && !(Number(f.credit) >= 1 && Number(f.credit) <= creditCap)) || (c.lotHold && !f.lotAction);
@@ -152,7 +155,7 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
                 <Field label="고객에게 보낼 안내" htmlFor="claim-message" required><Textarea id="claim-message" value={f.message} maxLength={500} onChange={(e) => setF({ ...f, message: e.target.value })} data-testid="claim-message" /></Field>
                 {c.returnedQty > 0 && (
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label={defect ? '재입고 (제품 결함 — 불가)' : '반품 재입고 (이상 없음)'} htmlFor="claim-restock"><Input id="claim-restock" inputMode="numeric" disabled={defect} value={f.restock} onChange={(e) => setF({ ...f, restock: e.target.value.replace(/[^0-9]/g, '') })} data-testid="claim-restock" /></Field>
+                    <Field label={defect ? (f.cause === 'process' || f.cause === 'material' ? '재입고 (제품 결함 — 불가)' : '재입고 (폐기·불량 판정된 LOT — 불가)') : '반품 재입고 (이상 없음)'} htmlFor="claim-restock"><Input id="claim-restock" inputMode="numeric" disabled={defect} value={f.restock} onChange={(e) => setF({ ...f, restock: e.target.value.replace(/[^0-9]/g, '') })} data-testid="claim-restock" /></Field>
                     <Field label="반품 폐기" htmlFor="claim-scrap"><Input id="claim-scrap" inputMode="numeric" value={f.scrap} onChange={(e) => setF({ ...f, scrap: e.target.value.replace(/[^0-9]/g, '') })} data-testid="claim-scrap" /></Field>
                     {restockN + scrapN !== c.returnedQty && <p className="text-[0.78rem] text-danger sm:col-span-2">반품 {c.returnedQty.toLocaleString('ko-KR')}개를 재입고와 폐기로 모두 나눠 주세요.</p>}
                   </div>
@@ -161,12 +164,13 @@ function ClaimSheet({ claim: c, onClose }: { claim: Claim; onClose: () => void }
                   <legend className="mb-1 text-[0.84rem] font-semibold">고객 조치</legend>
                   <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="고객 조치">
                     {CLAIM_REMEDIES.map((k) => (
-                      <Button key={k} variant={f.remedy === k ? 'primary' : 'secondary'} role="radio" aria-checked={f.remedy === k} onClick={() => setF({ ...f, remedy: k })} data-testid={`claim-remedy-${k}`}>{CLAIM_REMEDY_LABEL[k]}</Button>
+                      <Button key={k} variant={f.remedy === k ? 'primary' : 'secondary'} role="radio" aria-checked={f.remedy === k} disabled={k === 'credit' && !mayCredit} onClick={() => setF({ ...f, remedy: k })} data-testid={`claim-remedy-${k}`}>{CLAIM_REMEDY_LABEL[k]}</Button>
                     ))}
                   </div>
+                  {!mayCredit && <p className="mt-1 text-[0.76rem] text-muted" data-testid="claim-credit-note">대금 공제는 가격을 볼 수 있는 대표·관리자·영업이 결정합니다.</p>}
                 </fieldset>
                 {f.remedy === 'credit' && (
-                  <Field label={can('quotes.read') ? `공제 금액 (최대 ${formatKRW(creditCap)} — 이 수량의 판매 금액)` : '공제 금액'} htmlFor="claim-credit" required><Input id="claim-credit" inputMode="numeric" value={f.credit} onChange={(e) => setF({ ...f, credit: e.target.value.replace(/[^0-9]/g, '') })} data-testid="claim-credit" /></Field>
+                  <Field label={`공제 금액 (최대 ${formatKRW(creditCap)} — 이 수량의 판매 금액)`} htmlFor="claim-credit" required><Input id="claim-credit" inputMode="numeric" value={f.credit} onChange={(e) => setF({ ...f, credit: e.target.value.replace(/[^0-9]/g, '') })} data-testid="claim-credit" /></Field>
                 )}
                 {f.remedy === 'replace' && (
                   <Field label="대체품 납기(비우면 7일 뒤)" htmlFor="claim-replace-date"><Input id="claim-replace-date" type="date" value={f.replaceDate} onChange={(e) => setF({ ...f, replaceDate: e.target.value })} data-testid="claim-replace-date" /></Field>

@@ -2,7 +2,8 @@ import { DomainError } from '@/domain/money';
 import { assertTransition } from '@/domain/stateMachines';
 import { addDays } from '@/domain/calendar';
 import { CLAIM_CAUSES, CLAIM_CAUSE_LABEL, CLAIM_REASONS, CLAIM_REASON_LABEL, CLAIM_REMEDIES, CLAIM_REMEDY_LABEL, claimDeadline, claimableQty, heldLotStock, lotUnitCost } from '@/domain/claims';
-import { CONSENT_METHODS } from '@/domain/shipping';
+import { CONSENT_METHODS, freeStock, shipProgress } from '@/domain/shipping';
+import { can } from '@/domain/permissions';
 import type { Claim } from '@/domain/types';
 import type { Tx } from '../tx';
 import { bool, date, int, obj, oneOf, str } from '../validate';
@@ -37,7 +38,8 @@ export const claimHandlers: Record<string, Handler> = {
     const lotNo = str(p.lotNo, 'LOT', { min: 1, max: 60 });
     if (!sh.lines.some((l) => l.productId === productId && l.lotNo === lotNo)) throw new DomainError('INVALID_INPUT', '이 출하에 없는 제품·LOT입니다.');
     const deadline = claimDeadline(tx.view(), sh.id);
-    if (deadline && deadline < tx.today) throw new DomainError('CLAIM_EXPIRED', `출하 후 1년이 지나 온라인 접수 기간이 끝났습니다(${deadline}까지). 영업 담당자에게 문의해 주세요.`);
+    // the online window binds customers; staff may still record a late claim (phone/visit) — it is logged as such
+    if (deadline && deadline < tx.today && tx.actor.role === 'customer') throw new DomainError('CLAIM_EXPIRED', `출하 후 1년이 지나 온라인 접수 기간이 끝났습니다(${deadline}까지). 영업 담당자에게 문의해 주세요.`);
     const max = claimableQty(tx.view(), sh.id, productId, lotNo);
     if (max <= 0) throw new DomainError('CLAIM_QTY', '이 LOT은 받은 수량만큼 이미 접수되어 있습니다.');
     const qty = int(p.qty, '수량', { min: 1, max });
@@ -82,7 +84,10 @@ export const claimHandlers: Record<string, Handler> = {
     const c = tx.get('claims', str(p.claimId, '클레임'), '클레임');
     mine(tx, c);
     assertTransition('claim', c.status, 'cancelled');
-    tx.update('claims', c.id, { status: 'cancelled', closedAt: tx.now, customerMessage: str(p.reason, '취소 사유', { optional: true, max: 300 }) || c.customerMessage }, '클레임 취소');
+    // 2nd red team P2: a staff reason is internal (kept in the finding) — the customer sees a neutral line
+    const reason = str(p.reason, '취소 사유', { optional: true, max: 300 });
+    if (tx.actor.role === 'customer') tx.update('claims', c.id, { status: 'cancelled', closedAt: tx.now, customerMessage: reason || c.customerMessage }, '클레임 취소(고객)');
+    else tx.update('claims', c.id, { status: 'cancelled', closedAt: tx.now, finding: `[취소] ${reason || '사유 미기재'}`, customerMessage: '접수가 취소되었습니다. 궁금한 점은 영업 담당자에게 문의해 주세요.' }, '클레임 취소(담당자)');
     closeClaimTasks(tx, c.id);
     tx.event({ eventType: 'claim.cancelled', entityType: 'claim', entityId: c.id });
     return { ok: true };
@@ -130,11 +135,18 @@ export const claimHandlers: Record<string, Handler> = {
     if (restockQty + scrapQty !== c.returnedQty) throw new DomainError('CLAIM_QTY', `반품 받은 ${c.returnedQty.toLocaleString('ko-KR')}개를 재입고와 폐기로 모두 나눠 주세요.`);
     // goods judged defective never go back into sellable stock
     if (restockQty > 0 && (cause === 'process' || cause === 'material')) throw new DomainError('CLAIM_RESTOCK', `원인이 '${CLAIM_CAUSE_LABEL[cause]}'이면 반품 제품을 재입고할 수 없습니다(폐기).`);
+    // 2nd red team P1-4: a LOT already judged defective or scrapped (by this or an earlier claim) never comes back
+    if (restockQty > 0) {
+      const condemned = tx.all('claims').some((x) => x.id !== c.id && x.status === 'closed' && x.productId === c.productId && x.lotNo === c.lotNo && (x.cause === 'process' || x.cause === 'material' || x.lotAction === 'scrap'));
+      if (condemned || p.lotAction === 'scrap') throw new DomainError('CLAIM_RESTOCK', '이 LOT은 불량 판정 또는 폐기된 LOT이라 반품 제품을 재입고할 수 없습니다(폐기).');
+    }
     const remedy = oneOf(p.remedy, '고객 조치', CLAIM_REMEDIES);
     const o = tx.get('orders', c.orderId, '주문');
     const unitPrice = Math.max(0, ...o.lines.filter((l) => l.productId === c.productId).map((l) => l.unitPrice));
     let creditAmount = 0;
     if (remedy === 'credit') {
+      // 2nd red team P1-3: the cap reveals the unit price — only roles that see prices decide a credit
+      if (!can(tx.actor.role, 'quotes.read')) throw new DomainError('FORBIDDEN', '대금 공제는 가격을 볼 수 있는 대표·관리자·영업이 결정합니다. 공제 없이 닫거나 담당자에게 넘겨 주세요.');
       const cap = unitPrice * c.qty;
       if (cap <= 0) throw new DomainError('CLAIM_CREDIT', '이 주문에는 공제할 대금이 없습니다.');
       creditAmount = int(p.creditAmount, '공제 금액', { min: 1, max: cap });
@@ -152,6 +164,7 @@ export const claimHandlers: Record<string, Handler> = {
           tx.ledger({ itemType: 'product', itemId: c.productId, lotNo: c.lotNo, kind: 'scrap', onHandDelta: -left, reservedDelta: 0, unitPrice: unitCost, refType: 'claim', refId: c.id, note: `클레임 ${c.code}: 보류 LOT 잔량 폐기` });
           lotScrap = left * unitCost;
         }
+        reopenShortReadyOrders(tx, c.productId, `클레임 ${c.code}로 LOT ${c.lotNo} 폐기`);
       }
     }
     if (restockQty > 0) tx.ledger({ itemType: 'product', itemId: c.productId, lotNo: c.lotNo, kind: 'adjust', onHandDelta: restockQty, reservedDelta: 0, unitPrice: unitCost, refType: 'claim', refId: c.id, note: `클레임 ${c.code}: 반품 재입고(이상 없음 판정)` });
@@ -186,3 +199,23 @@ export const claimHandlers: Record<string, Handler> = {
     return { ok: true, replacementOrderId };
   },
 };
+
+/**
+ * 2nd red team P1-2: when finished goods are scrapped, a ready-to-ship order that can no longer ship in full goes
+ * back to 'in production' (it can then be re-planned, ship a split with consent, or be cancelled) with a shortfall
+ * task — instead of staying 'ready' with nothing to ship and no way forward.
+ */
+export function reopenShortReadyOrders(tx: Tx, productId: string, why: string): void {
+  for (const o of tx.all('orders')) {
+    if (o.status !== 'ready_to_ship' || !o.lines.some((l) => l.productId === productId)) continue;
+    if (tx.all('shipments').some((x) => x.orderId === o.id && x.status === 'prepared')) continue;
+    const ds = tx.view();
+    const rest = shipProgress(ds, o).lines.find((l) => l.productId === productId)?.remaining ?? 0;
+    const free = Math.max(0, freeStock(ds, productId, o.id, { queue: true }));
+    if (free >= rest) continue;
+    assertTransition('order', o.status, 'in_production');
+    tx.update('orders', o.id, { status: 'in_production' }, `${why} — 출하 가능 ${free.toLocaleString('ko-KR')}개`);
+    if (!tx.all('tasks').some((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done'))
+      tx.insert('tasks', { title: `${o.code} 재고 부족 ${(rest - free).toLocaleString('ko-KR')}개 — 재생산·분할 출하(고객 동의) 중 결정 (${why})`, kind: 'shortfall', assigneeRole: 'manager', assigneeId: null, refType: 'order', refId: o.id, dueAt: null, status: 'open', completedAt: null });
+  }
+}
