@@ -12,7 +12,7 @@ import { addDays } from '@/domain/calendar';
 
 // v3 (2026.12): same loss-allowance fix as the TYPE B seed (B-03)
 // v4 (2026.12): a returned customer sample evaluation on the GE-430 project (B-11)
-export const GM_SEED_VERSION = 'gm-2026.12-v4';
+export const GM_SEED_VERSION = 'gm-2026.12-v5';
 
 export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   const profile = TENANT_PROFILES.gm;
@@ -200,6 +200,15 @@ export function seedTypeA(nowIso: string, tenantId = 'demo-gm'): DataSet {
   b.add('quotes', { code: b.code('QT', b.today), requestId: null, customerId: 'gm_c04', revision: 1, previousQuoteId: null, lines: [{ productId: 'gm_p410', qty: 5000, unitPrice: lowPrice, unitCostSnapshot: pline.unitCostSnapshot, costDetailSnapshot: pline.costDetailSnapshot, formulationIdSnapshot: 'gm_f410' }], promisedDate: b.workDaysFrom(b.today, 15), validUntil: addDays(b.today, 14), status: 'pending_approval', submittedBy: 'gm_u_sales', approvalReason: `마진 ${(((lowPrice - pline.unitCostSnapshot) / lowPrice) * 100).toFixed(1)}% < 기준 20% — 연간 물량 조건 단가`, approvedBy: null, approvedAt: null, sentAt: null, decidedAt: null, declineReason: null, rejectNote: null, customerNote: '연간 6만 개 조건', internalNote: '알루미나 단가 인상 반영 필요' }, b.hoursAgo(18), 'gm_u_sales');
 
   fixInspectionLabels(b);
+
+  // (B-03 claims) an open quality claim the customer reported by phone — demo data, no stock effect (no hold yet)
+  {
+    const sh = Object.values(ds.shipments).filter((s) => s.status === 'delivered' && s.customerId === 'gm_c01' && s.lines[0]?.productId === 'gm_p350').sort((a, b2) => (a.deliveredAt ?? '').localeCompare(b2.deliveredAt ?? '')).pop();
+    if (sh) {
+      const cl = b.add('claims', { code: b.code('CLM', b.dateAgo(2)), customerId: sh.customerId, orderId: sh.orderId, shipmentId: sh.id, productId: sh.lines[0].productId, lotNo: sh.lines[0].lotNo, qty: 120, reason: 'adhesion', description: '일부 유리 부착면에서 경화 후 들뜸이 보인다는 현장 연락. (시연용 가상 문의)', reportSource: { method: 'phone', contact: '구매팀 과장', recordedBy: '한도윤', recordedAt: b.daysAgo(2, 14) }, status: 'open', lotHold: false, returnedQty: 0, returnedAt: null, handlerId: null, startedAt: null, closedAt: null, cause: null, finding: '', customerMessage: '', restockQty: 0, scrapQty: 0, remedy: null, creditAmount: 0, replacementOrderId: null, lotAction: null, cost: null }, b.daysAgo(2, 14), 'gm_u_sales');
+      b.add('tasks', { title: `품질 클레임 조사: ${cl.code} — LOT ${cl.lotNo}`, kind: 'quality', assigneeRole: 'quality', assigneeId: null, refType: 'claim', refId: cl.id, dueAt: null, status: 'open', completedAt: null }, b.daysAgo(2, 14));
+    }
+  }
   ds.meta.lastUpdatedAt = nowIso;
   return ds;
 }

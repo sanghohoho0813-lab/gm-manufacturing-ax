@@ -67,6 +67,7 @@ export class PgRepository implements Repository {
       inspections: {},
       shipments: {},
       samples: {},
+      claims: {},
       purchaseOrders: {},
       tasks: {},
       recommendations: {},

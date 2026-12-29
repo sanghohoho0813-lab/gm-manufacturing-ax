@@ -59,6 +59,12 @@ export const TRANSITIONS = {
     delivered: [],
     cancelled: [],
   },
+  claim: {
+    open: ['investigating', 'cancelled'],
+    investigating: ['closed'],
+    closed: [],
+    cancelled: [],
+  },
   sample: {
     requested: ['preparing', 'cancelled'],
     preparing: ['shipped', 'cancelled'],
@@ -129,6 +135,7 @@ export const STATUS_LABELS: Record<MachineName, Record<string, string>> = {
   workOrder: { planned: '계획', released: '작업지시(자재 확보)', in_progress: '진행 중', qc_hold: '품질 보류', completed: '완료', cancelled: '취소' },
   inspection: { pending: '검사 대기', passed: '합격', failed: '불합격', dispositioned: '처리 완료', cancelled: '취소(작업지시 취소)' },
   shipment: { prepared: '출하 준비', shipped: '배송 중', delivered: '배송 완료', cancelled: '취소' },
+  claim: { open: '접수', investigating: '조사 중', closed: '처리 완료', cancelled: '취소' },
   sample: { requested: '요청 접수', preparing: '샘플 준비', shipped: '샘플 발송', feedback_received: '평가 회신', cancelled: '취소' },
   purchase: { draft: '발주 초안', ordered: '발주 완료', received: '입고 완료', cancelled: '취소' },
   formulation: { draft: '초안', testing: '시험 중', approved: '승인(양산 가능)', rejected: '반려', retired: '사용 중지' },

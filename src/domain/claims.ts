@@ -1,0 +1,126 @@
+import type { Claim, ClaimCause, ClaimReason, ClaimRemedy, DataSet, LocalDate } from './types';
+import { traceLot } from './engines/quality';
+import { lotBalances } from './engines/inventory';
+import { toLocalDate, addDays } from './calendar';
+
+/**
+ * Quality claims & returns (B-03, round 6) — rules shared by the command layer, the screens and the tests.
+ * Everything here is a lookup over records (LOT trace, other shipments of the LOT, earlier claims): it shows
+ * where to look, it does not decide a cause.
+ */
+export const CLAIM_REASONS: ClaimReason[] = ['cure', 'adhesion', 'appearance', 'quantity', 'damage', 'wrong_item', 'other'];
+export const CLAIM_REASON_LABEL: Record<ClaimReason, string> = {
+  cure: '경화가 안 되거나 늦음',
+  adhesion: '접착·부착 불량',
+  appearance: '외관·색상 문제',
+  quantity: '수량 차이',
+  damage: '포장·운송 파손',
+  wrong_item: '다른 제품이 옴',
+  other: '기타',
+};
+export const CLAIM_CAUSES: ClaimCause[] = ['process', 'material', 'transport', 'usage', 'not_found'];
+export const CLAIM_CAUSE_LABEL: Record<ClaimCause, string> = {
+  process: '제조 공정',
+  material: '원재료',
+  transport: '포장·운송',
+  usage: '사용 조건(고객 현장)',
+  not_found: '원인 확인 안 됨(제품 이상 없음)',
+};
+export const CLAIM_REMEDIES: ClaimRemedy[] = ['replace', 'credit', 'none'];
+export const CLAIM_REMEDY_LABEL: Record<ClaimRemedy, string> = {
+  replace: '대체품 무상 출하',
+  credit: '대금 공제',
+  none: '별도 조치 없음',
+};
+/** what the customer sees as the state (one mapping, like orders) */
+export const CLAIM_CUSTOMER_STATUS: Record<Claim['status'], string> = {
+  open: '접수됨',
+  investigating: '확인 중',
+  closed: '처리 완료',
+  cancelled: '취소',
+};
+
+const ACTIVE: Claim['status'][] = ['open', 'investigating'];
+
+/** LOTs of a product that may not be shipped or promised now: an investigation put them on hold. */
+export function heldLots(ds: Pick<DataSet, 'claims'>, productId: string): Set<string> {
+  const out = new Set<string>();
+  for (const c of Object.values(ds.claims ?? {})) if (c.productId === productId && c.lotHold && ACTIVE.includes(c.status)) out.add(c.lotNo);
+  return out;
+}
+
+/** How much of a shipped LOT line can still be claimed: shipped qty − earlier claims on it (not cancelled). */
+export function claimableQty(ds: DataSet, shipmentId: string, productId: string, lotNo: string, exceptClaimId?: string): number {
+  const sh = ds.shipments[shipmentId];
+  if (!sh || !['shipped', 'delivered'].includes(sh.status)) return 0;
+  const shipped = sh.lines.filter((l) => l.productId === productId && l.lotNo === lotNo).reduce((s, l) => s + l.qty, 0);
+  const claimed = Object.values(ds.claims ?? {})
+    .filter((c) => c.id !== exceptClaimId && c.shipmentId === shipmentId && c.productId === productId && c.lotNo === lotNo && c.status !== 'cancelled')
+    .reduce((s, c) => s + c.qty, 0);
+  return Math.max(0, shipped - claimed);
+}
+
+/** A claim is accepted for this long after delivery (shipping date when no delivery date). */
+export const CLAIM_WINDOW_DAYS = 365;
+
+export function claimDeadline(ds: DataSet, shipmentId: string): LocalDate | null {
+  const sh = ds.shipments[shipmentId];
+  const at = sh?.deliveredAt ?? sh?.shippedAt;
+  return at ? addDays(toLocalDate(at), CLAIM_WINDOW_DAYS) : null;
+}
+
+/** Unit value of a finished-goods LOT (its production cost as booked when it was received). */
+export function lotUnitCost(ds: DataSet, productId: string, lotNo: string): number {
+  const rec = ds.ledger.find((e) => e.itemType === 'product' && e.itemId === productId && e.lotNo === lotNo && e.kind === 'fg_receipt');
+  return rec?.unitPrice ?? 0;
+}
+
+/** Stock of a held LOT that is physically here and not already picked for a shipment (what "scrap the rest" removes). */
+export function heldLotStock(ds: DataSet, productId: string, lotNo: string): number {
+  const bal = lotBalances(ds, productId).find((l) => l.lotNo === lotNo)?.qty ?? 0;
+  const picked = Object.values(ds.shipments)
+    .filter((s) => s.status === 'prepared')
+    .reduce((s, sh) => s + sh.lines.filter((l) => l.productId === productId && l.lotNo === lotNo).reduce((a, l) => a + l.qty, 0), 0);
+  return Math.max(0, bal - picked);
+}
+
+export interface ClaimTrace {
+  workOrderCode: string | null;
+  inspections: { code: string; status: string; failed: string[] }[];
+  materials: { materialId: string; lotNo: string; qty: number }[];
+  /** other customers' deliveries of the SAME LOT — who else may be affected (internal only) */
+  otherShipments: { code: string; customerId: string; qty: number; date: string | null }[];
+  /** stock of this LOT still here (not picked) */
+  stockLeft: number;
+  /** other claims on the same LOT, and on the same product in the last 90 days */
+  sameLot: { code: string; status: Claim['status']; reason: ClaimReason }[];
+  sameProduct90d: number;
+}
+
+export function claimTrace(ds: DataSet, c: Claim): ClaimTrace {
+  const t = traceLot(ds, c.lotNo);
+  const wo = t ? ds.workOrders[t.workOrderId] : undefined;
+  const since = addDays(toLocalDate(c.createdAt), -90);
+  return {
+    workOrderCode: wo?.code ?? null,
+    inspections: (t?.inspections ?? []).map((i) => ({
+      code: i.code,
+      status: i.status,
+      failed: (ds.inspections[i.id]?.items ?? []).filter((it) => it.pass === false).map((it) => it.label),
+    })),
+    materials: t?.materials ?? [],
+    otherShipments: (t?.shipments ?? [])
+      .filter((s) => s.id !== c.shipmentId)
+      .map((s) => ({ code: s.code, customerId: s.customerId, qty: s.qty, date: ds.shipments[s.id]?.shippedAt ? toLocalDate(ds.shipments[s.id].shippedAt!) : null })),
+    stockLeft: heldLotStock(ds, c.productId, c.lotNo),
+    sameLot: Object.values(ds.claims).filter((o) => o.id !== c.id && o.lotNo === c.lotNo && o.status !== 'cancelled').map((o) => ({ code: o.code, status: o.status, reason: o.reason })),
+    sameProduct90d: Object.values(ds.claims).filter((o) => o.id !== c.id && o.productId === c.productId && o.status !== 'cancelled' && toLocalDate(o.createdAt) >= since).length,
+  };
+}
+
+/** Claims that need someone now: open first (oldest first), then investigating. */
+export function activeClaims(ds: Pick<DataSet, 'claims'>): Claim[] {
+  return Object.values(ds.claims ?? {})
+    .filter((c) => ACTIVE.includes(c.status))
+    .sort((a, b) => (a.status === b.status ? a.createdAt.localeCompare(b.createdAt) : a.status === 'open' ? -1 : 1));
+}

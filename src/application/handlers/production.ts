@@ -6,7 +6,8 @@ import { allocateFifo, lotBalances, shortagesFor, stockPositions } from '@/domai
 import { executableSteps } from '@/domain/engines/scheduling';
 import { inRange, PROPERTY_META } from '@/domain/engines/formulation';
 import { CONDITION_META } from '@/domain/conditions';
-import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, ownStock, pickLots, remainderTitle, shipProgress } from '@/domain/shipping';
+import { heldLots } from '@/domain/claims';
+import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, heldStock, ownStock, pickLots, remainderTitle, shipProgress, shippableBalances } from '@/domain/shipping';
 import type { Tx } from '../tx';
 import { arr, date, int, num, obj, oneOf, str } from '../validate';
 import { releaseReservations, type Handler } from './sales';
@@ -415,16 +416,18 @@ export const productionHandlers: Record<string, Handler> = {
     const used = new Map<string, number>();
     for (const other of tx.all('shipments').filter((x) => x.status === 'prepared' && x.orderId !== o.id)) for (const l of other.lines) used.set(`${l.productId}|${l.lotNo}`, (used.get(`${l.productId}|${l.lotNo}`) ?? 0) + l.qty);
     const lines = [...want.entries()].map(([productId, qty]) => {
-      const lots = lotBalances(ds, productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
+      // a LOT on quality hold (claim under investigation) is never picked
+      const lots = shippableBalances(ds, productId).map((x) => ({ ...x, qty: x.qty - (used.get(`${productId}|${x.lotNo}`) ?? 0) })).filter((x) => x.qty > 0);
+      const holdNote = heldStock(ds, productId) > 0 ? ` 품질 보류 중인 LOT ${heldStock(ds, productId).toLocaleString('ko-KR')}개는 조사가 끝날 때까지 출하할 수 없습니다.` : '';
       if (partial || o.status !== 'ready_to_ship') {
         // a split delivery, or the remainder of one, may only use stock no other waiting order is counting on
         const free = freeStock(ds, productId, o.id);
-        if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(다른 출하 대기 주문 몫 제외).`, { productId, available: Math.max(0, free) });
+        if (free < qty) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name}: 지금 출하할 수 있는 수량은 ${Math.max(0, free).toLocaleString('ko-KR')}개입니다(다른 출하 대기 주문 몫 제외).${holdNote}`, { productId, available: Math.max(0, free) });
       }
       const out = pickLots(ds, o.id, productId, qty, lots).map((l) => ({ productId, qty: l.qty, lotNo: l.lotNo }));
       for (const l of out) used.set(`${productId}|${l.lotNo}`, (used.get(`${productId}|${l.lotNo}`) ?? 0) + l.qty);
       const remaining = qty - out.reduce((s, l) => s + l.qty, 0);
-      if (remaining > 0) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name} 완제품 재고가 ${remaining.toLocaleString('ko-KR')}개 부족합니다.`, { productId, short: remaining });
+      if (remaining > 0) throw new DomainError('FG_SHORTAGE', `${tx.get('products', productId).name} 완제품 재고가 ${remaining.toLocaleString('ko-KR')}개 부족합니다.${holdNote}`, { productId, short: remaining });
       return out;
     }).flat();
     const sh = tx.insert('shipments', { code: tx.nextCode('SH'), orderId: o.id, customerId: o.customerId, lines, carrier: '', trackingNo: '', status: 'prepared', plannedDate: date(p.plannedDate ?? tx.today, '출하 예정일', { notBefore: tx.today })!, shippedAt: null, deliveredAt: null, receivedConfirmedByCustomer: false, partial, consent }, partial ? '분할 출하 준비' : '출하 준비');
@@ -455,6 +458,10 @@ export const productionHandlers: Record<string, Handler> = {
     assertTransition('shipment', sh.status, 'shipped');
     const carrier = str(p.carrier, '운송사', { min: 1, max: 40 });
     const trackingNo = str(p.trackingNo, '송장번호', { min: 3, max: 40 });
+    // a LOT put on quality hold after this shipment was prepared does not leave the plant (B-03 claims)
+    for (const l of sh.lines) {
+      if (heldLots(tx.view(), l.productId).has(l.lotNo)) throw new DomainError('LOT_ON_HOLD', `LOT ${l.lotNo}은(는) 품질 클레임 조사로 출하 보류 중입니다. 출하 준비를 되돌리고 다른 LOT으로 다시 준비하거나, 조사가 끝난 뒤 출하해 주세요.`, { lotNo: l.lotNo });
+    }
     for (const l of sh.lines) {
       // fresh view per line: the previous line's ledger entry is already staged in this command
       const lot = lotBalances(tx.view(), l.productId).find((x) => x.lotNo === l.lotNo);

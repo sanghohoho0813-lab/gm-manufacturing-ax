@@ -87,6 +87,15 @@
 | `delivered` | 배송 완료 | — (종료 상태) |
 | `cancelled` | 취소 | — (종료 상태) |
 
+### claim
+
+| 상태 | 화면 표시 | 허용되는 다음 상태 |
+|---|---|---|
+| `open` | 접수 | `investigating`, `cancelled` |
+| `investigating` | 조사 중 | `closed` |
+| `closed` | 처리 완료 | — (종료 상태) |
+| `cancelled` | 취소 | — (종료 상태) |
+
 ### sample
 
 | 상태 | 화면 표시 | 허용되는 다음 상태 |

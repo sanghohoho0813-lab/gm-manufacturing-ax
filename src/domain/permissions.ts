@@ -61,6 +61,13 @@ export const COMMAND_PERMISSIONS: Record<string, Role[]> = {
   'inspection.disposition': ['owner', 'manager', 'quality'],
   'shipment.create': ['owner', 'manager', 'production', 'sales'],
   'shipment.cancel': ['owner', 'manager', 'production', 'sales'],
+  // B-03 quality claims: the customer (own deliveries) or staff for them; quality decides
+  'claim.create': ['owner', 'manager', 'sales', 'quality', 'customer'],
+  'claim.cancel': ['owner', 'manager', 'sales', 'quality', 'customer'],
+  'claim.start': ['owner', 'manager', 'quality'],
+  'claim.setHold': ['owner', 'manager', 'quality'],
+  'claim.receiveReturn': ['owner', 'manager', 'quality', 'production'],
+  'claim.close': ['owner', 'manager', 'quality'],
   'shipment.ship': ['owner', 'manager', 'production'],
   'shipment.deliver': ['owner', 'manager', 'production', 'sales'],
   // purchasing / inventory
@@ -197,6 +204,7 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
   if (!can(role, 'quotes.read')) {
     for (const q of Object.values(out.quotes)) { for (const l of q.lines) l.unitPrice = 0; q.internalNote = ''; }
     for (const o of Object.values(out.orders)) for (const l of o.lines) l.unitPrice = 0;
+    for (const c of Object.values(out.claims)) { c.creditAmount = 0; c.cost = null; }
     for (const p of Object.values(out.products)) p.listPrice = 0;
   }
   if (!can(role, 'formulaLines.read')) {
@@ -292,6 +300,10 @@ function projectForCustomer(out: DataSet, actor: Actor): DataSet {
     // an evaluation staff recorded for the customer: who at the customer said it stays, the staff name does not
     if (s.feedbackSource) s.feedbackSource = { ...s.feedbackSource, recordedBy: '' };
   }
+  // quality claims: their own, with the outcome they are told — not the internal finding, cause, hold, costs or staff
+  out.claims = Object.fromEntries(
+    Object.entries(keep(out.claims)).map(([id, c]) => [id, { ...c, finding: '', cause: null, handlerId: null, lotHold: false, restockQty: 0, scrapQty: 0, lotAction: null, cost: null, reportSource: c.reportSource ? { ...c.reportSource, recordedBy: '' } : null }]),
+  );
   const shippedLots = new Set(Object.values(out.shipments).flatMap((s) => s.lines.map((l) => l.lotNo)));
   out.inspections = Object.fromEntries(
     Object.entries(out.inspections)

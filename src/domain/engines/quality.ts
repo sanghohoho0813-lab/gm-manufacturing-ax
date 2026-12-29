@@ -146,6 +146,9 @@ export interface PoorQualityCost {
   /** Material already issued to work orders that were then cancelled (fully lost). */
   cancelledBatchCost: number;
   cancelledBatches: number;
+  /** (B-03) closed customer claims: credits + scrapped returned goods + scrapped stock of a held LOT */
+  claimCost: number;
+  claims: number;
   total: number;
   byProduct: { productId: string; reworkCost: number; scrapCost: number }[];
 }
@@ -213,7 +216,19 @@ export function costOfPoorQuality(ds: DataSet, from?: LocalDate, to?: LocalDate)
     row.scrapCost += c;
     per.set(wo.productId, row);
   }
-  return { reworkUnits, reworkCost, scrapUnits, scrapCost, cancelledBatchCost, cancelledBatches, total: reworkCost + scrapCost + cancelledBatchCost, byProduct: [...per.values()].sort((a, b) => b.reworkCost + b.scrapCost - (a.reworkCost + a.scrapCost)) };
+  // customer claims closed in the window (external failure): the amounts booked at close
+  let claimCost = 0;
+  let claims = 0;
+  for (const c of Object.values(ds.claims ?? {})) {
+    if (c.status !== 'closed' || !c.cost || !c.closedAt || !inRange(ds, c.closedAt, from, to)) continue;
+    const v = c.cost.credit + c.cost.returnScrap + c.cost.lotScrap;
+    claimCost += v;
+    claims++;
+    const row = per.get(c.productId) ?? { productId: c.productId, reworkCost: 0, scrapCost: 0 };
+    row.scrapCost += c.cost.returnScrap + c.cost.lotScrap;
+    per.set(c.productId, row);
+  }
+  return { reworkUnits, reworkCost, scrapUnits, scrapCost, cancelledBatchCost, cancelledBatches, claimCost, claims, total: reworkCost + scrapCost + cancelledBatchCost + claimCost, byProduct: [...per.values()].sort((a, b) => b.reworkCost + b.scrapCost - (a.reworkCost + a.scrapCost)) };
 }
 
 export interface LotTrace {

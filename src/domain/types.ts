@@ -371,6 +371,8 @@ export interface Order extends BaseEntity {
   customerNotice?: { expectedShip: LocalDate | null; lateDays: number } | null;
   /** (B-03) the customer agreed not to receive the rest of a split order — it is closed at what was shipped. */
   remainderClosed?: RemainderClosure | null;
+  /** (B-03 claims) a free replacement for a quality claim — its lines are priced 0 on purpose. */
+  replacementOf?: string | null;
 }
 
 export interface RemainderClosure {
@@ -546,6 +548,54 @@ export type LedgerKind =
   | 'fg_receipt'
   | 'ship'
   | 'reversal';
+
+// ---------------------------------------------------------------- quality claims & returns (B-03, round 6)
+
+export type ClaimStatus = 'open' | 'investigating' | 'closed' | 'cancelled';
+export type ClaimReason = 'cure' | 'adhesion' | 'appearance' | 'quantity' | 'damage' | 'wrong_item' | 'other';
+export type ClaimCause = 'process' | 'material' | 'transport' | 'usage' | 'not_found';
+export type ClaimRemedy = 'none' | 'replace' | 'credit';
+
+/**
+ * A customer's quality complaint about delivered goods of ONE LOT line, and what happened to it:
+ * investigation (optionally holding the rest of that LOT), physical return (kept apart until judged),
+ * decision (returned goods back to stock or scrapped; free replacement or credit or nothing).
+ */
+export interface Claim extends BaseEntity {
+  code: string;
+  customerId: string;
+  orderId: string;
+  shipmentId: string;
+  productId: string;
+  lotNo: string;
+  qty: number;
+  reason: ClaimReason;
+  description: string;
+  /** staff recorded it for the customer (phone, e-mail, visit, messenger) — who said it and how */
+  reportSource: { method: 'phone' | 'email' | 'visit' | 'messenger'; contact: string; recordedBy: string; recordedAt: ISODateTime } | null;
+  status: ClaimStatus;
+  /** while investigating: the rest of this LOT may not be shipped or promised */
+  lotHold: boolean;
+  returnedQty: number;
+  returnedAt: ISODateTime | null;
+  handlerId: string | null;
+  startedAt: ISODateTime | null;
+  closedAt: ISODateTime | null;
+  cause: ClaimCause | null;
+  /** internal finding (not shown to the customer) */
+  finding: string;
+  /** what the customer is told */
+  customerMessage: string;
+  restockQty: number;
+  scrapQty: number;
+  remedy: ClaimRemedy | null;
+  creditAmount: number;
+  replacementOrderId: string | null;
+  /** what the LOT hold ended with at close */
+  lotAction: 'release' | 'scrap' | null;
+  /** cost booked at close (KRW): credit + scrapped returned goods + scrapped held LOT stock */
+  cost: { credit: number; returnScrap: number; lotScrap: number } | null;
+}
 
 export interface LedgerEntry {
   id: string;
@@ -751,6 +801,7 @@ export interface DataSet {
   inspections: Record<string, Inspection>;
   shipments: Record<string, Shipment>;
   samples: Record<string, Sample>;
+  claims: Record<string, Claim>;
   purchaseOrders: Record<string, PurchaseOrder>;
   tasks: Record<string, Task>;
   recommendations: Record<string, Recommendation>;
@@ -783,6 +834,7 @@ export const ENTITY_COLLECTIONS: EntityCollection[] = [
   'inspections',
   'shipments',
   'samples',
+  'claims',
   'purchaseOrders',
   'tasks',
   'recommendations',

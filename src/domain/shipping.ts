@@ -1,5 +1,6 @@
 import type { DataSet, Order, OrderLine, Shipment } from './types';
 import { lotBalances } from './engines/inventory';
+import { heldLots } from './claims';
 
 /**
  * Shipped / prepared / remaining quantities of one order, per product (B-03 partial shipment).
@@ -87,8 +88,24 @@ const CLAIMING: Order['status'][] = ['confirmed', 'in_production', 'ready_to_shi
  * (on hand − picked shipments); when a LOT lost stock, the earlier promised date is served first.
  * Single source for ownStock, freeStock and which LOT a shipment picks.
  */
+/**
+ * LOT balances that can be shipped or promised: a LOT on quality hold (a claim under investigation) is left out
+ * until the hold ends (B-03 claims). Single source for lotClaims, freeStock and shipment picking.
+ */
+export function shippableBalances(ds: DataSet, productId: string): ReturnType<typeof lotBalances> {
+  const held = heldLots(ds, productId);
+  const all = lotBalances(ds, productId);
+  return held.size ? all.filter((l) => !held.has(l.lotNo)) : all;
+}
+
+/** Stock of a product that is here but on quality hold (shown next to shortages so the reason is clear). */
+export function heldStock(ds: DataSet, productId: string): number {
+  const held = heldLots(ds, productId);
+  return held.size ? lotBalances(ds, productId).filter((l) => held.has(l.lotNo)).reduce((s, l) => s + Math.max(0, l.qty), 0) : 0;
+}
+
 export function lotClaims(ds: DataSet, productId: string): Map<string, Map<string, number>> {
-  const left = new Map(lotBalances(ds, productId).map((l) => [l.lotNo, l.qty]));
+  const left = new Map(shippableBalances(ds, productId).map((l) => [l.lotNo, l.qty]));
   for (const sh of Object.values(ds.shipments)) {
     if (sh.status !== 'prepared') continue;
     for (const l of sh.lines) if (l.productId === productId && left.has(l.lotNo)) left.set(l.lotNo, left.get(l.lotNo)! - l.qty);
@@ -150,10 +167,11 @@ export function ownStock(ds: DataSet, o: Order, productId: string): number {
  * partially shipped — red team: an in-production order's finished output was free for anyone).
  */
 export function freeStock(ds: DataSet, productId: string, orderId: string): number {
-  const onHand = lotBalances(ds, productId).reduce((s, l) => s + l.qty, 0);
+  const held = heldLots(ds, productId);
+  const onHand = shippableBalances(ds, productId).reduce((s, l) => s + l.qty, 0);
   const prepared = Object.values(ds.shipments)
     .filter((sh) => sh.status === 'prepared' && sh.orderId !== orderId)
-    .reduce((s, sh) => s + sh.lines.filter((l) => l.productId === productId).reduce((a, l) => a + l.qty, 0), 0);
+    .reduce((s, sh) => s + sh.lines.filter((l) => l.productId === productId && !held.has(l.lotNo)).reduce((a, l) => a + l.qty, 0), 0);
   const claims = lotClaims(ds, productId);
   let promised = 0;
   for (const o of Object.values(ds.orders)) {

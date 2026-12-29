@@ -7,7 +7,7 @@ import { addDays } from '@/domain/calendar';
 /** TYPE B — fictional SME sealant/adhesive manufacturer (연매출 10~30억 가정). All data is DEMO. */
 
 // v2 (2026.12): finished demo orders are produced with a loss allowance, so a ready order really has its full quantity (B-03)
-export const SME_SEED_VERSION = 'sme-2026.12-v2';
+export const SME_SEED_VERSION = 'sme-2026.12-v3';
 
 export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
   const profile = TENANT_PROFILES.sme;
@@ -165,6 +165,15 @@ export function seedTypeB(nowIso: string, tenantId = 'demo-sme'): DataSet {
   const r3 = b.add('requests', { code: b.code('REQ', b.today), type: 'sample', customerId: 'sme_c04', requesterName: '새길인테리어 현장소장', title: 'NS-200 샘플 5개 요청', message: '신규 현장 사전 테스트용입니다.', lines: [{ productId: 'sme_pr200', qty: 5 }], requestedDueDate: b.workDaysFrom(b.today, 3), requirement: null, status: 'submitted', assigneeId: null, dueBy: null, answer: '', linkedQuoteId: null, linkedProjectId: null, linkedOrderId: null, linkedSampleId: null, rejectReason: null, attachments: [], receivedAt: null, answeredAt: null }, b.hoursAgo(6), 'sme_cu_c04');
   void r3;
 
+
+  // (B-03 claims) an open quality claim on delivered goods — demo data, no stock effect (no hold yet)
+  {
+    const sh = Object.values(ds.shipments).filter((s) => s.status === 'delivered' && s.customerId === 'sme_c04' && s.lines[0]?.productId === 'sme_pr200').sort((a, b2) => (a.deliveredAt ?? '').localeCompare(b2.deliveredAt ?? '')).pop();
+    if (sh) {
+      const cl = b.add('claims', { code: b.code('CLM', b.dateAgo(1)), customerId: sh.customerId, orderId: sh.orderId, shipmentId: sh.id, productId: sh.lines[0].productId, lotNo: sh.lines[0].lotNo, qty: 24, reason: 'cure', description: '욕실 시공 후 이틀이 지나도 일부 구간이 끈적입니다. (시연용 가상 문의)', reportSource: null, status: 'open', lotHold: false, returnedQty: 0, returnedAt: null, handlerId: null, startedAt: null, closedAt: null, cause: null, finding: '', customerMessage: '', restockQty: 0, scrapQty: 0, remedy: null, creditAmount: 0, replacementOrderId: null, lotAction: null, cost: null }, b.daysAgo(1, 11), 'sme_cu_c04');
+      b.add('tasks', { title: `품질 클레임 조사: ${cl.code} — LOT ${cl.lotNo}`, kind: 'quality', assigneeRole: 'quality', assigneeId: null, refType: 'claim', refId: cl.id, dueAt: null, status: 'open', completedAt: null }, b.daysAgo(1, 11));
+    }
+  }
   fixInspectionLabels(b);
   ds.meta.lastUpdatedAt = nowIso;
   return ds;

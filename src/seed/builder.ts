@@ -55,6 +55,7 @@ export function emptyDataSet(meta: TenantMeta, settings: TenantSettings): DataSe
     inspections: {},
     shipments: {},
     samples: {},
+    claims: {},
     purchaseOrders: {},
     tasks: {},
     recommendations: {},

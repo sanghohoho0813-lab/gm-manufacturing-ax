@@ -39,14 +39,14 @@ describe.skipIf(!available)('LIVE on isolated Postgres', () => {
   it('migrations are re-runnable and the empty database has no data', async () => {
     await migrate(t.db); // second run must not fail or duplicate
     const v = await t.db.query<{ version: string }>('select version from app.schema_migrations order by version');
-    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key']);
+    expect(v.rows.map((r) => r.version)).toEqual(['001_base_schema', '002_indexes_integrity', '003_rls', '004_no_seed', '005_partial_shipment', '006_ai_calls', '007_ai_calls_tenant_key', '008_quality_claims']);
     for (const table of ['tenants', 'members', 'records', 'ledger', 'proof_events', 'audit_log', 'commands']) {
       expect((await t.db.query(`select 1 from app.${table}`)).rowCount).toBe(0);
     }
   });
 
   it('DB status rules mirror the state machines exactly (every state accepted, unknown refused) — incl. partially_shipped', async () => {
-    const coll: Record<string, string> = { request: 'requests', quote: 'quotes', order: 'orders', workOrder: 'workOrders', inspection: 'inspections', shipment: 'shipments', sample: 'samples', purchase: 'purchaseOrders', formulation: 'formulations', experiment: 'experiments', project: 'projects', task: 'tasks', recommendation: 'recommendations' };
+    const coll: Record<string, string> = { request: 'requests', quote: 'quotes', order: 'orders', workOrder: 'workOrders', inspection: 'inspections', shipment: 'shipments', sample: 'samples', claim: 'claims', purchase: 'purchaseOrders', formulation: 'formulations', experiment: 'experiments', project: 'projects', task: 'tasks', recommendation: 'recommendations' };
     for (const [machine, states] of Object.entries(TRANSITIONS)) {
       for (const st of Object.keys(states)) {
         const r = await t.db.query<{ ok: boolean }>('select app.valid_status($1, $2) as ok', [coll[machine], st]);
