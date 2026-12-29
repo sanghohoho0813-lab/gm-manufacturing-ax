@@ -16,7 +16,9 @@ import { bpToPct, formatKRW, formatKRWCompact } from '@/domain/money';
 import { useFollowUrlTab } from '../../shell/hooks';
 
 export function CostsScreen() {
-  const { ds, now, can, engineDs: eds } = useTenant();
+  const { ds, now, can, mode, engineDs: eds } = useTenant();
+  // LIVE roles without material prices: consumed lots arrive priced at 0 → no actual figures (B-23 re-review)
+  const actualHidden = mode === 'LIVE' && !can('materialPrice.read');
   // revenue and margin need margin.read (researcher has cost.read only — unit costs yes, selling margins no)
   const seeMargin = can('margin.read');
   const names = useNames();
@@ -97,7 +99,10 @@ export function CostsScreen() {
           </div>
         </div>
       )}
-      {tab === 'variance' && (
+      {tab === 'variance' && actualHidden && (
+        <div data-testid="variance-hidden"><Notice tone="info" title="주문별 실제원가는 원재료 단가를 보는 역할의 화면에서 계산됩니다.">실제원가는 투입한 원료 LOT의 단가로 계산하는데, 이 역할에는 원재료 단가가 보내지지 않습니다. 예상원가·예상 마진은 각 주문 화면에서 볼 수 있습니다.</Notice></div>
+      )}
+      {tab === 'variance' && !actualHidden && (
         <Section desc="견적 승인 시점에 저장한 예상원가와, 실제 투입 원료 LOT 단가·공정 실적·재작업으로 계산한 실제원가를 비교합니다.">
           <DataTable
             testId="variance-table"

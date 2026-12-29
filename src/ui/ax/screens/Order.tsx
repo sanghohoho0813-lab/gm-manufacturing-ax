@@ -8,7 +8,7 @@ import { useCommand, useTenant } from '../../data/TenantProvider';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, KeyValue, Notice, PageHeader, Select, Textarea } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlay';
 import { AxLink, Explain, Status, useAxHref, useNames } from '../common';
-import { orderVariance } from '@/domain/engines/variance';
+import { orderVariance, withoutActuals } from '@/domain/engines/variance';
 import { orderCustomerStatus } from '@/domain/customerStatus';
 import { bpToPct, formatKRW } from '@/domain/money';
 import { formatDateTime, formatLocalDate, toLocalDate } from '@/domain/calendar';
@@ -22,7 +22,7 @@ import { CONSENT_METHODS, CONSENT_METHOD_LABEL, freeStock, perProductQty, remain
 const ORDER_FLOW = ['placed', 'confirmed', 'in_production', 'ready_to_ship', 'shipped', 'delivered', 'closed'] as const;
 
 export function OrderDetail({ id }: { id: string }) {
-  const { ds, canRun, can, engineDs: eds } = useTenant();
+  const { ds, canRun, can, mode, engineDs: eds } = useTenant();
   const names = useNames();
   const router = useRouter();
   const href = useAxHref();
@@ -38,7 +38,8 @@ export function OrderDetail({ id }: { id: string }) {
   if (!o) return <Notice tone="warning" title="주문을 찾을 수 없습니다." />;
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
   const shipments = o.shipmentIds.map((s) => ds.shipments[s]).filter(Boolean);
-  const v = can('cost.read') ? orderVariance(eds, o) : null;
+  // LIVE roles without material prices: no actual figures (they would count materials as ₩0)
+  const v = can('cost.read') ? (mode === 'LIVE' && !can('materialPrice.read') ? withoutActuals(orderVariance(eds, o)) : orderVariance(eds, o)) : null;
   const cs = orderCustomerStatus(ds, o);
   const orderClaims = Object.values(ds.claims).filter((c) => c.orderId === o.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const shortfallTask = Object.values(ds.tasks).find((t) => t.refId === o.id && t.kind === 'shortfall' && t.status !== 'done');

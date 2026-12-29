@@ -168,9 +168,9 @@ test('(6회차 회귀 발견) typing key by key in a dialog field keeps focus th
   await page.keyboard.type('박구매 과장', { delay: 60 });
   await expect(page.getByTestId('split-contact')).toHaveValue('박구매 과장');
   await expect(page.getByTestId('split-contact')).toBeFocused();
-  await page.getByTestId('split-note').click();
+  await page.locator('#split-note').click();
   await page.keyboard.type('메모 입력', { delay: 60 });
-  await expect(page.getByTestId('split-note')).toHaveValue('메모 입력');
+  await expect(page.locator('#split-note')).toHaveValue('메모 입력');
   await expect(page.getByTestId('split-confirm')).toBeEnabled();
   // Esc still closes it (the latest close handler is used)
   await page.keyboard.press('Escape');

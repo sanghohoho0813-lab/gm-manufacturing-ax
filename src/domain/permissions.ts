@@ -235,6 +235,10 @@ export function projectDataSet(ds: DataSet, actor: Actor, nowIso: string = new D
   }
   if (!can(role, 'formulaLines.read')) {
     for (const f of Object.values(out.formulations)) f.lines = [];
+    // (B-23 re-review) a work order's consumed quantity per material ÷ its quantity IS the recipe; no screen of these
+    // roles shows it (WorkOrder hides it, the lot trace lists lots only). The stock ledger still carries per-work-order
+    // movements — who may see those is the owner's decision (BACKLOG B-25).
+    for (const wo of Object.values(out.workOrders)) for (const c of wo.consumedLots) c.qty = 0;
   }
   if (!can(role, 'materialPrice.read') || !can(role, 'formulaLines.read')) {
     // stored cost snapshots: packaging is merged into material (a single packaging item's unit cost IS its

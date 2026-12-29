@@ -4,6 +4,8 @@ import { seedTypeB } from '@/seed/typeB';
 import { projectDataSet } from '@/domain/permissions';
 import { derivedFor, roughDown } from '@/domain/derived';
 import { computeKpi } from '@/domain/kpi';
+import { analyzeQuoteLine } from '@/domain/engines/quoteAnalysis';
+import { orderVariance, withoutActuals } from '@/domain/engines/variance';
 import { buildSchedule, lateRisks } from '@/domain/engines/scheduling';
 import { producibleQty, reorderSuggestions } from '@/domain/engines/inventory';
 import { costBreakdown, priceImpact, standardBatchQty } from '@/domain/engines/costing';
@@ -53,6 +55,38 @@ describe.each([['지엠코리아(A)', seedTypeA(NOW)], ['누리실링(B)', seedT
         expect(f.producible).toBeLessThanOrEqual(producibleQty(full, id).qty); // never promises more than can be made
         expect(String(f.producible).replace(/0+$/, '').length).toBeLessThanOrEqual(1);
       }
+    }
+  });
+
+  it('(re-review) the quote analysis 영업 gets from the server says the same rounded count — the exact one never leaves; “can we make it” stays exact', () => {
+    for (const p of Object.values(full.products).filter((x) => x.formulationId)) {
+      const exact = producibleQty(full, p.id).qty;
+      for (const qty of [1, Math.max(1, exact), exact + 1]) {
+        const r = analyzeQuoteLine(full, p.id, qty, null, null, NOW, { redactRecipe: true });
+        expect(r.producibleNow).toBe(roughDown(exact));
+        expect(r.canMakeNow).toBe(exact >= qty);
+        if (exact >= 10 && exact !== roughDown(exact)) expect(r.reasons.join(' ')).not.toContain(exact.toLocaleString('ko-KR'));
+        const owner = analyzeQuoteLine(full, p.id, qty, null, null, NOW);
+        expect(owner.producibleNow).toBe(exact);
+      }
+    }
+  });
+
+  it('(re-review) the projection for these roles carries no consumed quantity per work order; owners keep it', () => {
+    for (const role of ['sales', 'purchasing'] as const) {
+      const p = projectDataSet(full, actor(full, role), NOW);
+      expect(Object.values(p.workOrders).flatMap((w) => w.consumedLots).every((c) => c.qty === 0)).toBe(true);
+    }
+    const o = projectDataSet(full, actor(full, 'owner'), NOW);
+    const all = Object.values(o.workOrders).flatMap((w) => w.consumedLots);
+    if (all.length) expect(all.some((c) => c.qty > 0)).toBe(true);
+  });
+
+  it('(re-review) without material prices an order has no “actual” figures — never a false saving from ₩0 materials', () => {
+    for (const o of Object.values(full.orders)) {
+      const v = withoutActuals(orderVariance(full, o));
+      expect([v.actualCost, v.variance, v.actualMarginBp, v.complete]).toEqual([null, null, null, false]);
+      expect(v.components.every((c) => c.actual === null)).toBe(true);
     }
   });
 

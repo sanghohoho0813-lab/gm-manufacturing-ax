@@ -1,3 +1,4 @@
+import { roughDown, roughText } from '../disclosure';
 import type { DataSet, LocalDate } from '../types';
 import { costBreakdown, suggestedPrice, type CostBreakdown } from './costing';
 import { assessFeasibility, type FeasibilityResult } from './scheduling';
@@ -25,6 +26,8 @@ export interface QuoteLineAnalysis {
   reasons: string[];
   /** True when at least one material (formula or packaging) is short for this quantity. */
   materialShort: boolean;
+  /** this quantity can be made from stock now (yes/no). producibleNow is rounded down when the recipe is redacted. */
+  canMakeNow: boolean;
   /**
    * True when the analysis was built for a role without recipe/material-price access: no
    * per-material lines, quantities or ids, and material + packaging cost reported as ONE total
@@ -73,8 +76,10 @@ export function analyzeQuoteLine(
   );
   reasons.push(`불량 여유율 ${(cost.scrapRateBp / 100).toFixed(1)}% (${cost.scrapRateSource === 'measured' ? '실제 공정 실적 기준' : '기본 설정값 — 실적 부족'})`);
   if (m !== null && m < ds.settings.minMarginBp) reasons.push(`제안가 마진 ${(m / 100).toFixed(1)}%가 최소 기준 ${(ds.settings.minMarginBp / 100).toFixed(0)}%보다 낮아 대표 승인이 필요합니다.`);
-  if (prod.qty >= qty) reasons.push(`현재 가용 원재료로 ${prod.qty.toLocaleString('ko-KR')}개까지 생산할 수 있습니다.`);
-  else if (redact) reasons.push(`현재 가용 원재료로는 ${prod.qty.toLocaleString('ko-KR')}개만 생산할 수 있습니다 (부족 원료는 구매 담당 확인).`);
+  // (B-23 review) roles without recipes get the count rounded down — the exact count ÷ the limiting material's
+  // visible stock gives its amount per unit (domain/disclosure.ts)
+  if (redact) reasons.push(prod.qty >= qty ? `현재 가용 원재료로 ${roughText(roughDown(prod.qty))} 생산할 수 있습니다.` : `현재 가용 원재료로는 이번 수량을 모두 만들 수 없습니다(약 ${roughText(roughDown(prod.qty))}) — 부족 원료는 구매 담당 확인.`);
+  else if (prod.qty >= qty) reasons.push(`현재 가용 원재료로 ${prod.qty.toLocaleString('ko-KR')}개까지 생산할 수 있습니다.`);
   else reasons.push(`현재 가용 원재료로는 ${prod.qty.toLocaleString('ko-KR')}개만 생산할 수 있습니다 (제약 원료: ${prod.limitingMaterialId ? ds.materials[prod.limitingMaterialId]?.name : '-'}).`);
   reasons.push(...feas.reasons);
   if (merge?.recommended) reasons.push(`같은 제품의 확정 주문 ${pending.length}건과 함께 생산하면 셋업비 ${merge.setupSavings.toLocaleString('ko-KR')}원을 줄일 수 있습니다.`);
@@ -86,7 +91,8 @@ export function analyzeQuoteLine(
     proposedPrice: price,
     marginBp: m,
     belowMinMargin: m !== null && m < ds.settings.minMarginBp,
-    producibleNow: prod.qty,
+    producibleNow: redact ? roughDown(prod.qty) : prod.qty,
+    canMakeNow: prod.qty >= qty,
     limitingMaterialId: redact ? null : prod.limitingMaterialId,
     feasibility: feas,
     merge,

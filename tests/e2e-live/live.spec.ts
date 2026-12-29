@@ -342,6 +342,9 @@ test('(B-23) LIVE roles without recipes (영업·구매): dashboard, products, p
   // (review) the price-impact simulation needs ratios → says so; the rest of 원가·손익 keeps working
   await page.goto('/live/ax/costs?tab=sim');
   await expect(page.getByTestId('sim-hidden')).toBeVisible();
+  // (re-review) 영업 has no material prices → no "actual" cost that counts materials as ₩0
+  await page.goto('/live/ax/costs?tab=variance');
+  await expect(page.getByTestId('variance-hidden')).toBeVisible();
   // producible quantity is rounded (one significant digit) so it cannot be divided back into grams per unit
   expect(String(derived.products[pid].producible).replace(/0+$/, '').length).toBeLessThanOrEqual(1);
 

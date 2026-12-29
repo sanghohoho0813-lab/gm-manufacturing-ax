@@ -1,3 +1,4 @@
+import { roughText } from '../disclosure';
 import type { DataSet, PropertyKey, Role } from '../types';
 import { addDays, toLocalDate } from '../calendar';
 import { bpToPct, formatKRW as fmtFull, formatKRWCompact as fmtCompact, marginBp } from '../money';
@@ -171,7 +172,7 @@ export function quoteBriefing(ds: DataSet, nowIso: string, input: { quoteId: str
       issues.push(`${name(ds, 'products', l.productId)}: 약속 납기 ${input.promised}보다 예상 출하(${a.feasibility.shipDate ?? '계획 범위 밖'})가 늦어 제출 시 납기 충돌 확인이 필요합니다`);
     }
     if (a.feasibility.shipDate && (!latestShip || a.feasibility.shipDate > latestShip)) latestShip = a.feasibility.shipDate;
-    if (a.producibleNow < l.qty) issues.push(`${name(ds, 'products', l.productId)}: 현재 재고로 ${a.producibleNow.toLocaleString('ko-KR')}개만 생산 가능(${a.limitingMaterialId ? `${name(ds, 'materials', a.limitingMaterialId)} 조달 필요` : '원재료 조달 필요 — 구매 담당 확인'})`);
+    if (!a.canMakeNow) issues.push(`${name(ds, 'products', l.productId)}: 현재 재고로 ${a.recipeRedacted ? `약 ${roughText(a.producibleNow)}` : `${a.producibleNow.toLocaleString('ko-KR')}개`}만 생산 가능(${a.limitingMaterialId ? `${name(ds, 'materials', a.limitingMaterialId)} 조달 필요` : '원재료 조달 필요 — 구매 담당 확인'})`);
   });
   for (const t of issues) points.push({ text: t, tone: 'warning' });
   if (cust) points.push({ text: `${cust.name}: 주문 ${cust.orders}건 · 누적 ${formatKRWCompact(cust.revenue)} · 견적 ${cust.quotesSent}건 발송${cust.marginBp !== null ? ` · 평균 마진 ${bpToPct(cust.marginBp)}` : ''}` });

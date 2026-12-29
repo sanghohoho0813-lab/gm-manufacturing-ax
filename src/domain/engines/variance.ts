@@ -78,6 +78,23 @@ export interface OrderVariance {
   explanation: string[];
 }
 
+/**
+ * (B-23 re-review) LIVE roles without material prices get consumed lots priced at 0 (permissions projection), so
+ * an "actual" cost from their data would count materials as ₩0 and show a false saving. Their screens use this:
+ * the expected side stays, every actual figure becomes "not calculated here".
+ */
+export function withoutActuals(v: OrderVariance): OrderVariance {
+  return {
+    ...v,
+    actualCost: null,
+    variance: null,
+    actualMarginBp: null,
+    complete: false,
+    components: v.components.map((c) => ({ ...c, actual: null })),
+    explanation: ['실제원가는 원재료 단가를 보는 역할(대표·관리자 등)의 화면에서 계산됩니다 — 이 역할에는 투입 LOT 단가가 보내지지 않습니다.'],
+  };
+}
+
 const LABELS: Record<keyof CostDetail, string> = {
   material: '원재료',
   packaging: '포장재',

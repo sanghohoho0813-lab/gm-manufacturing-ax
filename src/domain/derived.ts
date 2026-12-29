@@ -3,6 +3,9 @@ import { can } from './permissions';
 import { buildSchedule, lateRisks, type LateRisk, type Schedule } from './engines/scheduling';
 import { producibleQty, reorderSuggestions, stockPositions, type ReorderSuggestion } from './engines/inventory';
 import { costBreakdown, standardBatchQty } from './engines/costing';
+import { roughDown } from './disclosure';
+
+export { roughDown };
 import { coachCandidates, type CoachCandidate } from './coach';
 
 /**
@@ -30,13 +33,6 @@ export interface DerivedPlan {
   reorder: ReorderSuggestion[] | null;
   coach: CoachCandidate[];
   products: Record<string, { producible: number | null; unitCost: number | null }>;
-}
-
-/** 674 → 600, 1,234 → 1,000, 7 → 7: enough to answer "can we make this order?", not enough to work back a ratio. */
-export function roughDown(n: number): number {
-  if (!(n >= 10)) return Math.max(0, Math.floor(n));
-  const unit = 10 ** Math.floor(Math.log10(n));
-  return Math.floor(n / unit) * unit;
 }
 
 function attempt<T>(f: () => T): T | null {

@@ -78,6 +78,7 @@ export function EvidenceScreen() {
             <div className="mt-2 text-[1rem] font-bold">{k.contract.name}</div>
             <div className="num mt-2 text-[1.7rem] font-bold">{fmt(k, seesLoss)}</div>
             <div className="text-[0.76rem] text-muted">{k.periodLabel} · 표본 {k.n}{k.contract.sampleUnit === '작업지시' ? '건' : '건'} (최소 {k.contract.minSample}) {!k.sufficient && k.n > 0 && <Badge tone="warning">참고값</Badge>}</div>
+            {k.value === null && k.note.startsWith('배합을 보는') && <div className="text-[0.8rem] font-medium text-ink-2" data-testid="kpi-hidden">이 역할에서는 계산하지 않음 — {k.note}</div>}
             {/* the shared rule (baseline → improvement, no arbitrary target) is stated once above the cards */}
             <dl className="mt-3 grid grid-cols-2 gap-2 text-[0.78rem]" data-testid={`kpi-status-${k.contract.key}`}>
               <div className="rounded-xl bg-canvas px-3 py-2"><dt className="text-muted">도입 전 기준값</dt><dd className="num font-semibold text-ink">{k.baseline.status === 'LOCKED' ? `${k.baseline.value} · 표본 ${k.baseline.sampleSize}건` : '아직 없음'}</dd>{k.baseline.status === 'LOCKED' && k.baseline.lockedAt && <dd className="text-[0.7rem] text-muted">{toLocalDate(k.baseline.lockedAt)} 확정</dd>}</div>

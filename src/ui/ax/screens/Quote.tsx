@@ -13,6 +13,7 @@ import { AiButton, appendDraft } from '../AiAssist';
 import { quoteDecision, type QuoteDecision } from '../quoteDecision';
 
 import type { QuoteLineAnalysis } from '@/domain/engines/quoteAnalysis';
+import { roughText } from '@/domain/disclosure';
 import { quoteAnalysisFor } from '@/domain/ai/actions';
 import { recordDemoAiCall } from '../../data/aiAuditStore';
 import { api } from '../../live/session';
@@ -154,10 +155,10 @@ export function QuoteWorkbench({ id }: { id: string }) {
                       <StackedBar ariaLabel="단위원가 구성" parts={a.recipeRedacted ? [{ label: '원재료·포장재', value: a.cost.unitMaterial, className: 'bg-primary' }, { label: '가공·셋업', value: a.cost.unitConversion, className: 'bg-accent' }, { label: '불량 여유', value: a.cost.unitScrap, className: 'bg-warning' }] : [{ label: '원재료', value: a.cost.unitMaterial, className: 'bg-primary' }, { label: '포장재', value: a.cost.unitPackaging, className: 'bg-secondary' }, { label: '가공·셋업', value: a.cost.unitConversion, className: 'bg-accent' }, { label: '불량 여유', value: a.cost.unitScrap, className: 'bg-warning' }]} />
                     </div>
                     <div className="grid gap-3 md:grid-cols-3">
-                      <div className={`rounded-xl border p-3 ${a.producibleNow >= l.qty ? 'border-success/30 bg-success/5' : 'border-warning/30 bg-warning/5'}`}>
+                      <div className={`rounded-xl border p-3 ${a.canMakeNow ? 'border-success/30 bg-success/5' : 'border-warning/30 bg-warning/5'}`}>
                         <div className="text-[0.76rem] text-muted">현재 재고로 생산 가능</div>
-                        <div className="num text-[1.15rem] font-bold">{a.producibleNow.toLocaleString('ko-KR')}개</div>
-                        {a.producibleNow < l.qty && <div className="text-[0.74rem] text-warning">{a.limitingMaterialId ? `제약 원료: ${names.material(a.limitingMaterialId)}` : '부족 원료는 구매 담당 확인'}</div>}
+                        <div className="num text-[1.15rem] font-bold">{a.recipeRedacted ? roughText(a.producibleNow) : `${a.producibleNow.toLocaleString('ko-KR')}개`}</div>
+                        {!a.canMakeNow && <div className="text-[0.74rem] text-warning">{a.limitingMaterialId ? `제약 원료: ${names.material(a.limitingMaterialId)}` : '부족 원료는 구매 담당 확인'}</div>}
                       </div>
                       <div className={`rounded-xl border p-3 ${a.feasibility.meetsRequest === false || !a.feasibility.shipDate ? 'border-danger/30 bg-danger/5' : 'border-line bg-canvas'}`}>
                         <div className="text-[0.76rem] text-muted">예상 출하일</div>
