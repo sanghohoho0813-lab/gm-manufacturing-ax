@@ -305,6 +305,7 @@ function AiCallLogView() {
         <DataTable<AiCallRecord>
           testId="ai-calls-table"
           rows={log.calls}
+          pageSize={50}
           rowKey={(c) => c.id}
           search={(c) => `${c.memberName} ${AI_CALL_KIND_LABEL[c.kind]} ${c.productIds.map(productName).join(' ')}`}
           columns={[

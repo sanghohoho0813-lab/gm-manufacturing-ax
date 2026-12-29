@@ -252,18 +252,25 @@ export function PortalOrderDetail({ id }: { id: string }) {
   if (!o) return <NotFound what="주문" />;
   const s = orderCustomerStatus(ds, o);
   const steps = executableSteps(ds);
+  const prog0 = (x: typeof o) => shipProgress(ds, x);
   const wos = Object.values(ds.workOrders).filter((w) => w.allocations.some((a) => a.orderId === o.id));
-  const idx = wos.length ? Math.min(...wos.map((w) => (w.status === 'completed' ? steps.length : w.currentStepIndex))) : -1;
+  // after a split delivery the steps show the REMAINDER: its open work orders, or "not started" if none is open yet
+  // (red team: every step looked done while the rest was not made). Stock the customer cannot see is not assumed.
+  const openWos = wos.filter((w) => !['completed', 'cancelled'].includes(w.status));
+  const restWaiting = o.status === 'partially_shipped' && openWos.length === 0 && prog0(o).prepared === 0;
+  const idx = o.status === 'partially_shipped'
+    ? openWos.length ? Math.min(...openWos.map((w) => w.currentStepIndex)) : restWaiting ? 0 : steps.length
+    : wos.length ? Math.min(...wos.map((w) => (w.status === 'completed' ? steps.length : w.currentStepIndex))) : -1;
   // a shipment that was picked and then undone never left the plant: the customer does not need it
   const shipments = Object.values(ds.shipments).filter((x) => x.orderId === o.id && x.status !== 'cancelled');
   // split delivery (B-03): say exactly what left and what is still coming
-  const prog = shipProgress(ds, o);
+  const prog = prog0(o);
   const nf = (v: number) => v.toLocaleString('ko-KR');
   const coas = Object.values(ds.inspections).filter((i) => shipments.some((sh) => sh.lines.some((l) => l.lotNo === i.lotNo)));
   const timeline = [
     { label: '발주 접수', done: true, at: o.placedAt },
     { label: '주문 확정', done: !!o.confirmedAt, at: o.confirmedAt },
-    ...steps.map((st, i) => ({ label: st.name, done: idx > i, at: null as string | null, current: idx === i && o.status === 'in_production' })),
+    ...steps.map((st, i) => ({ label: o.status === 'partially_shipped' && i === 0 ? `${st.name} (남은 수량${restWaiting ? ' — 생산·재고 확인 중' : ''})` : st.name, done: idx > i, at: null as string | null, current: idx === i && (o.status === 'in_production' || (o.status === 'partially_shipped' && openWos.length > 0)) })),
     { label: o.status === 'partially_shipped' ? `출하 ${nf(prog.shipped)} / ${nf(prog.ordered)}개 (남은 ${nf(prog.unshipped)}개 준비 중)` : '출하', done: !!o.shippedAt, at: o.shippedAt, current: o.status === 'partially_shipped' },
     { label: '납품 완료', done: !!o.deliveredAt, at: o.deliveredAt },
   ];

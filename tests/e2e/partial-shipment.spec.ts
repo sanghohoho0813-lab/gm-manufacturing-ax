@@ -68,6 +68,8 @@ test('B-03 split delivery: consent is required and recorded, the order stays ope
   await expect(page.getByText('부분 출하').first()).toBeVisible();
   await expect(page.getByTestId('portal-split-note')).toContainText('박구매 과장님 동의(이메일');
   await expect(page.locator('main')).not.toContainText('내부메모-공개금지');
+  // the production steps describe the REST (nothing open for it yet), not "all done"
+  await expect(page.getByTestId('order-timeline')).toContainText('(남은 수량 — 생산·재고 확인 중)');
   await page.getByTestId('confirm-receipt').click();
   await expectToast(page, '수령을 확인했습니다');
   // receiving the first part does not close the order: the rest is still coming

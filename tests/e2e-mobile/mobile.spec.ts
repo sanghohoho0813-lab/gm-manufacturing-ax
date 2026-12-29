@@ -700,3 +700,30 @@ test('B-11 follow-up on a phone: staff record an evaluation given by phone (same
   await expect(page.getByTestId('project-feedback')).toContainText('김연구 책임(전화) 전달');
   expect(errors).toEqual([]);
 });
+
+test('B-16 follow-up on a phone: the burst warning is on the dashboard (same as PC) and a long log shows 50 cards at a time', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme'));
+  await page.evaluate(() => {
+    const now = Date.now();
+    const old = Array.from({ length: 110 }, (_, i) => ({ id: `aic_l${i}`, at: new Date(now - (110 - i) * 3_600_000).toISOString(), memberId: 'sme_u_mgr', memberName: '시연 관리', role: 'manager', kind: 'dashboard', productIds: [], qtyBuckets: [], outcome: 'ok' }));
+    const ranges = ['1', '2~4', '5~9', '10~19', '20~49', '50~99', '100~199', '200~499'];
+    const sweep = ranges.map((q, i) => ({ id: `aic_t${i}`, at: new Date(now - (8 - i) * 30_000).toISOString(), memberId: 'sme_u_sales', memberName: '시연 영업', role: 'sales', kind: 'quote_analysis', productIds: ['sme_pr100'], qtyBuckets: [q], outcome: 'ok' }));
+    localStorage.setItem('gmx:aiaudit:v1:demo-sme', JSON.stringify([...old, ...sweep]));
+  });
+  await page.reload();
+  await expect(page.getByTestId('dashboard-ai-burst')).toContainText('시연 영업');
+  await page.getByTestId('dashboard-ai-burst-open').tap();
+  await expect(page).toHaveURL(/settings\?tab=ai/);
+  // the phone shows cards, not the PC table: count the visible cards via the "n / total" line
+  const more = page.getByTestId('ai-calls-table-more');
+  await more.scrollIntoViewIfNeeded();
+  expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByText('50 / 118건 표시')).toBeVisible();
+  await more.tap();
+  await expect(page.getByText('100 / 118건 표시')).toBeVisible();
+  await noHorizontalOverflow(page);
+  expect(errors).toEqual([]);
+});

@@ -22,6 +22,7 @@ import { bpToPct, formatKRWCompact, formatKRW } from '@/domain/money';
 import { startTour } from '../../guide/Tour';
 import { ROLE_LABEL, redactMoneyText } from '@/domain/permissions';
 import { useVisibleMenu } from '../../shell/AxShell';
+import { useAiCallLog } from '../../data/useAiCallLog';
 
 export function Dashboard() {
   const { ds, now, profile, actor, can, member, mode, engineDs: eds } = useTenant();
@@ -101,6 +102,7 @@ export function Dashboard() {
           </>
         }
       />
+      <AiBurstNotice />
       <ViewSplit
         storageKey={`dashboard:${profile.slug}`}
         more="전체 현황 보기 (지표·납기·원가·품질·고객)"
@@ -395,5 +397,24 @@ function MyWork({ role, activeWo, pendingIns, failedIns }: { role: string; activ
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * (red team round 6) The quote-probing warning was only in Settings → 감사 이력; the owner/manager now sees it on
+ * the dashboard (both views, PC and phone) with a link to the log. Same rule and data as the log.
+ */
+function AiBurstNotice() {
+  const { can } = useTenant();
+  const allowed = can('audit.read');
+  const log = useAiCallLog(allowed);
+  if (!allowed || log.status !== 'ready' || log.bursts.length === 0) return null;
+  const names = [...new Set(log.bursts.map((b) => b.memberName))];
+  return (
+    <div className="mb-4" data-testid="dashboard-ai-burst">
+      <Notice tone="warning" title={`가격 계산을 짧은 시간에 많이 조회한 구성원 ${names.length}명`} action={<AxLink to="settings?tab=ai" testId="dashboard-ai-burst-open" className="text-[0.84rem] font-bold text-primary">조회 기록 보기</AxLink>}>
+        {names.join(', ')} — 최근 {log.rule.lookbackHours}시간 안에 경고 기준을 넘었습니다. 업무상 필요한 조회였는지 확인하세요(자동 차단은 하지 않습니다).
+      </Notice>
+    </div>
   );
 }

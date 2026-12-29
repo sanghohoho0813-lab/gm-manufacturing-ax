@@ -31,10 +31,40 @@ test('B-16: AI and quote-analysis calls are recorded; a burst is flagged for the
   await expect(page.getByTestId('ai-burst')).toBeVisible();
   await expect(page.getByTestId('ai-calls')).toContainText('10분 안에 제품·수량 범위 8가지를 조회');
   await expect(page.getByTestId('ai-calls')).toContainText('견적 원가·납기 분석');
+  // the owner also sees it on the dashboard (both views), with a way into the log
+  await page.goto('/sme/ax');
+  await expect(page.getByTestId('dashboard-ai-burst')).toContainText('시연 영업');
+  await page.getByTestId('dashboard-ai-burst-open').click();
+  await expect(page).toHaveURL(/settings\?tab=ai/);
+  await expect(page.getByTestId('ai-burst')).toBeVisible();
   // sales may open the AI tab (what each button does) but not the call log
   await setRole(page, 'sme_u_sales');
   await page.goto('/sme/ax/settings?tab=ai');
   await expect(page.getByTestId('ai-spots')).toBeVisible();
   await expect(page.getByTestId('ai-calls')).toHaveCount(0);
+  await page.goto('/sme/ax');
+  await expect(page.getByTestId('dashboard-ai-burst')).toHaveCount(0); // sales does not see who was flagged
+  expect(errors).toEqual([]);
+});
+
+test('B-16: a long call log shows 50 rows at a time with "더 보기" (PC table)', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  await page.waitForFunction(() => !!localStorage.getItem('gmx:demo:v1:demo-sme'));
+  await page.evaluate(() => {
+    const now = Date.now();
+    // 120 ordinary briefings spread over 5 days: no burst, just a long log
+    const calls = Array.from({ length: 120 }, (_, i) => ({ id: `aic_l${i}`, at: new Date(now - (120 - i) * 3_600_000).toISOString(), memberId: 'sme_u_mgr', memberName: '시연 관리', role: 'manager', kind: 'dashboard', productIds: [], qtyBuckets: [], outcome: 'ok' }));
+    localStorage.setItem('gmx:aiaudit:v1:demo-sme', JSON.stringify(calls));
+  });
+  await page.goto('/sme/ax/settings?tab=ai');
+  const table = page.getByTestId('ai-calls-table');
+  await expect(table.locator('tbody tr')).toHaveCount(50);
+  await page.getByTestId('ai-calls-table-more').click();
+  await expect(table.locator('tbody tr')).toHaveCount(100);
+  await page.getByTestId('ai-calls-table-more').click();
+  await expect(table.locator('tbody tr')).toHaveCount(120);
+  await expect(page.getByTestId('ai-calls-table-more')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

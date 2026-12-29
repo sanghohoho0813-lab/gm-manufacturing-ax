@@ -32,6 +32,7 @@ export function DataTable<T>({
   dense,
   initialSort,
   toolbar,
+  pageSize,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -43,8 +44,11 @@ export function DataTable<T>({
   dense?: boolean;
   initialSort?: { key: string; dir: 'asc' | 'desc' };
   toolbar?: ReactNode;
+  /** Show this many rows first (PC table and phone cards alike) with a "더 보기" button — long logs stay usable on a phone. */
+  pageSize?: number;
 }) {
   const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(pageSize ?? Infinity);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
   const filtered = useMemo(() => {
     let r = rows;
@@ -66,6 +70,8 @@ export function DataTable<T>({
     }
     return r;
   }, [rows, q, search, sort, columns]);
+  const shown = filtered.length > limit ? filtered.slice(0, limit) : filtered;
+  const more = filtered.length - shown.length;
 
   return (
     <div data-testid={testId}>
@@ -104,7 +110,7 @@ export function DataTable<T>({
                   </tr>
                 </thead>
                 <tbody className="text-[0.88rem]">
-                  {filtered.map((r) => (
+                  {shown.map((r) => (
                     <tr
                       key={rowKey(r)}
                       onClick={onRowClick ? () => onRowClick(r) : undefined}
@@ -145,7 +151,7 @@ export function DataTable<T>({
                 </select>
               </label>
             )}
-            {filtered.map((r) => {
+            {shown.map((r) => {
               const primary = columns.find((c) => c.primary) ?? columns[0];
               return (
                 <div
@@ -172,6 +178,14 @@ export function DataTable<T>({
               );
             })}
           </div>
+          {more > 0 && pageSize && (
+            <div className="mt-3 flex items-center justify-center gap-3 text-[0.82rem] text-ink-2">
+              <span>{shown.length.toLocaleString('ko-KR')} / {filtered.length.toLocaleString('ko-KR')}건 표시</span>
+              <button type="button" className="press min-h-[44px] rounded-xl border border-line bg-raised px-4 font-bold text-ink hover:bg-canvas" onClick={() => setLimit((l) => l + pageSize)} data-testid={testId ? `${testId}-more` : 'table-more'}>
+                {Math.min(more, pageSize).toLocaleString('ko-KR')}건 더 보기
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>
