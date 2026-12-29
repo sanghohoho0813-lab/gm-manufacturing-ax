@@ -155,3 +155,25 @@ test('B-03 follow-ups: the agreed date for the rest reaches the portal; a prepar
   await expect(page.getByTestId('portal-shipment')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
+
+test('(6회차 회귀 발견) typing key by key in a dialog field keeps focus there — the dialog does not jump back to its first field on every keystroke', async ({ page }) => {
+  const errors = watchErrors(page);
+  await freshStart(page);
+  await page.goto('/sme/ax');
+  const id = await makeShortOrder(page);
+  await page.goto(`/sme/ax/orders/${id}`);
+  await page.getByTestId('split-open').click();
+  await expect(page.getByTestId('split-qty')).toBeFocused(); // the dialog's own first focus
+  await page.getByTestId('split-contact').click();
+  await page.keyboard.type('박구매 과장', { delay: 60 });
+  await expect(page.getByTestId('split-contact')).toHaveValue('박구매 과장');
+  await expect(page.getByTestId('split-contact')).toBeFocused();
+  await page.getByTestId('split-note').click();
+  await page.keyboard.type('메모 입력', { delay: 60 });
+  await expect(page.getByTestId('split-note')).toHaveValue('메모 입력');
+  await expect(page.getByTestId('split-confirm')).toBeEnabled();
+  // Esc still closes it (the latest close handler is used)
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('split-confirm')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

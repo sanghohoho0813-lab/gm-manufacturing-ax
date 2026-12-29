@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { seedTypeA } from '@/seed/typeA';
 import { seedTypeB } from '@/seed/typeB';
 import { projectDataSet } from '@/domain/permissions';
-import { derivedFor } from '@/domain/derived';
+import { derivedFor, roughDown } from '@/domain/derived';
+import { computeKpi } from '@/domain/kpi';
 import { buildSchedule, lateRisks } from '@/domain/engines/scheduling';
 import { producibleQty, reorderSuggestions } from '@/domain/engines/inventory';
 import { costBreakdown, priceImpact, standardBatchQty } from '@/domain/engines/costing';
@@ -36,12 +37,23 @@ describe.each([['지엠코리아(A)', seedTypeA(NOW)], ['누리실링(B)', seedT
       expect(d.lateRisks).toEqual(lateRisks(full, NOW, sched));
       expect(d.coach).toEqual(coachCandidates(full, NOW).filter((c) => c.role === role));
       for (const p of Object.values(full.products).filter((x) => x.formulationId)) {
-        expect(d.products[p.id].producible).toBe(producibleQty(full, p.id).qty);
+        expect(d.products[p.id].producible).toBe(roughDown(producibleQty(full, p.id).qty));
         expect(d.products[p.id].unitCost).toBe(role === 'sales' ? costBreakdown(full, p.id, standardBatchQty(full, p.id)).unitCost : null);
       }
     }
     expect(derivedFor(full, 'purchasing', NOW)!.reorder).toEqual(reorderSuggestions(full, NOW));
     expect(derivedFor(full, 'sales', NOW)!.reorder).toBeNull();
+  });
+
+  it('producible quantity is rounded down to one significant digit (review: the exact count divided into the visible stock of the limiting material gave its grams per unit within 0.2%)', () => {
+    expect([0, 7, 10, 674, 1_234, 99_999, 2.5].map(roughDown)).toEqual([0, 7, 10, 600, 1_000, 90_000, 2]);
+    for (const role of ['sales', 'purchasing'] as const) {
+      for (const [id, f] of Object.entries(derivedFor(full, role, NOW)!.products)) {
+        if (f.producible === null) continue;
+        expect(f.producible).toBeLessThanOrEqual(producibleQty(full, id).qty); // never promises more than can be made
+        expect(String(f.producible).replace(/0+$/, '').length).toBeLessThanOrEqual(1);
+      }
+    }
   });
 
   it('nothing in them reveals a recipe', () => {
@@ -58,11 +70,29 @@ describe.each([['지엠코리아(A)', seedTypeA(NOW)], ['누리실링(B)', seedT
       // without the server's results the recipe engines refuse (that was the crash B-23 fixes)
       expect(() => planFor(p, NOW)).toThrow();
       p.meta.derived = derivedFor(full, role, NOW);
+      p.meta.mode = 'LIVE';
       expect(planFor(p, NOW).sched).toEqual(buildSchedule(full, NOW));
       expect(reorderFor(p, NOW)).toEqual(role === 'purchasing' ? reorderSuggestions(full, NOW) : null);
       expect(coachFor(p, NOW).every((c) => c.role === role)).toBe(true);
       expect(unlessRecipeHidden(p, () => priceImpact(p, {}, {}))).toBeNull();
     }
+  });
+
+  it('KPI that needs the recipe (지엠코리아 kg당 재료원가) is “not calculated here” for these roles — no crash, no 0', () => {
+    for (const role of ['sales', 'purchasing'] as const) {
+      const p = projectDataSet(full, actor(full, role), NOW);
+      for (const wo of Object.values(p.workOrders)) if (wo.status === 'completed') wo.source = 'live';
+      p.meta.mode = 'LIVE';
+      const k = computeKpi(p, 'a_material_cost', NOW);
+      if (full.meta.type === 'materials_rnd') expect(k.value).toBeNull();
+    }
+  });
+
+  it('a DEMO data set that carries server results (hand-made backup) is ignored — DEMO always computes itself', () => {
+    const owner = projectDataSet(full, actor(full, 'owner'), NOW);
+    owner.meta.derived = { ...derivedFor(full, 'sales', NOW)!, lateRisks: [] };
+    expect(owner.meta.mode).not.toBe('LIVE');
+    expect(planFor(owner, NOW).risks).toEqual(lateRisks(full, NOW));
   });
 
   it('DEMO and roles with recipes keep computing in the browser — and a real error is never hidden', () => {

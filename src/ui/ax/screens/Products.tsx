@@ -8,6 +8,7 @@ import { StackedBar } from '../../charts/charts';
 import { Explain, Status, qtyText, useNames } from '../common';
 import { costBreakdown, standardBatchQty } from '@/domain/engines/costing';
 import { producibleQty } from '@/domain/engines/inventory';
+import { serverProductFigures } from '../../data/plan';
 import { bpToPct, formatKRW, marginBp } from '@/domain/money';
 import { PROPERTY_META, formatRange } from '@/domain/engines/formulation';
 import type { Product, PropertyKey } from '@/domain/types';
@@ -20,7 +21,7 @@ export function ProductsScreen() {
   const [batch, setBatch] = useState<number>(0);
   const products = Object.values(ds.products);
   // B-23: in LIVE a role without recipes gets these two figures per product from the server (no material lines)
-  const derived = eds.meta.derived?.products ?? null;
+  const derived = serverProductFigures(eds);
   const prod = useMemo(
     () => Object.fromEntries(products.map((p) => [p.id, derived ? derived[p.id]?.producible ?? null : producibleQty(eds, p.id).qty])) as Record<string, number | null>,
     [eds, products, derived],
@@ -52,7 +53,7 @@ export function ProductsScreen() {
                 </div>
                 <div className="mt-1 text-[0.78rem] text-muted">{p.packageLabel} · {p.applications.join(' · ')}</div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[0.8rem]">
-                  <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">지금 생산 가능</div><div className="num font-bold">{prod[p.id] === null ? '—' : `${prod[p.id]!.toLocaleString('ko-KR')}개`}</div></div>
+                  <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">지금 생산 가능</div><div className="num font-bold">{prod[p.id] === null ? '—' : `${prod[p.id]!.toLocaleString('ko-KR')}개${derived && prod[p.id]! >= 10 ? ' 이상' : ''}`}</div></div>
                   {m !== null ? <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">정가 마진</div><div className={`num font-bold ${m < ds.settings.minMarginBp ? 'text-danger' : ''}`}>{bpToPct(m)}</div></div> : <div className="rounded-lg bg-canvas px-2.5 py-1.5"><div className="text-[0.7rem] text-muted">상태</div><div className="font-bold">{p.status === 'active' ? '판매 중' : '개발'}</div></div>}
                 </div>
               </div>
@@ -89,7 +90,7 @@ export function ProductsScreen() {
               <div className="rounded-xl bg-canvas p-4 text-[0.86rem]" data-testid="product-server-cost">
                 <div className="text-[0.76rem] text-muted">표준 단위 원가(서버 계산 · 표준 생산 수량 기준)</div>
                 <div className="num mt-1 text-[1.3rem] font-bold">{derived[sel.id]?.unitCost != null ? `${formatKRW(derived[sel.id]!.unitCost!)} / 개` : '—'}</div>
-                <p className="mt-1 text-[0.76rem] text-muted">원재료별 구성과 수량별 원가는 배합을 보는 역할(대표·관리자·연구·생산)의 화면에서 볼 수 있습니다. 견적의 원가 분석은 견적 화면에서 그대로 쓸 수 있습니다.</p>
+                <p className="mt-1 text-[0.76rem] text-muted">원재료별 구성과 수량별 원가는 배합을 보는 역할의 화면에서 볼 수 있습니다. 견적의 원가 분석은 견적 화면에서 그대로 쓸 수 있습니다.</p>
               </div>
             )}
             {cb && (

@@ -315,7 +315,7 @@ test('(B-23) LIVE roles without recipes (영업·구매): dashboard, products, p
     if (/\/api\/live\/snapshot/.test(r.url()) && r.ok()) snaps.push(await r.json().catch(() => null));
   });
   const visit = async () => {
-    for (const path of ['/live/ax', '/live/ax/products', '/live/ax/planning', '/live/ax/inventory', '/live/ax/coach', '/live/ax/requests']) {
+    for (const path of ['/live/ax', '/live/ax/products', '/live/ax/planning', '/live/ax/inventory', '/live/ax/coach', '/live/ax/requests', '/live/ax/costs', '/live/ax/costs?tab=sim', '/live/ax/evidence']) {
       await page.goto(path);
       await expect(page.locator('main h1')).toBeVisible();
       await expect(page.getByTestId('recipe-hidden-notice')).toHaveCount(0);
@@ -339,6 +339,11 @@ test('(B-23) LIVE roles without recipes (영업·구매): dashboard, products, p
   await expect(page.getByText('정가 마진').first()).toBeVisible();
   await page.goto('/live/ax/inventory?tab=reorder');
   await expect(page.getByTestId('reorder-hidden')).toBeVisible();
+  // (review) the price-impact simulation needs ratios → says so; the rest of 원가·손익 keeps working
+  await page.goto('/live/ax/costs?tab=sim');
+  await expect(page.getByTestId('sim-hidden')).toBeVisible();
+  // producible quantity is rounded (one significant digit) so it cannot be divided back into grams per unit
+  expect(String(derived.products[pid].producible).replace(/0+$/, '').length).toBeLessThanOrEqual(1);
 
   // the same member as 구매: material demand and reorder suggestions now come from the server
   const c = new pg.Client({ connectionString: LIVE_DB });

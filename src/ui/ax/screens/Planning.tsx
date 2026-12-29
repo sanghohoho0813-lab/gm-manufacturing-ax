@@ -178,7 +178,7 @@ export function PlanningScreen({ initialTab }: { initialTab?: 'plan' | 'workorde
                           </li>
                         ))}
                       </ul>
-                      {!d.merges && can('cost.read') && <p className="mt-3 text-[0.78rem] text-muted" data-testid="merge-hidden">통합 생산 경제성은 배합을 보는 역할(대표·관리자·생산)의 화면에서 계산됩니다.</p>}
+                      {!d.merges && can('cost.read') && <p className="mt-3 text-[0.78rem] text-muted" data-testid="merge-hidden">통합 생산 경제성은 배합과 원가를 함께 보는 역할의 화면에서 계산됩니다.</p>}
                       {merge && can('cost.read') && (
                         <div className="mt-3">
                           <Explain method="OPTIMIZATION" title="통합 생산 경제성" inputs={{ '셋업 절감': formatKRW(merge.setupSavings), '보관 비용': formatKRW(merge.holdingCost), '순 절감': formatKRW(merge.netBenefit), '단위원가(개별)': formatKRW(merge.unitCostSeparate), '단위원가(통합)': formatKRW(merge.unitCostMerged), '통합 시 출하': merge.mergedShipDate ?? '-' }} reasons={merge.reasons} defaultOpen={merge.recommended} />

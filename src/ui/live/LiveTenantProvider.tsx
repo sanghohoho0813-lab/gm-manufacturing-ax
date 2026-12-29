@@ -1,5 +1,6 @@
 'use client';
 
+import { toLocalDate } from '@/domain/calendar';
 import { fileMessage, noContent, readChecked, toBase64, type FilesPort } from '../data/files';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -26,6 +27,10 @@ interface Snapshot {
  */
 export function LiveTenantProvider({ surface, tenant, children }: { surface: Surface; tenant?: string; children: ReactNode }) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  // B-23: when the server computed this role's plan, it is valid for the time it was computed — with no change in the
+  // company, a plan from another day (or more than 10 minutes old) is fetched again (review: overnight, 영업 kept
+  // yesterday's schedule while the owner's browser moved on)
+  const derivedAt = useRef<string | null>(null);
   const [error, setError] = useState<{ status: number; code: string; message: string } | null>(null);
   const [now, setNow] = useState(() => new Date().toISOString());
   // B-19 (re-review): one load at a time; a caller that needs data at least as new as "now" bumps `want`, and the
@@ -50,6 +55,7 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
           const r = await api<Snapshot>('GET', 'snapshot', undefined, { surface, ...(tenant ? { tenant } : {}) });
           if (r.status === 200 && r.body.ok) {
             setSnap({ ds: r.body.ds, actor: r.body.actor, type: r.body.type });
+            derivedAt.current = r.body.ds.meta.derived?.at ?? null;
             cheap.current = r.body.actor.role !== 'customer';
             seen.current = cheap.current ? r.body.ds.meta.revision : null;
             company.current = r.body.ds.meta.tenantId;
@@ -91,6 +97,8 @@ export function LiveTenantProvider({ surface, tenant, children }: { surface: Sur
     const r = await api<{ revision: number }>('GET', 'revision', undefined, tenant ? { tenant } : {});
     if (r.status === 200 && r.body.ok) {
       if (r.body.revision !== seen.current) return load();
+      const at = derivedAt.current;
+      if (at && (Date.now() - Date.parse(at) > 10 * 60_000 || toLocalDate(at) !== toLocalDate(new Date().toISOString()))) return load();
       setError(null);
       setNow(new Date().toISOString()); // nothing changed: time-based views (waiting hours, due dates) still move on
       return;

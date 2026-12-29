@@ -14,8 +14,13 @@ import { coachCandidates, type CoachCandidate } from './coach';
  *  - reorder suggestions (planned material demand) only to 구매 — buying the right amount is their job; for 영업 the
  *    demand of a single scheduled product would reveal its ratios, so it is not sent (null = "not calculated here");
  *  - today's AX items only for the member's own role (other roles' items carry their own numbers);
- *  - per product: how many can be made from stock now (the number only — not which material limits it) and, for a
- *    role that reads costs (영업), the standard unit cost total (as in the quote analysis — no material lines).
+ *  - per product: how many can be made from stock now, ROUNDED DOWN to one significant digit (independent review:
+ *    the exact count divided into the visible stock of the limiting material gave its grams per unit within 0.2%)
+ *    and, for a role that reads costs (영업), the standard unit cost total (as in the quote analysis — no lines).
+ *
+ * Limits (D-89, BACKLOG B-25): this hides recipes from the screens and from what is sent with them. It does not stop
+ * a person who sees exact material movements over time (재고 원장, 구매의 소요량) from estimating ratios — that needs
+ * a decision on who may see material movements.
  * Roles with recipes compute everything in the browser as before (null).
  */
 export interface DerivedPlan {
@@ -25,6 +30,13 @@ export interface DerivedPlan {
   reorder: ReorderSuggestion[] | null;
   coach: CoachCandidate[];
   products: Record<string, { producible: number | null; unitCost: number | null }>;
+}
+
+/** 674 → 600, 1,234 → 1,000, 7 → 7: enough to answer "can we make this order?", not enough to work back a ratio. */
+export function roughDown(n: number): number {
+  if (!(n >= 10)) return Math.max(0, Math.floor(n));
+  const unit = 10 ** Math.floor(Math.log10(n));
+  return Math.floor(n / unit) * unit;
 }
 
 function attempt<T>(f: () => T): T | null {
@@ -43,7 +55,7 @@ export function derivedFor(full: DataSet, role: Role, nowIso: string): DerivedPl
   const products: DerivedPlan['products'] = {};
   for (const p of Object.values(full.products)) {
     products[p.id] = {
-      producible: p.formulationId ? attempt(() => producibleQty(full, p.id, positions).qty) : null,
+      producible: p.formulationId ? attempt(() => roughDown(producibleQty(full, p.id, positions).qty)) : null,
       unitCost: readsCost && p.formulationId ? attempt(() => costBreakdown(full, p.id, standardBatchQty(full, p.id)).unitCost) : null,
     };
   }

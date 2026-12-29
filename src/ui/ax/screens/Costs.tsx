@@ -8,6 +8,7 @@ import { DataTable } from '../../components/table';
 import { HBar } from '../../charts/charts';
 import { AxLink, Explain, useAxHref, useNames } from '../common';
 import { priceImpact } from '@/domain/engines/costing';
+import { unlessRecipeHidden } from '../../data/plan';
 import { monthlyVolumes } from '@/domain/engines/inventory';
 import { orderVariance, productProfitability } from '@/domain/engines/variance';
 import { customerInsights } from '@/domain/engines/crm';
@@ -31,12 +32,15 @@ export function CostsScreen() {
   const [changes, setChanges] = useState<Record<string, string>>({});
   const vols = useMemo(() => monthlyVolumes(eds, now), [eds, now]);
   const parsed = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== '' && Number(v) > 0).map(([k, v]) => [k, Number(v)]));
-  const impact = useMemo(() => priceImpact(eds, parsed, vols), [eds, JSON.stringify(parsed), vols]); // eslint-disable-line react-hooks/exhaustive-deps
+  // B-23 review: LIVE roles without recipes cannot compute price impact (it needs material ratios) → null, and only
+  // that tab/card says so; 제품별 수익성·주문별 차이·거래처 수익성 do not need recipes and keep working
+  const impact = useMemo(() => unlessRecipeHidden(eds, () => priceImpact(eds, parsed, vols)), [eds, JSON.stringify(parsed), vols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const impactNow = useMemo(() => unlessRecipeHidden(eds, () => priceImpact(eds, {}, vols)), [eds, vols]);
   const prof = useMemo(() => productProfitability(eds), [eds]);
   const variances = useMemo(() => Object.values(eds.orders).filter((o) => ['delivered', 'closed', 'shipped', 'ready_to_ship'].includes(o.status)).map((o) => orderVariance(eds, o)).filter((v) => v.complete).sort((a, b) => Math.abs(b.variance ?? 0) - Math.abs(a.variance ?? 0)), [eds]);
   const cust = useMemo(() => customerInsights(eds, now).filter((c) => c.orders > 0), [eds, now]);
   const mats = Object.values(ds.materials).filter((m) => m.category !== 'packaging');
-  const totalImpact = impact.reduce((s, r) => s + r.monthlyImpact, 0);
+  const totalImpact = (impact ?? []).reduce((s, r) => s + r.monthlyImpact, 0);
   return (
     <div>
       <PageHeader title="원가·손익" desc="제품·주문·거래처별로 예상 이익과 실제 이익을 비교하고, 원재료 가격이 바뀌면 어느 제품 마진이 얼마나 줄어드는지 계산합니다." />
@@ -50,7 +54,7 @@ export function CostsScreen() {
           </Card>
           <Card>
             <CardHeader title="현재 단가 기준 정가 마진" sub={`오늘 원재료 단가로 다시 계산 · 마진 낮은 순 · 최소 기준 ${bpToPct(ds.settings.minMarginBp)}`} />
-            <div className="px-5 pb-5 pt-3"><HBar items={[...priceImpact(eds, {}, vols)].sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)).map((r) => { const low = r.marginAfterBp !== null && r.marginAfterBp < ds.settings.minMarginBp; return { label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: r.marginAfterBp === null ? 'muted' : low ? 'danger' : 'primary', right: r.marginAfterBp === null ? `계산 불가 · 원가 ${formatKRW(r.unitCostAfter)}` : `${low ? '기준 미달 · ' : ''}${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }; })} max={7000} /></div>
+            <div className="px-5 pb-5 pt-3">{impactNow === null ? <p className="text-[0.84rem] text-muted" data-testid="impact-hidden">현재 단가 기준 정가 마진은 배합을 보는 역할의 화면에서 계산됩니다. 왼쪽 수주 기준 마진은 그대로 볼 수 있습니다.</p> : <HBar items={[...impactNow].sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)).map((r) => { const low = r.marginAfterBp !== null && r.marginAfterBp < ds.settings.minMarginBp; return { label: r.productName, value: Math.max(0, r.marginAfterBp ?? 0), tone: r.marginAfterBp === null ? 'muted' : low ? 'danger' : 'primary', right: r.marginAfterBp === null ? `계산 불가 · 원가 ${formatKRW(r.unitCostAfter)}` : `${low ? '기준 미달 · ' : ''}${bpToPct(r.marginAfterBp)} · 원가 ${formatKRW(r.unitCostAfter)}` }; })} max={7000} />}</div>
           </Card>
         </div>
       )}
@@ -69,6 +73,10 @@ export function CostsScreen() {
             </ul>
           </Card>
           <div className="space-y-4 xl:col-span-2">
+            {impact === null ? (
+              <div data-testid="sim-hidden"><Notice tone="info" title="원재료 가격 영향 시뮬레이션은 배합을 보는 역할의 화면에서 계산됩니다.">제품별 단위원가가 원재료 단가에 얼마나 반응하는지는 배합 비율에서 나오므로, 배합을 보지 않는 역할에는 계산해 보내지 않습니다. 제품별 수익성·주문별 차이·거래처 수익성은 이 화면에서 그대로 볼 수 있습니다.</Notice></div>
+            ) : (
+              <>
             <Notice tone={totalImpact > 0 ? 'warning' : 'info'} title={`월 원가 영향 합계 ${totalImpact >= 0 ? '+' : ''}${formatKRW(totalImpact)}`}>최근 3개월 평균 출하량 × 단위원가 변화. 실제 영향은 판매량에 따라 달라집니다.</Notice>
             <DataTable
               testId="impact-table"
@@ -79,11 +87,13 @@ export function CostsScreen() {
                 { key: 'b', header: '현재 원가', align: 'right', cell: (r) => formatKRW(r.unitCostBefore) },
                 { key: 'a', header: '가정 원가', align: 'right', cell: (r) => formatKRW(r.unitCostAfter) },
                 { key: 'd', header: '변화', align: 'right', sort: (r) => r.delta, cell: (r) => <span className={r.delta > 0 ? 'text-danger' : r.delta < 0 ? 'text-success' : ''}>{r.delta > 0 ? '+' : ''}{r.delta.toLocaleString('ko-KR')}원 ({bpToPct(r.deltaBp)})</span> },
-                ...(seeMargin ? [{ key: 'm', header: '정가 마진', align: 'right' as const, cell: (r: (typeof impact)[number]) => `${bpToPct(r.marginBeforeBp)} → ${bpToPct(r.marginAfterBp)}` }] : []),
+                ...(seeMargin ? [{ key: 'm', header: '정가 마진', align: 'right' as const, cell: (r: NonNullable<typeof impact>[number]) => `${bpToPct(r.marginBeforeBp)} → ${bpToPct(r.marginAfterBp)}` }] : []),
                 { key: 'mi', header: '월 영향', align: 'right', sort: (r) => r.monthlyImpact, cell: (r) => formatKRW(r.monthlyImpact) },
               ]}
             />
             <Explain method="ARITHMETIC" reasons={['제품 단위원가 = Σ(배합 비율 × 충진 중량 × 원재료 단가) + 포장재 + 가공비 + 셋업 배분 + 불량 여유', '제품별 표준 배치(최근 작업지시 평균 수량) 기준으로 계산']} />
+              </>
+            )}
           </div>
         </div>
       )}

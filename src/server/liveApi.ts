@@ -1,5 +1,28 @@
 import type { Actor, DataSet, Member, Role, TenantType } from '@/domain/types';
-import { derivedFor } from '@/domain/derived';
+import { derivedFor, type DerivedPlan } from '@/domain/derived';
+
+/**
+ * B-23: the server-side results take ~40–80 ms on a seed-sized company and ~2–3.5 s at 50k records (QA_REPORT B-23
+ * row). After one change every open 영업·구매 screen reloads at once, so the same result is reused for the same
+ * company, change number, role and minute (results only — never the data). Per server instance, small and bounded.
+ */
+const derivedCache = new Map<string, DerivedPlan | null>();
+function cachedDerived(ds: DataSet, role: Role, nowIso: string): DerivedPlan | null {
+  const key = `${ds.meta.tenantId}:${ds.meta.revision}:${role}:${nowIso.slice(0, 16)}`;
+  if (derivedCache.has(key)) return derivedCache.get(key) ?? null;
+  let d: DerivedPlan | null;
+  try {
+    d = derivedFor(ds, role, nowIso);
+  } catch (e) {
+    // one engine error must not take the whole workspace away from 영업·구매: no server results → those screens show
+    // their reason (recipe-hidden-notice) while everything else keeps working
+    console.error('[live] server-side results failed', (e as Error)?.message);
+    return null;
+  }
+  if (derivedCache.size >= 200) derivedCache.delete(derivedCache.keys().next().value as string);
+  derivedCache.set(key, d);
+  return d;
+}
 import { cleanSyncedPrefs } from '@/config/prefsSync';
 import { DomainError } from '@/domain/money';
 import { projectDataSet } from '@/domain/permissions';
@@ -246,7 +269,7 @@ export async function handleLive(deps: LiveDeps, req: ApiRequest): Promise<ApiRe
         ds.meta.shortName = ms.companyName;
         const projected = projectDataSet(ds, actor);
         // B-23: recipe-based results for roles without recipes, computed here on the full data (domain/derived.ts)
-        if (surface === 'ax') projected.meta.derived = derivedFor(ds, actor.role, new Date().toISOString());
+        if (surface === 'ax') projected.meta.derived = cachedDerived(ds, actor.role, new Date().toISOString());
         return { status: 200, body: { ok: true, ds: projected, actor, type: ms.type } };
       }
       case 'GET prefs': {

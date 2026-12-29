@@ -13,6 +13,13 @@ import { cx, ErrorBox } from './ui';
  */
 
 function useLockAndFocus(open: boolean, onClose: () => void, panel: React.RefObject<HTMLDivElement | null>) {
+  // (6회차 회귀 발견) screens pass a new onClose on every render; if the effect depended on it, every keystroke in a
+  // field re-ran it — focus went back to where it was before and then to the first field, so typed text was lost.
+  // The latest handler is read from a ref; the effect runs only when the overlay opens or closes.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
   useEffect(() => {
     if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
@@ -25,7 +32,7 @@ function useLockAndFocus(open: boolean, onClose: () => void, panel: React.RefObj
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        closeRef.current();
       }
       if (e.key === 'Tab' && panel.current) {
         const f = panel.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])');
@@ -48,7 +55,7 @@ function useLockAndFocus(open: boolean, onClose: () => void, panel: React.RefObj
       document.body.style.overflow = prevOverflow;
       prevFocus?.focus?.();
     };
-  }, [open, onClose, panel]);
+  }, [open, panel]);
 }
 
 /**

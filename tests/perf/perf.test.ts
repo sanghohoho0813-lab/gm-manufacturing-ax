@@ -7,6 +7,7 @@ import type { DataSet } from '@/domain/types';
 import { projectDataSet } from '@/domain/permissions';
 import { moneyKpis } from '@/domain/kpi';
 import { coachCandidates } from '@/domain/coach';
+import { derivedFor } from '@/domain/derived';
 import { buildSchedule, lateRisks } from '@/domain/engines/scheduling';
 import { reorderSuggestions, stockPositions } from '@/domain/engines/inventory';
 import { runAiAction } from '@/domain/ai/actions';
@@ -59,6 +60,20 @@ describe('B-07 DEMO engines (browser does the same work on every screen)', () =>
         const json = JSON.stringify(ds).length;
         row('DEMO', name, label, recordCount(ds), t.projOwner, t.projCust, t.kpi, t.coach, t.schedule, t.stock, t.ai, mb(json));
         expect(t.kpi).toBeGreaterThanOrEqual(0);
+      }
+    });
+  }
+});
+
+describe('B-23 server-side results for LIVE roles without recipes (computed on every snapshot of 영업·구매)', () => {
+  for (const [name, seed] of [['누리실링', seedTypeB(NOW)], ['지엠코리아', seedTypeA(NOW)]] as const) {
+    it(`${name}: derivedFor(sales) and derivedFor(purchasing)`, () => {
+      for (const { label, ds } of sizes(seed)) {
+        let size = 0;
+        const sales = timeIt(() => derivedFor(ds, 'sales', NOW));
+        const purchasing = timeIt(() => { size = JSON.stringify(derivedFor(ds, 'purchasing', NOW)).length; });
+        row('B-23', name, label, recordCount(ds), `${sales}ms`, `${purchasing}ms`, `${(size / 1024).toFixed(0)}KB`);
+        expect(size).toBeGreaterThan(0);
       }
     });
   }

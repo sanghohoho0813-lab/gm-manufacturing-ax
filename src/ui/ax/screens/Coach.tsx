@@ -20,7 +20,7 @@ import { formatDateTime } from '@/domain/calendar';
 const METHOD = { RULE: 'RULE', OPTIMIZATION: 'OPTIMIZATION', STATISTICAL: 'STATISTICAL' } as const;
 
 export function CoachScreen() {
-  const { ds, now, actor, canRun, engineDs: eds } = useTenant();
+  const { ds, now, actor, canRun, mode, engineDs: eds } = useTenant();
   const href = useAxHref();
   const router = useRouter();
   const toast = useToast();
@@ -110,7 +110,7 @@ export function CoachScreen() {
         }
       >
       <div className="mb-4 flex items-center justify-between">
-        <Segmented value={scope} onChange={setScope} options={[{ value: 'mine', label: `내 역할(${ROLE_LABEL[actor.role]}) 3개` }, { value: 'all', label: `전체 후보 ${candidates.length}개` }]} />
+        <Segmented value={scope} onChange={setScope} options={[{ value: 'mine', label: `내 역할(${ROLE_LABEL[actor.role]}) 3개` }, { value: 'all', label: mode === 'LIVE' && eds.meta.derived ? `내 역할 후보 전체 ${candidates.length}개` : `전체 후보 ${candidates.length}개` }]} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3" data-testid="coach-missions">
         {list.length === 0 && <Notice tone="success" title="지금 이 역할로 우선 처리할 업무가 없습니다." />}

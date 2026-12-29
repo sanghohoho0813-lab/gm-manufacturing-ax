@@ -269,7 +269,7 @@ export function Dashboard() {
               </ul>
               <div className="text-[0.76rem] text-muted">현재 단가 기준 제품별 월 원가 영향(최근 3개월 평균 출하량)</div>
               <ul className="mt-1 space-y-1 text-[0.82rem]">
-                {d.impact === null && <li className="text-muted" data-testid="impact-hidden">제품별 원가 영향은 배합을 보는 역할(대표·관리자)의 화면에서 계산됩니다.</li>}
+                {d.impact === null && <li className="text-muted" data-testid="impact-hidden">제품별 원가 영향은 배합을 보는 역할의 화면에서 계산됩니다.</li>}
                 {d.impact && (can('margin.read') ? d.impact.filter((r) => r.marginAfterBp !== null).sort((a, b) => (a.marginAfterBp ?? 0) - (b.marginAfterBp ?? 0)) : [...d.impact].sort((a, b) => b.unitCostAfter - a.unitCostAfter)).slice(0, 3).map((r) => (
                   <li key={r.productId} className="flex justify-between gap-2">
                     <span className="truncate">{r.productName}</span>

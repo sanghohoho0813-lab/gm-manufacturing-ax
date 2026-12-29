@@ -77,7 +77,7 @@ export function InventoryScreen() {
         onChange={(v) => { setTab(v); router.replace(href(`inventory?tab=${v}`)); }}
         tabs={[
           { value: 'materials', label: '원재료 현황', count: materials.length },
-          { value: 'reorder', label: '발주 추천', count: d.reorder.length },
+          { value: 'reorder', label: '발주 추천', count: d.reorderHidden ? undefined : d.reorder.length },
           { value: 'purchase', label: '구매 발주', count: pos.filter((p) => p.status !== 'received' && p.status !== 'cancelled').length },
           { value: 'aged', label: '장기·과잉 재고', count: d.aged.length + excess.length },
           { value: 'products', label: '완제품 재고' },
@@ -99,7 +99,7 @@ export function InventoryScreen() {
                 const k = risk(m);
                 return (
                   <span className="flex flex-wrap items-center gap-1.5" data-testid={`material-state-${m.id}`}>
-                    <Badge tone={k === 0 ? 'danger' : k < 3 ? 'warning' : 'neutral'}>{k === 0 ? '긴급 발주' : k === 1 ? '발주 필요' : k === 2 ? '안전재고 미만' : '정상'}</Badge>
+                    <Badge tone={k === 0 ? 'danger' : k < 3 ? 'warning' : 'neutral'}>{k === 0 ? '긴급 발주' : k === 1 ? '발주 필요' : k === 2 ? '안전재고 미만' : d.reorderHidden ? '안전재고 이상' : '정상'}</Badge>
                     {/* a draft already exists → say so instead of inviting a duplicate draft */}
                     {r && draftFor.has(m.id) && <span className="text-[0.76rem] font-medium text-ink-2" data-testid={`row-po-draft-${m.id}`}>발주 초안 있음</span>}
                     {r && !draftFor.has(m.id) && canRun('purchase.create') && <Button size="sm" variant="secondary" loading={pending && poFor === m.id} disabled={pending} onClick={(e) => { e.stopPropagation(); setPoFor(m.id); createPo(m.id, r.suggestedQty).finally(() => setPoFor(null)); }} onKeyDown={(e) => e.stopPropagation()} data-testid={`row-po-${m.id}`}>발주 초안</Button>}

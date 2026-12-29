@@ -181,6 +181,7 @@ export function computeKpi(ds: DataSet, key: string, nowIso: string): KpiValue {
     }
     case 'a_material_cost': {
       const w = window(ds, nowIso, 90);
+      let hidden = false;
       let kg = 0;
       let cost = 0;
       for (const wo of Object.values(ds.workOrders)) {
@@ -188,13 +189,19 @@ export function computeKpi(ds: DataSet, key: string, nowIso: string): KpiValue {
         const f = ds.formulations[wo.formulationId];
         const p = ds.products[wo.productId];
         if (!f || !p) continue;
+        if (!f.lines.length) {
+          // LIVE roles without recipes get formulations with no lines (D-20): not calculated here, never a 0
+          hidden = true;
+          break;
+        }
         const woKg = (wo.qty * p.fillWeightG) / 1000;
         kg += woKg;
         cost += woKg * formulationCostPerKg(ds, f);
         n++;
       }
-      value = kg > 0 ? roundHalfUp(cost / kg) : null;
-      note = '현재 단가표 기준으로 계산했습니다(단가 변동 효과 정규화).';
+      value = !hidden && kg > 0 ? roundHalfUp(cost / kg) : null;
+      if (hidden) n = 0;
+      note = hidden ? '배합을 보는 역할의 화면에서 계산됩니다.' : '현재 단가표 기준으로 계산했습니다(단가 변동 효과 정규화).';
       break;
     }
     case 'a_dev_lead_time': {
